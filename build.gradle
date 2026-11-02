@@ -159,6 +159,7 @@ dependencies {
     implementation 'com.zaxxer:HikariCP:7.1.0' //Database connection pool
     implementation 'com.mpatric:mp3agic:0.9.1'
     implementation 'commons-io:commons-io:2.22.0'
+    implementation 'io.github.beehive-lab:tornado-api:8.0.0-jdk22plus' //TornadoVM - jdk22plus covers JDK 22 and newer
     implementation 'io.github.jaredmdobson:concentus:1.0.2' //Pure Java Opus encoder (BSD) for web API live audio
     implementation 'org.webjars:swagger-ui:5.34.1' //API reference page at /api (Apache-2.0)
     implementation 'io.javalin:javalin:7.2.4' //Embedded web server (Jetty 12) for the web API
