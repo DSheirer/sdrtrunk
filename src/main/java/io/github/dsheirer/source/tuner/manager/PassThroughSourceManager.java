@@ -99,6 +99,15 @@ public class PassThroughSourceManager extends ChannelSourceManager
         return mTunerChannels.size();
     }
 
+    /**
+     * Pass-through channels never change the tuner's center frequency.
+     */
+    @Override
+    public boolean canSourceWithoutRetune(TunerChannel tunerChannel)
+    {
+        return mRunning;
+    }
+
     @Override
     public TunerChannelSource getSource(TunerChannel tunerChannel, ChannelSpecification channelSpecification,
                                         String threadName)

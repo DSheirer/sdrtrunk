@@ -130,6 +130,33 @@ public class HeterodyneChannelSourceManager extends ChannelSourceManager
     }
 
     @Override
+    public boolean canSourceWithoutRetune(TunerChannel tunerChannel)
+    {
+        if(!mRunning)
+        {
+            return false;
+        }
+
+        mTunerController.getLock().lock();
+
+        try
+        {
+            if(!CenterFrequencyCalculator.canTune(tunerChannel, mTunerController, getTunerChannels()))
+            {
+                return false;
+            }
+
+            SortedSet<TunerChannel> tunerChannels = getTunerChannels();
+            tunerChannels.add(tunerChannel);
+            return mTunerController.isTunedFor(tunerChannels);
+        }
+        finally
+        {
+            mTunerController.getLock().unlock();
+        }
+    }
+
+    @Override
     public TunerChannelSource getSource(TunerChannel tunerChannel, ChannelSpecification channelSpecification,
                                         String threadName)
     {

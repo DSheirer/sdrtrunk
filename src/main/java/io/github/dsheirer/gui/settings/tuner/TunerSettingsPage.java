@@ -24,14 +24,18 @@ import io.github.dsheirer.gui.settings.SettingsPageType;
 import io.github.dsheirer.gui.settings.SettingsSection;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.source.ChannelizerType;
+import io.github.dsheirer.settings.source.R8xUsableBandwidth;
 import io.github.dsheirer.settings.source.TunerSettings;
+import io.github.dsheirer.settings.source.TunerStrategy;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
+import org.controlsfx.control.ToggleSwitch;
 
 /**
- * Tuner settings: the channelizer type and the RSPduo selection mode
+ * Tuner settings: the channelizer type, tuner strategy, R8x usable bandwidth, RSPduo selection mode and tuner
+ * logging options
  */
 public class TunerSettingsPage extends SettingsPage
 {
@@ -43,6 +47,10 @@ public class TunerSettingsPage extends SettingsPage
     private TunerSettings mTunerSettings;
     private ChoiceBox<ChannelizerType> mChannelizerTypeChoiceBox;
     private ChoiceBox<RspDuoSelectionMode> mRspDuoTunerModeChoiceBox;
+    private ChoiceBox<TunerStrategy> mTunerStrategyChoiceBox;
+    private ChoiceBox<R8xUsableBandwidth> mR8xUsableBandwidthChoiceBox;
+    private ToggleSwitch mDecodeQualityLoggingSwitch;
+    private ToggleSwitch mTunerPlanningLoggingSwitch;
 
     public TunerSettingsPage(Settings settings)
     {
@@ -55,10 +63,105 @@ public class TunerSettingsPage extends SettingsPage
                 getChannelizerTypeChoiceBox()::setValue)
             .help(HELP_TEXT_POLYPHASE).help(HELP_TEXT_HETERODYNE);
 
+        SettingsSection strategy = addSection("Tuner Strategy");
+        strategy.addRow("Strategy", getTunerStrategyChoiceBox())
+            .defaultValue(getTunerStrategyChoiceBox().valueProperty(), TunerSettings.DEFAULT_TUNER_STRATEGY,
+                getTunerStrategyChoiceBox()::setValue)
+            .help("Coverage Optimization: loads and reuses each tuner as fully as possible, retuning a tuner when " +
+                "that fits more channels.")
+            .help("Decode Stability: avoids retuning tuners that carry a control or conventional channel.  A traffic " +
+                "channel goes to a tuner that already covers it, then an idle tuner, then a tuner carrying only " +
+                "traffic channels.  Idle tuners are moved ahead of time toward the traffic frequencies in use.  A " +
+                "preferred tuner is always tried first.");
+
+        SettingsSection r8x = addSection("RTL-SDR R820T / R828D");
+        r8x.addRow("Usable bandwidth", getR8xUsableBandwidthChoiceBox()).requiresRestart()
+            .defaultValue(getR8xUsableBandwidthChoiceBox().valueProperty(), TunerSettings.DEFAULT_R8X_USABLE_BANDWIDTH,
+                getR8xUsableBandwidthChoiceBox()::setValue)
+            .help("Share of the sample rate used for channels.  98% covers the widest span.  85% keeps channels " +
+                "clear of the filter roll-off at the band edges, where decoding is less reliable, but a playlist that " +
+                "needs the full span may need another tuner.");
+
         SettingsSection rspDuo = addSection("SDRplay RSPduo");
         rspDuo.addRow("RSPduo selection mode", getRspDuoTunerModeChoiceBox()).requiresRestart()
             .defaultValue(getRspDuoTunerModeChoiceBox().valueProperty(), TunerSettings.DEFAULT_RSP_DUO_TUNER_MODE,
                 getRspDuoTunerModeChoiceBox()::setValue);
+
+        SettingsSection logging = addSection("Logging");
+        logging.addRow("Log decode quality", getDecodeQualityLoggingSwitch())
+            .defaultValue(getDecodeQualityLoggingSwitch().selectedProperty(), TunerSettings.DEFAULT_DECODE_QUALITY_LOGGING,
+                getDecodeQualityLoggingSwitch()::setSelected)
+            .help("Logs the decode quality of each control and conventional channel every 5 minutes, with the " +
+                "channel's position in its tuner's band, to the application log.  Applies to channels started after " +
+                "it's turned on.");
+        logging.addRow("Log tuner planning", getTunerPlanningLoggingSwitch())
+            .defaultValue(getTunerPlanningLoggingSwitch().selectedProperty(), TunerSettings.DEFAULT_TUNER_PLANNING_LOGGING,
+                getTunerPlanningLoggingSwitch()::setSelected)
+            .help("Logs learned traffic channel frequencies, tuner plan moves and tuners retuned to fit a traffic " +
+                "channel, to the application log.");
+    }
+
+    private ToggleSwitch getDecodeQualityLoggingSwitch()
+    {
+        if(mDecodeQualityLoggingSwitch == null)
+        {
+            mDecodeQualityLoggingSwitch = new ToggleSwitch();
+            mDecodeQualityLoggingSwitch.setSelected(mTunerSettings.isDecodeQualityLogging());
+            mDecodeQualityLoggingSwitch.selectedProperty().addListener((observable, oldValue, selected) ->
+                mTunerSettings.setDecodeQualityLogging(selected));
+        }
+
+        return mDecodeQualityLoggingSwitch;
+    }
+
+    private ToggleSwitch getTunerPlanningLoggingSwitch()
+    {
+        if(mTunerPlanningLoggingSwitch == null)
+        {
+            mTunerPlanningLoggingSwitch = new ToggleSwitch();
+            mTunerPlanningLoggingSwitch.setSelected(mTunerSettings.isTunerPlanningLogging());
+            mTunerPlanningLoggingSwitch.selectedProperty().addListener((observable, oldValue, selected) ->
+                mTunerSettings.setTunerPlanningLogging(selected));
+        }
+
+        return mTunerPlanningLoggingSwitch;
+    }
+
+    private ChoiceBox<TunerStrategy> getTunerStrategyChoiceBox()
+    {
+        if(mTunerStrategyChoiceBox == null)
+        {
+            mTunerStrategyChoiceBox = new ChoiceBox<>();
+            mTunerStrategyChoiceBox.getItems().addAll(TunerStrategy.values());
+            mTunerStrategyChoiceBox.getSelectionModel().select(mTunerSettings.getTunerStrategy());
+            mTunerStrategyChoiceBox.setOnAction(event ->
+                mTunerSettings.setTunerStrategy(mTunerStrategyChoiceBox.getSelectionModel().getSelectedItem()));
+        }
+
+        return mTunerStrategyChoiceBox;
+    }
+
+    private ChoiceBox<R8xUsableBandwidth> getR8xUsableBandwidthChoiceBox()
+    {
+        if(mR8xUsableBandwidthChoiceBox == null)
+        {
+            mR8xUsableBandwidthChoiceBox = new ChoiceBox<>();
+            mR8xUsableBandwidthChoiceBox.getItems().addAll(R8xUsableBandwidth.values());
+            mR8xUsableBandwidthChoiceBox.getSelectionModel().select(mTunerSettings.getR8xUsableBandwidth());
+            mR8xUsableBandwidthChoiceBox.setOnAction(event -> {
+                mTunerSettings.setR8xUsableBandwidth(mR8xUsableBandwidthChoiceBox.getSelectionModel().getSelectedItem());
+
+                Label label = new Label("Please restart the application for this change to take effect");
+                label.setWrapText(true);
+                Alert alert = new Alert(Alert.AlertType.WARNING);
+                alert.setHeaderText("Restart Required");
+                alert.getDialogPane().setContent(label);
+                alert.initOwner(((Node)getR8xUsableBandwidthChoiceBox()).getScene().getWindow());
+                alert.show();
+            });
+        }
+
+        return mR8xUsableBandwidthChoiceBox;
     }
 
     private ChoiceBox<ChannelizerType> getChannelizerTypeChoiceBox()

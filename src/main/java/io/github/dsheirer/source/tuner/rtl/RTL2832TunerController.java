@@ -148,7 +148,7 @@ public class RTL2832TunerController extends TunerController
                 case RAFAELMICRO_R828D:
                     configureTunerLimits(R8xTunerConfiguration.MINIMUM_TUNABLE_FREQUENCY_HZ,
                             R8xTunerConfiguration.MAXIMUM_TUNABLE_FREQUENCY_HZ,
-                            R8xTunerConfiguration.DC_SPIKE_AVOID_BUFFER, R8xTunerConfiguration.USABLE_BANDWIDTH_PERCENT);
+                            R8xTunerConfiguration.DC_SPIKE_AVOID_BUFFER, R8xTunerConfiguration.getUsableBandwidthPercent());
                     break;
                 default:
                     throw new SourceException("Unsupported RTL-2832 embedded tuner type: " + mDevice.tunerType());

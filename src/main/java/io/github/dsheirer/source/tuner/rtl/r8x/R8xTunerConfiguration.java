@@ -31,6 +31,11 @@ public abstract class R8xTunerConfiguration extends RTL2832TunerConfiguration
     public static final double USABLE_BANDWIDTH_PERCENT = 0.98;
     public static final int DC_SPIKE_AVOID_BUFFER = 5000;
     /**
+     * Usable bandwidth chosen in the tuner preferences.  The R8x IF filter and the RTL-2832 decimation filter roll off
+     * ahead of the band edge, so channels in the outer part of the band decode with less margin.
+     */
+    private static volatile double sUsableBandwidthPercent = USABLE_BANDWIDTH_PERCENT;
+    /**
      * Default gain in tenths of a dB
      */
     public static final int DEFAULT_GAIN = 328;
@@ -56,6 +61,23 @@ public abstract class R8xTunerConfiguration extends RTL2832TunerConfiguration
     public R8xTunerConfiguration(String uniqueID)
     {
         super(uniqueID, DEFAULT_GAIN);
+    }
+
+    /**
+     * Usable share of the sample rate applied when an R8x tuner starts.
+     */
+    public static double getUsableBandwidthPercent()
+    {
+        return sUsableBandwidthPercent;
+    }
+
+    /**
+     * Sets the usable share of the sample rate for R8x tuners started after this call.
+     * @param percent 0.0 to 1.0
+     */
+    public static void setUsableBandwidthPercent(double percent)
+    {
+        sUsableBandwidthPercent = percent;
     }
 
     /**
