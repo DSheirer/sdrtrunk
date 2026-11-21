@@ -112,6 +112,7 @@ public class TetraTrafficChannelManager extends TrafficChannelManager implements
         for(int x = 0; x < config.getTrafficChannelPoolSize(); x++)
         {
             Channel trafficChannel = new Channel("T-" + mParentChannel.getName(), Channel.ChannelType.TRAFFIC);
+            trafficChannel.setParentChannel(mParentChannel);
             trafficChannel.setAliasListName(mParentChannel.getAliasListName());
             trafficChannel.setSystem(mParentChannel.getSystem());
             trafficChannel.setSite(mParentChannel.getSite());

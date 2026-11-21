@@ -1288,6 +1288,8 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
                     setLoading(wasLoading);
                 }
             });
+            //Changed through the web API: reload the controls, so a later edit here doesn't write back old values
+            case UPDATE_CONFIGURATION -> runOnFxThread(this::refresh);
             case UPDATE_LOCK_STATE -> runOnFxThread(() -> {
                 if(hasTuner())
                 {

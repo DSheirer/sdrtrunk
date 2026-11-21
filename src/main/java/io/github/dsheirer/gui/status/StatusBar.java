@@ -71,6 +71,7 @@ public class StatusBar extends HBox
         for(StatusItem item: getItems())
         {
             item.shownProperty().addListener((observable, oldValue, shown) -> updateItems());
+            item.availableProperty().addListener((observable, oldValue, available) -> updateItems());
         }
 
         setOnContextMenuRequested(event -> {
@@ -172,7 +173,7 @@ public class StatusBar extends HBox
 
         for(StatusItem item: items)
         {
-            if(item.shownProperty().get())
+            if(item.isVisibleInBar())
             {
                 if(!first && !mCompact)
                 {
@@ -192,7 +193,7 @@ public class StatusBar extends HBox
      */
     private void updateMonitoring()
     {
-        boolean needed = mActive && !mCompact && mResourceItems.stream().anyMatch(item -> item.shownProperty().get());
+        boolean needed = mActive && !mCompact && mResourceItems.stream().anyMatch(StatusItem::isVisibleInBar);
 
         if(needed)
         {
@@ -224,6 +225,11 @@ public class StatusBar extends HBox
     {
         for(StatusItem item: items)
         {
+            if(!item.availableProperty().get())
+            {
+                continue;
+            }
+
             CheckMenuItem menuItem = new CheckMenuItem(item.getTitle());
             menuItem.setSelected(item.shownProperty().get());
             menuItem.selectedProperty().addListener((observable, oldValue, selected) ->

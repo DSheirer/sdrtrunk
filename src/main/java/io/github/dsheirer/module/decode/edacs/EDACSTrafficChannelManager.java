@@ -387,6 +387,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         for(int x = 0; x < mTrafficChannelPoolSize; x++)
         {
             Channel trafficChannel = new Channel("EDACS-T-" + parentChannel.getName(), Channel.ChannelType.TRAFFIC);
+            trafficChannel.setParentChannel(parentChannel);
             trafficChannel.setAliasListName(parentChannel.getAliasListName());
             trafficChannel.setSystem(parentChannel.getSystem());
             trafficChannel.setSite(parentChannel.getSite());
