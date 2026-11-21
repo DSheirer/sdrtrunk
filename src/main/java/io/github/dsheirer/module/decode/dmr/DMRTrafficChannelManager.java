@@ -226,6 +226,7 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
     private @NonNull Channel createTrafficChannel(DecodeConfigDMR decodeConfig)
     {
         Channel trafficChannel = new Channel("T-" + mParentChannel.getName(), ChannelType.TRAFFIC);
+        trafficChannel.setParentChannel(mParentChannel);
         trafficChannel.setAliasListName(mParentChannel.getAliasListName());
         trafficChannel.setSystem(mParentChannel.getSystem());
         trafficChannel.setSite(mParentChannel.getSite());

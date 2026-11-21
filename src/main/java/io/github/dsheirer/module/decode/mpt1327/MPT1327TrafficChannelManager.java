@@ -215,6 +215,7 @@ public class MPT1327TrafficChannelManager extends TrafficChannelManager implemen
             for(int x = 0; x < maxTrafficChannels; x++)
             {
                 Channel trafficChannel = new Channel("T-" + parentChannel.getName(), Channel.ChannelType.TRAFFIC);
+                trafficChannel.setParentChannel(parentChannel);
                 trafficChannel.setAliasListName(parentChannel.getAliasListName());
                 trafficChannel.setSystem(parentChannel.getSystem());
                 trafficChannel.setSite(parentChannel.getSite());
