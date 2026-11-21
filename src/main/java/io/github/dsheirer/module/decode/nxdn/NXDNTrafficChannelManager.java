@@ -206,6 +206,7 @@ public class NXDNTrafficChannelManager extends TrafficChannelManager implements 
     private @NonNull Channel createTrafficChannel(DecodeConfigNXDN decodeConfig)
     {
         Channel trafficChannel = new Channel("T-" + mParentChannel.getName(), Channel.ChannelType.TRAFFIC);
+        trafficChannel.setParentChannel(mParentChannel);
         trafficChannel.setAliasListName(mParentChannel.getAliasListName());
         trafficChannel.setSystem(mParentChannel.getSystem());
         trafficChannel.setSite(mParentChannel.getSite());

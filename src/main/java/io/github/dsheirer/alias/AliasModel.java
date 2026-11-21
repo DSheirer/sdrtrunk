@@ -23,6 +23,7 @@ import io.github.dsheirer.alias.id.AliasIDType;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentifier;
+import io.github.dsheirer.playlist.UidAssigner;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -44,12 +45,39 @@ public class AliasModel
     public static final String NO_ALIAS_LIST = "(No Alias List)";
     private ObservableList<Alias> mAliases = FXCollections.observableArrayList(Alias.extractor());
     private ObservableList<String> mAliasListNames = FXCollections.observableArrayList();
+    private final UidAssigner<Alias> mUidAssigner = new UidAssigner<>(Alias::getUid, Alias::setUid);
     private Map<String,AliasList> mAliasListMap = new HashMap<>();
     private ObservableList<AliasListConfiguration> mAliasListConfigurations =
         FXCollections.observableArrayList(AliasListConfiguration.extractor());
 
     public AliasModel()
     {
+        //First, so the other listeners see the uid of an added alias
+        mAliases.addListener(mUidAssigner);
+    }
+
+    /**
+     * Indicates if an alias was given a persistent uid since the last call, so the playlist needs saving.
+     */
+    public boolean consumeUidAssignments()
+    {
+        return mUidAssigner.consumeAssigned();
+    }
+
+    /**
+     * Alias with the persistent uid, or null
+     */
+    public Alias getAliasByUid(int uid)
+    {
+        for(Alias alias: new java.util.ArrayList<>(mAliases))
+        {
+            if(alias.getUid() == uid)
+            {
+                return alias;
+            }
+        }
+
+        return null;
     }
 
     public ObservableList<Alias> aliasList()

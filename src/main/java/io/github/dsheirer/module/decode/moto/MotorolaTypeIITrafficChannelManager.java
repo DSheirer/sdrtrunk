@@ -333,6 +333,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         for(int x = 0; x < decodeConfig.getTrafficChannelPoolSize(); x++)
         {
             Channel trafficChannel = new Channel("T-" + parentChannel.getName(), Channel.ChannelType.TRAFFIC);
+            trafficChannel.setParentChannel(parentChannel);
             trafficChannel.setAliasListName(parentChannel.getAliasListName());
             trafficChannel.setSystem(parentChannel.getSystem());
             trafficChannel.setSite(parentChannel.getSite());

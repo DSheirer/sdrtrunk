@@ -86,6 +86,12 @@ public class AudioCodecSettingsPage extends SettingsPage
         HBox buttons = new HBox(10, getCreateButton(), getSelectButton(), getResetButton());
         library.addContent(buttons);
 
+        if(mSettings.getJmbeLibrarySettings().hasOverride())
+        {
+            library.addHelp("The launcher option --jmbe sets this file until the next start.  Select or Reset " +
+                "changes the stored setting.");
+        }
+
         SettingsSection alerts = addSection("Alerts");
         alerts.addRow("Alert when a decoder requires the missing JMBE library", getAlertUserWhenMissingSwitch())
             .defaultValue(getAlertUserWhenMissingSwitch().selectedProperty(),

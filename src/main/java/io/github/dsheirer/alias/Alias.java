@@ -19,6 +19,7 @@
 package io.github.dsheirer.alias;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 import io.github.dsheirer.alias.action.AliasAction;
@@ -75,6 +76,7 @@ public class Alias
     private ObservableList<AliasID> mAliasIDs = FXCollections.observableArrayList();
     private ObservableList<AliasAction> mAliasActions = FXCollections.observableArrayList();
     private ObjectProperty<StreamAsTalkgroup> mStreamTalkgroupAlias = new SimpleObjectProperty<>();
+    private int mUid;
 
     /**
      * Constructs an instance and sets the specified name.
@@ -220,6 +222,23 @@ public class Alias
     public String toString()
     {
         return getName();
+    }
+
+    /**
+     * Persistent unique id of the alias within its playlist, or 0 when it isn't assigned yet.  It stays the same
+     * across restarts.  The alias model assigns it.
+     * @see io.github.dsheirer.playlist.UidAssigner
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "uid")
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    public int getUid()
+    {
+        return mUid;
+    }
+
+    public void setUid(int uid)
+    {
+        mUid = uid;
     }
 
     /**
