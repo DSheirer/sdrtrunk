@@ -1378,7 +1378,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
             return;
         }
 
-        String details = isDataChannelGrant ? "PHASE 1 DATA CHANNEL GRANT " : "PHASE 1 CHANNEL GRANT " +
+        String details = (isDataChannelGrant ? "PHASE 1 DATA CHANNEL GRANT " : "PHASE 1 CHANNEL GRANT ") +
                 (serviceOptions != null ? serviceOptions : "");
 
         P25ChannelGrantEvent event = P25ChannelGrantEvent.builder(decodeEventType, timestamp, serviceOptions)
