@@ -55,6 +55,7 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
     private final Broadcaster<AudioEvent> mControllerBroadcaster = new Broadcaster<>();
     private final List<AudioSegment> mAudioSegments = new ArrayList<>();
     private final List<AudioSegment> mPendingAudioSegments = new ArrayList<>();
+    private final List<AudioSegment> mMutedAudioSegments = new ArrayList<>();
     private final LinkedTransferQueue<AudioSegment> mNewAudioSegmentQueue = new LinkedTransferQueue<>();
     private final ReentrantLock mAudioChannelsLock = new ReentrantLock();
     private final Settings mSettings;
@@ -168,6 +169,8 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
             }
         }
 
+        processMutedAudioSegments();
+
         //Process all audio segments that have audio
         if(!mAudioSegments.isEmpty())
         {
@@ -182,11 +185,25 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
             {
                 audioSegment = it.next();
 
-                if(audioSegment.isDoNotMonitor() || (audioSegment.isDuplicate() &&
-                   mSettings.getCallManagementSettings().isDuplicatePlaybackSuppressionEnabled()))
+                if(audioSegment.isDuplicate() &&
+                   mSettings.getCallManagementSettings().isDuplicatePlaybackSuppressionEnabled())
                 {
                     it.remove();
                     audioSegment.decrementConsumerCount();
+                }
+                else if(audioSegment.isDoNotMonitor())
+                {
+                    it.remove();
+
+                    //Hold a muted segment that is still in progress, so that it can resume if it is unmuted
+                    if(audioSegment.isComplete())
+                    {
+                        audioSegment.decrementConsumerCount();
+                    }
+                    else
+                    {
+                        mMutedAudioSegments.add(audioSegment);
+                    }
                 }
                 else if(audioSegment.isLinked())
                 {
@@ -271,6 +288,78 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
     }
 
     /**
+     * Holds audio segments that are muted (do not monitor) while they are in progress.  A segment that completes while
+     * muted is released.  A segment that is unmuted before it completes goes back to the segments waiting for an audio
+     * output and resumes with its most recent audio, so unmuting takes effect on the call in progress.
+     */
+    private void processMutedAudioSegments()
+    {
+        //Collect the segments that the audio channels stopped playing because they were muted
+        if(mAudioOutput != null)
+        {
+            mAudioChannelsLock.lock();
+
+            try
+            {
+                for(AudioChannel audioChannel: mAudioOutput.getAudioProvider().getAudioChannels())
+                {
+                    AudioSegment muted = audioChannel.pollMutedAudioSegment();
+
+                    while(muted != null)
+                    {
+                        mMutedAudioSegments.add(muted);
+                        muted = audioChannel.pollMutedAudioSegment();
+                    }
+                }
+            }
+            finally
+            {
+                mAudioChannelsLock.unlock();
+            }
+        }
+
+        Iterator<AudioSegment> it = mMutedAudioSegments.iterator();
+
+        while(it.hasNext())
+        {
+            AudioSegment audioSegment = it.next();
+
+            if(isMutedSegmentFinished(audioSegment, mSettings.getCallManagementSettings()
+                .isDuplicatePlaybackSuppressionEnabled()))
+            {
+                it.remove();
+                audioSegment.decrementConsumerCount();
+            }
+            else if(!audioSegment.isDoNotMonitor())
+            {
+                it.remove();
+                resumeAtLatestAudio(audioSegment);
+                mAudioSegments.add(audioSegment);
+            }
+        }
+    }
+
+    /**
+     * Indicates if a muted audio segment that is being held can be released.
+     * @param audioSegment that is muted
+     * @param suppressDuplicates true if duplicate call playback is suppressed
+     * @return true if the segment completed or is a duplicate that isn't played
+     */
+    static boolean isMutedSegmentFinished(AudioSegment audioSegment, boolean suppressDuplicates)
+    {
+        return audioSegment.isComplete() || (suppressDuplicates && audioSegment.isDuplicate());
+    }
+
+    /**
+     * Sets an unmuted audio segment to play from its most recent audio and not from the start of the call.
+     * @param audioSegment that was unmuted while in progress
+     */
+    static void resumeAtLatestAudio(AudioSegment audioSegment)
+    {
+        audioSegment.setPlaybackStartIndex(audioSegment.getAudioBufferCount() - 1);
+    }
+
+    /**
      * Swaps audio segments queued on the audio channels for waiting audio segments that have a higher playback priority,
      * so that a segment queued behind the current playback can't hold a higher priority segment out of the channel.
      * Audio that is currently playing is not interrupted.  Displaced segments are returned to the waiting list.
@@ -315,6 +404,7 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
 
         mNewAudioSegmentQueue.clear();
         mAudioSegments.clear();
+        mMutedAudioSegments.clear();
     }
 
     /**

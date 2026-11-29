@@ -30,6 +30,8 @@ import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.sample.Broadcaster;
 import io.github.dsheirer.sample.Listener;
 import java.util.Arrays;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedTransferQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
@@ -62,6 +64,7 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
     private final AtomicInteger mPeakLevelBits = new AtomicInteger();
 
     private AudioSegment mCurrentAudioSegment;
+    private final Queue<AudioSegment> mMutedAudioSegments = new ConcurrentLinkedQueue<>();
     private Listener<IdentifierCollection> mIdentifierCollectionListener;
     private boolean mDropDuplicates;
     private boolean mMetadataSent = false;
@@ -104,6 +107,22 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
                 segment.decrementConsumerCount();
                 segment = mAudioSegmentQueue.poll();
             }
+
+            disposeMutedAudioSegments();
+        }
+    }
+
+    /**
+     * Releases the muted audio segments that haven't been collected.
+     */
+    private void disposeMutedAudioSegments()
+    {
+        AudioSegment segment = mMutedAudioSegments.poll();
+
+        while(segment != null)
+        {
+            segment.decrementConsumerCount();
+            segment = mMutedAudioSegments.poll();
         }
     }
 
@@ -252,7 +271,18 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
                 mAudioBuffer.replace(mAudioSegmentDropTone);
             }
 
-            disposeCurrentAudioSegment();
+            if(isMutedInProgress(mCurrentAudioSegment))
+            {
+                //Hand the segment back so that it can resume if it is unmuted before it completes
+                mCurrentAudioSegment.removeIdentifierUpdateNotificationListener(this);
+                mMutedAudioSegments.add(mCurrentAudioSegment);
+                mCurrentAudioSegment = null;
+            }
+            else
+            {
+                disposeCurrentAudioSegment();
+            }
+
             loadNextAudioSegment();
         }
 
@@ -266,9 +296,12 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
         {
             if(mCurrentBufferIndex < 0)
             {
+                //A segment that was unmuted while in progress starts with the audio from when it was unmuted
+                int start = Math.min(mCurrentAudioSegment.getPlaybackStartIndex(),
+                    mCurrentAudioSegment.getAudioBufferCount() - 1);
                 mAudioBuffer.add(mAudioSegmentStartTone);
-                mAudioBuffer.add(mCurrentAudioSegment.getAudioBuffer(0));
-                mCurrentBufferIndex = 1;
+                mAudioBuffer.add(mCurrentAudioSegment.getAudioBuffer(start));
+                mCurrentBufferIndex = start + 1;
                 broadcast(mCurrentAudioSegment.getIdentifierCollection());
                 mMetadataSent = true;
             }
@@ -346,6 +379,28 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
     }
 
     /**
+     * Indicates if the audio segment is muted (do not monitor) and still in progress.  It is handed back instead of
+     * thrown away, because unmuting it before it completes resumes its audio.
+     * @param audioSegment to evaluate
+     * @return true if the segment is do-not-monitor, isn't a dropped duplicate and hasn't completed.
+     */
+    private boolean isMutedInProgress(AudioSegment audioSegment)
+    {
+        return audioSegment != null && audioSegment.isDoNotMonitor() && !audioSegment.isComplete() &&
+            !(mDropDuplicates && audioSegment.isDuplicate());
+    }
+
+    /**
+     * Removes and returns an audio segment that this channel stopped playing, or never started, because it was muted
+     * while still in progress.  The consumer count for the segment is still held and passes to the caller.
+     * @return muted audio segment or null
+     */
+    AudioSegment pollMutedAudioSegment()
+    {
+        return mMutedAudioSegments.poll();
+    }
+
+    /**
      * Channel name
      */
     public String getChannelName()
@@ -389,6 +444,7 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
 
         MyEventBus.getGlobalEventBus().unregister(this);
         disposeCurrentAudioSegment();
+        disposeMutedAudioSegments();
         mAudioEventBroadcaster.clear();
         mIdentifierCollectionListener = null;
     }
@@ -520,7 +576,15 @@ public class AudioChannel implements Listener<IdentifierUpdateNotification>
                 //Throw away the audio segment if it has been flagged as do not monitor or is duplicate
                 if(isThrowaway(audioSegment))
                 {
-                    audioSegment.decrementConsumerCount();
+                    if(isMutedInProgress(audioSegment))
+                    {
+                        mMutedAudioSegments.add(audioSegment);
+                    }
+                    else
+                    {
+                        audioSegment.decrementConsumerCount();
+                    }
+
                     audioSegment = mAudioSegmentQueue.poll();
                 }
                 else
