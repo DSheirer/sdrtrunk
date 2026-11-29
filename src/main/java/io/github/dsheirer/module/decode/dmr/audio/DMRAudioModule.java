@@ -190,15 +190,13 @@ public class DMRAudioModule extends AmbeAudioModule implements IdentifierUpdateP
                 {
                     List<byte[]> frames = voiceMessage.getAMBEFrames();
 
-                    //Only error correct the frames in sdrtrunk when the JMBE library (version 3+) can synthesize
-                    //from them
-                    List<CorrectedAMBEFrame> correctedFrames = isCorrectedFrameSupported() ?
-                        voiceMessage.getCorrectedAMBEFrames() : null;
+                    //Frames are error corrected for the voice quality measure.  A JMBE library (version 3+) also
+                    //synthesizes audio from the corrected frames.
+                    List<CorrectedAMBEFrame> correctedFrames = voiceMessage.getCorrectedAMBEFrames();
 
                     for(int x = 0; x < frames.size(); x++)
                     {
-                        processAudio(new AmbeFrame(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null),
-                            message.getTimestamp());
+                        processAudio(new AmbeFrame(frames.get(x), correctedFrames.get(x)), message.getTimestamp());
                     }
                 }
             }
@@ -259,6 +257,7 @@ public class DMRAudioModule extends AmbeAudioModule implements IdentifierUpdateP
         {
             IAudioWithMetadata audioWithMetadata = getAudioWithMetadata(frame.frame(), frame.correctedFrame());
             addAudio(audioWithMetadata.getAudio());
+            addVoiceFrameErrors(frame.correctedFrame().getErrors()[0]);
             processMetadata(audioWithMetadata, timestamp);
         }
         catch(Exception e)
