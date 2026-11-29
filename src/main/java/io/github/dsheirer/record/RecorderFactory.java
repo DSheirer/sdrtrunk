@@ -22,7 +22,9 @@ package io.github.dsheirer.record;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.decode.dmr.audio.DMRCallSequenceRecorder;
+import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
 import io.github.dsheirer.module.decode.edacs.EDACSProVoiceCallSequenceRecorder;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.nxdn.audio.NXDNCallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P1CallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P2CallSequenceRecorder;
@@ -96,7 +98,10 @@ public class RecorderFactory
                     }
                     break;
                 case TRAFFIC_DEMODULATED_BIT_STREAM:
-                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream())
+                    //An EDACS traffic channel for an analog call uses the NBFM decoder, which has no bit stream
+                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream() &&
+                        !(channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
+                            edacs.getVoiceMode() == VoiceMode.ANALOG))
                     {
                         recorderModules.add(new BinaryRecorder(getRecordingBasePath(settings),
                                 StringUtils.replaceIllegalCharacters(channel.toString()),

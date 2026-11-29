@@ -145,6 +145,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case AM:
             case APCO25:
             case DMR:
+            case EDACS:
             case FLEX:
             case MDC1200:
             case NBFM:
@@ -171,6 +172,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case AM:
             case APCO25:
             case DMR:
+            case EDACS:
             case FLEX:
             case MDC1200:
             case NBFM:
@@ -197,6 +199,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case AM:
             case APCO25:
             case DMR:
+            case EDACS:
             case FLEETSYNC:
             case LTR:
             case LTR_NET:
