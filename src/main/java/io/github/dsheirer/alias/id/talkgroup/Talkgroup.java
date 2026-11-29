@@ -162,6 +162,18 @@ public class Talkgroup extends AliasID implements Comparable<Talkgroup>
         return false;
     }
 
+    /**
+     * Indicates if the alias ID is a talkgroup with the same protocol and value as this talkgroup, on any timeslot.
+     * Unlike matches(), the timeslot is ignored, for callers that work with the talkgroup itself (e.g. Radio Reference
+     * synchronization) and must find a talkgroup alias whether or not it's limited to a timeslot.
+     * @param id to compare
+     * @return true if the protocol and value are the same
+     */
+    public boolean matchesTalkgroup(AliasID id)
+    {
+        return id instanceof Talkgroup tgid && getProtocol() == tgid.getProtocol() && getValue() == tgid.getValue();
+    }
+
     @JacksonXmlProperty(isAttribute = true, localName = "type", namespace = "http://www.w3.org/2001/XMLSchema-instance")
     @Override
     public AliasIDType getType()

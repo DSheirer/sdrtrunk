@@ -161,4 +161,27 @@ public class AliasListSynchronizerTest
         assertFalse(result.applied());
         assertTrue(mAliasModel.getAliases().isEmpty());
     }
+
+    @Test
+    void timeslotLimitedAliasIsNotDuplicatedOrRenamed()
+    {
+        //The user limited talkgroup 100 to timeslot 1 with their own name
+        Alias limited = new Alias("Slot One");
+        limited.setAliasListName(LIST);
+        io.github.dsheirer.alias.id.talkgroup.Talkgroup slotTalkgroup =
+            new io.github.dsheirer.alias.id.talkgroup.Talkgroup(Protocol.APCO25, 100);
+        slotTalkgroup.setTimeslot(1);
+        limited.addAliasID(slotTalkgroup);
+        mAliasModel.addAlias(limited);
+
+        AliasListSynchronizer.Result first = apply(5000, List.of(talkgroup(100, "FD Dispatch", 1, 4000)));
+        assertEquals(0, first.added());
+
+        //Talkgroup 100 was renamed on Radio Reference: the timeslot limited alias keeps the user's name
+        AliasListSynchronizer.Result second = apply(9000, List.of(talkgroup(100, "FD Dispatch 1", 1, 8000)));
+        assertEquals(0, second.added());
+        assertEquals(0, second.updated());
+        assertEquals("Slot One", limited.getName());
+        assertEquals(1, mAliasModel.getAliases(LIST, AliasIDType.TALKGROUP).size());
+    }
 }
