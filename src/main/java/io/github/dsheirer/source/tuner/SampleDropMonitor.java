@@ -62,6 +62,8 @@ public class SampleDropMonitor
     private final DoubleSupplier mSampleRateSupplier;
     private final Supplier<String> mTunerNameSupplier;
     private boolean mStarted = false;
+    //Set when the tuner (re)starts its sample stream; the next buffer begins a new measurement
+    private volatile boolean mResetRequested = false;
     private long mWindowStart;
     private long mLastBuffer;
     private long mLastLog;
@@ -103,12 +105,27 @@ public class SampleDropMonitor
     }
 
     /**
+     * Starts a new measurement with the next buffer.  Invoke when the tuner starts (or restarts) its sample stream, so
+     * that the time the stream was stopped isn't counted as dropped samples.  Thread safe.
+     */
+    public void reset()
+    {
+        mResetRequested = true;
+    }
+
+    /**
      * Processes a buffer of samples received from the tuner.
      * @param sampleCount number of (complex) samples in the buffer.
      * @param now arrival time in nanoseconds (System.nanoTime()).
      */
     void process(int sampleCount, long now)
     {
+        if(mResetRequested)
+        {
+            mResetRequested = false;
+            mStarted = false;
+        }
+
         if(!mStarted || now - mLastBuffer > RESTART_GAP_NANOS)
         {
             restart(now);

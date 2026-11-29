@@ -106,6 +106,17 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     }
 
     /**
+     * Starts a new dropped sample measurement with the next buffer.  Invoke when the sample stream (re)starts.
+     */
+    protected void resetSampleDropMonitor()
+    {
+        if(mSampleDropMonitor != null)
+        {
+            mSampleDropMonitor.reset();
+        }
+    }
+
+    /**
      * Tuner name for dropped sample warnings: the name set by the tuner, or the tuner type.
      */
     private String getSampleDropMonitorTunerName()

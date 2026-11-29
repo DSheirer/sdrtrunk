@@ -478,6 +478,8 @@ public class RTL2832TunerController extends TunerController
     {
         if(!mStreaming)
         {
+            //The time the stream was stopped isn't dropped samples
+            resetSampleDropMonitor();
             execute(device -> device.startRx(this::receive, USB_TRANSFER_BUFFER_COUNT, USB_TRANSFER_BUFFER_SIZE));
             mStreaming = mDevice != null;
         }
