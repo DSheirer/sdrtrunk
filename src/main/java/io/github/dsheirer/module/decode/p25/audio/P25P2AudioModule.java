@@ -184,9 +184,9 @@ public class P25P2AudioModule extends AmbeAudioModule implements IdentifierUpdat
         {
             List<BinaryMessage> voiceFrames = timeslot.getVoiceFrames();
 
-            //Only error correct the frames in sdrtrunk when the JMBE library (version 3+) can synthesize from them
-            List<CorrectedAMBEFrame> correctedFrames = isCorrectedFrameSupported() ?
-                timeslot.getCorrectedVoiceFrames() : null;
+            //Frames are error corrected for the voice quality measure.  A JMBE library (version 3+) also synthesizes
+            //audio from the corrected frames.
+            List<CorrectedAMBEFrame> correctedFrames = timeslot.getCorrectedVoiceFrames();
 
             for(int x = 0; x < voiceFrames.size(); x++)
             {
@@ -194,9 +194,9 @@ public class P25P2AudioModule extends AmbeAudioModule implements IdentifierUpdat
 
                 try
                 {
-                    IAudioWithMetadata audioWithMetadata = getAudioWithMetadata(voiceFrameBytes,
-                        correctedFrames != null ? correctedFrames.get(x) : null);
+                    IAudioWithMetadata audioWithMetadata = getAudioWithMetadata(voiceFrameBytes, correctedFrames.get(x));
                     addAudio(audioWithMetadata.getAudio());
+                    addVoiceFrameErrors(correctedFrames.get(x).getErrors()[0]);
                     processMetadata(audioWithMetadata, timestamp);
                 }
                 catch(Exception e)
