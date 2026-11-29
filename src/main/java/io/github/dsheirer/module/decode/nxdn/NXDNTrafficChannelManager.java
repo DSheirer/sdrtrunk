@@ -84,6 +84,7 @@ public class NXDNTrafficChannelManager extends TrafficChannelManager implements 
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(NXDNTrafficChannelManager.class);
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
+    public static final String IGNORED_DO_NOT_FOLLOW = "IGNORED DO NOT FOLLOW";
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     private final Channel mParentChannel;
     private final DecodeEventDuplicateDetector mDuplicateDetector = new DecodeEventDuplicateDetector();
@@ -371,6 +372,11 @@ public class NXDNTrafficChannelManager extends TrafficChannelManager implements 
                     tracker.prefixDetails("IGNORED DATA");
                     tallyCall(true, tracker, CallOutcome.DATA);
                 }
+                else if(isDoNotFollow(ic.getToIdentifier()))
+                {
+                    tracker.prefixDetails(IGNORED_DO_NOT_FOLLOW);
+                    tallyCall(true, tracker, CallOutcome.IGNORED);
+                }
                 else
                 {
                     if(!tracker.isTrafficChannelAllocated() && channel.isValid() &&
@@ -655,6 +661,11 @@ public class NXDNTrafficChannelManager extends TrafficChannelManager implements 
             {
                 tracker.prefixDetails("IGNORED ENCRYPTED");
                 tallyCall(counted, tracker, CallOutcome.ENCRYPTED);
+            }
+            else if(isDoNotFollow(ic.getToIdentifier()))
+            {
+                tracker.prefixDetails(IGNORED_DO_NOT_FOLLOW);
+                tallyCall(counted, tracker, CallOutcome.IGNORED);
             }
             else if(!tracker.isTrafficChannelAllocated() && channel != null && channel.isValid() &&
                     channel.getDownlinkFrequency() != getCurrentControlFrequency() &&

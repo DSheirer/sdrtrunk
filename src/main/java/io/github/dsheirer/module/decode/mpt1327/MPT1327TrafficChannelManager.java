@@ -168,6 +168,11 @@ public class MPT1327TrafficChannelManager extends TrafficChannelManager implemen
                 channelGrantEvent.setDetails("Invalid Channel Map - No Frequency For Channel " + mpt1327Channel.getChannelNumber());
                 calls().tally(callKey, true, CallOutcome.NO_FREQUENCY);
             }
+            else if(isDoNotFollow(identifierCollection.getToIdentifier()))
+            {
+                channelGrantEvent.setDetails("Traffic Channel Grant - Do Not Follow");
+                calls().tally(callKey, true, CallOutcome.IGNORED);
+            }
             else
             {
                 Channel trafficChannel = mAvailableTrafficChannelQueue.poll();
