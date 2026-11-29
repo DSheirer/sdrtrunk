@@ -63,19 +63,19 @@ import io.github.dsheirer.module.decode.dmr.channel.DmrRestLsn;
 import io.github.dsheirer.module.decode.dmr.message.DMRMessage;
 import io.github.dsheirer.module.decode.dmr.message.filter.DmrMessageFilterSet;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
-import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2Decoder;
-import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2DecoderState;
-import io.github.dsheirer.module.decode.fleetsync2.FleetsyncMessageFilter;
-import io.github.dsheirer.module.decode.lj1200.LJ1200Decoder;
-import io.github.dsheirer.module.decode.lj1200.LJ1200DecoderState;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
-import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSMessageFilter;
 import io.github.dsheirer.module.decode.edacs.EDACSProVoiceAudioModule;
 import io.github.dsheirer.module.decode.edacs.EDACSProVoiceDecoder;
 import io.github.dsheirer.module.decode.edacs.EDACSTrafficChannelManager;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
+import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2Decoder;
+import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2DecoderState;
+import io.github.dsheirer.module.decode.fleetsync2.FleetsyncMessageFilter;
+import io.github.dsheirer.module.decode.lj1200.LJ1200Decoder;
+import io.github.dsheirer.module.decode.lj1200.LJ1200DecoderState;
 import io.github.dsheirer.module.decode.lj1200.LJ1200MessageFilter;
 import io.github.dsheirer.module.decode.ltrnet.DecodeConfigLTRNet;
 import io.github.dsheirer.module.decode.ltrnet.LTRNetDecoder;
@@ -513,21 +513,18 @@ public class DecoderFactory
                                      TrafficChannelManager trafficChannelManager,
                                      IChannelDescriptor channelDescriptor)
     {
+        if(!(decodeConfig instanceof DecodeConfigEDACS config))
+        {
+            throw new IllegalArgumentException("Can't create EDACS decoder - unrecognized decode config type: " +
+                (decodeConfig != null ? decodeConfig.getClass() : "null/empty"));
+        }
+
         if(channel.isTrafficChannel())
         {
-            boolean proVoice = false;
-            int voiceMarker = Integer.parseInt(DecodeConfigEDACS.PROVOICE_VOICE_MARKER_DEFAULT, 16);
-
-            if(decodeConfig instanceof DecodeConfigEDACS edacsConfig)
-            {
-                proVoice = edacsConfig.getVoiceMode() == VoiceMode.PROVOICE;
-                voiceMarker = edacsConfig.getProVoiceVoiceMarkerValue();
-            }
-
-            if(proVoice)
+            if(config.getVoiceMode() == VoiceMode.PROVOICE)
             {
                 //Digital traffic channel: ProVoice framing and IMBE audio via the JMBE library
-                modules.add(new EDACSProVoiceDecoder(voiceMarker));
+                modules.add(new EDACSProVoiceDecoder(config.getProVoiceVoiceMarkerValue()));
                 EDACSDecoderState decoderState = new EDACSDecoderState(channel,
                     trafficChannelManager instanceof EDACSTrafficChannelManager edacs ? edacs : null);
                 decoderState.setCurrentChannel(channelDescriptor);
@@ -548,11 +545,9 @@ public class DecoderFactory
         else
         {
             //Control channel: data only, audio is on the traffic channels
-            modules.add(new EDACSDecoder(decodeConfig instanceof DecodeConfigEDACS esk && esk.isEsk()));
-            int trafficChannelPoolSize = decodeConfig instanceof DecodeConfigEDACS edacsConfig ?
-                    edacsConfig.getTrafficChannelPoolSize() : DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS;
-            EDACSTrafficChannelManager tcm = new EDACSTrafficChannelManager(trafficChannelPoolSize);
-            tcm.createTrafficChannels(channel, decodeConfig);
+            modules.add(new EDACSDecoder(config.isEsk()));
+            EDACSTrafficChannelManager tcm = new EDACSTrafficChannelManager(config.getTrafficChannelPoolSize());
+            tcm.createTrafficChannels(channel, config);
             modules.add(tcm);
             modules.add(new EDACSDecoderState(channel, tcm));
 

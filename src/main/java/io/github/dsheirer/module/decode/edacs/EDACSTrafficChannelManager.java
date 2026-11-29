@@ -387,7 +387,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
         for(Channel channel : channels)
         {
-            mLog.debug("Stopping EDACS traffic channel: " + channel);
+            mLog.debug("Stopping EDACS traffic channel: {}", channel);
             broadcast(new ChannelEvent(channel, ChannelEvent.Event.REQUEST_DISABLE));
         }
     }
@@ -431,18 +431,18 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
-     * Finds the working channel with a call event at the frequency.  A traffic channel reports its activity to this
+     * Finds the working channel and call event at the frequency.  A traffic channel reports its activity to this
      * manager by frequency, so that the control channel and the traffic channel share one call event.
      * @param frequency of the traffic channel
-     * @return working channel or null
+     * @return working channel and its call event, or null
      */
-    private EDACSChannel getChannel(long frequency)
+    private Map.Entry<EDACSChannel, DecodeEvent> getCall(long frequency)
     {
-        for(EDACSChannel edacsChannel : mChannelGrantEventMap.keySet())
+        for(Map.Entry<EDACSChannel, DecodeEvent> entry : mChannelGrantEventMap.entrySet())
         {
-            if(edacsChannel.getDownlinkFrequency() == frequency)
+            if(entry.getKey().getDownlinkFrequency() == frequency)
             {
-                return edacsChannel;
+                return entry;
             }
         }
 
@@ -456,13 +456,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     public synchronized void processTrafficVoice(long frequency, long timestamp)
     {
-        EDACSChannel edacsChannel = getChannel(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
 
-        if(edacsChannel != null)
+        if(call != null)
         {
-            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
-            event.update(timestamp);
-            broadcastGrantUpdate(edacsChannel, event, timestamp);
+            call.getValue().update(timestamp);
+            broadcastGrantUpdate(call.getKey(), call.getValue(), timestamp);
         }
     }
 
@@ -472,11 +471,11 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     public synchronized void processTrafficEncrypted(long frequency)
     {
-        EDACSChannel edacsChannel = getChannel(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
 
-        if(edacsChannel != null)
+        if(call != null)
         {
-            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
+            DecodeEvent event = call.getValue();
             String details = event.getDetails();
 
             if(details == null || !details.startsWith(ENCRYPTED))
@@ -493,13 +492,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     public synchronized void processTrafficCallEnd(long frequency, long timestamp)
     {
-        EDACSChannel edacsChannel = getChannel(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
 
-        if(edacsChannel != null)
+        if(call != null)
         {
-            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
-            event.end(timestamp);
-            broadcast(event);
+            call.getValue().end(timestamp);
+            broadcast(call.getValue());
         }
     }
 
@@ -511,12 +509,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     public synchronized void processTrafficChannelDrop(long frequency, long timestamp)
     {
-        EDACSChannel edacsChannel = getChannel(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
 
-        if(edacsChannel != null)
+        if(call != null)
         {
-            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
-            mChannelDropMap.put(edacsChannel, new ChannelDrop(getIdentifier(event.getIdentifierCollection(), Role.TO),
+            DecodeEvent event = call.getValue();
+            mChannelDropMap.put(call.getKey(), new ChannelDrop(getIdentifier(event.getIdentifierCollection(), Role.TO),
                 getIdentifier(event.getIdentifierCollection(), Role.FROM), timestamp));
             event.end(timestamp);
             broadcast(event);

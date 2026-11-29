@@ -388,9 +388,9 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             config = new DecodeConfigEDACS();
         }
 
-        //Store as comma-separated: convert newlines to commas, strip whitespace
-        String text = mLcnFrequencyEditor.getText().trim();
-        String csv = text.replaceAll("[\\r\\n]+", ",").replaceAll("\\s", "");
+        //Each line is one LCN, and an empty line is an LCN without a frequency
+        String text = mLcnFrequencyEditor.getText().stripTrailing();
+        String csv = text.replaceAll("\\r?\\n", ",").replaceAll("\\s", "");
         config.setLcnFrequencies(csv);
         config.setVoiceMode(getVoiceModeComboBox().getSelectionModel().getSelectedItem());
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());

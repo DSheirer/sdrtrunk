@@ -22,8 +22,8 @@ package io.github.dsheirer.module.decode.edacs;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
-import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.protocol.Protocol;
 
@@ -233,7 +233,13 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
                 {
                     mVoiceFrameSampleCount = mSampleCount;
                     mVoiceActive = true;
-                    messageDecoded();
+
+                    //Without a voice marker to check, a frame may be a false sync, so it is not used to measure
+                    //the carrier offset.
+                    if(mVoiceMarker != FrameMessage.VOICE_MARKER_NONE)
+                    {
+                        messageDecoded();
+                    }
                 }
 
                 getMessageListener().receive(message);

@@ -107,4 +107,20 @@ class DecodeConfigEDACSTest
         assertEquals(0L, config.getFrequency(5), "an LCN beyond the list");
         assertEquals(0L, config.getFrequency(0), "LCNs start at 1");
     }
+
+    @Test
+    void malformedFrequenciesAreLcnsWithoutAFrequency()
+    {
+        DecodeConfigEDACS config = new DecodeConfigEDACS();
+        config.setLcnFrequencies(" 851175000 ,abc,,851225000,");
+        assertEquals(851175000L, config.getFrequency(1), "spaces are ignored");
+        assertEquals(0L, config.getFrequency(2), "not a number");
+        assertEquals(0L, config.getFrequency(3), "empty");
+        assertEquals(851225000L, config.getFrequency(4));
+        assertEquals(0L, config.getFrequency(5));
+
+        config.setLcnFrequencies(null);
+        assertEquals("", config.getLcnFrequencies());
+        assertEquals(0L, config.getFrequency(1));
+    }
 }

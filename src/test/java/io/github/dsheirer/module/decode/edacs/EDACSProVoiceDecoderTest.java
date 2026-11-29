@@ -51,7 +51,8 @@ class EDACSProVoiceDecoderTest
     private static final int SAMPLES_PER_SYMBOL = EDACSTestFrames.SAMPLES_PER_SYMBOL;
 
     /**
-     * The 4 voice frames that the first frame of frames() deinterleaves to.
+     * The 4 voice frames that the first frame of frames() deinterleaves to.  These were produced by the frame by
+     * frame deinterleave that the VoiceMessage lookup table replaced.
      */
     private static final String[] FIRST_FRAME_VOICE_FRAMES = {"C63E80F61A3975A77A8B56DE479000381C009A0CCE",
         "5D3B409CC37A0509CE63A9A4768C00996000B2BE0A", "3B60C0AE47571A5E161260BAD5F200ADFE004E502A",

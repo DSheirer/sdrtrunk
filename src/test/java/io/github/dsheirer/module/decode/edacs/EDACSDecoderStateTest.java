@@ -116,6 +116,8 @@ class EDACSDecoderStateTest
         receive(0xFD60121, 0);
         String summary = mDecoderState.getActivitySummary();
         assertTrue(summary.contains("0x1A2B"), summary);
-        assertTrue(summary.contains("11"), summary);
+        assertTrue(summary.matches("(?s).*Control Channel LCN\\W+11\\b.*"), summary);
+        assertTrue(summary.matches("(?s).*Site ID\\W+1\\b.*"), summary);
+        assertTrue(summary.matches("(?s).*Area\\W+9\\b.*"), summary);
     }
 }
