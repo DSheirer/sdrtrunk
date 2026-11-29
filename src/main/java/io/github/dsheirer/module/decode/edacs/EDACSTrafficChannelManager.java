@@ -101,7 +101,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private final Set<EDACSChannel> mStaleCallSet = ConcurrentHashMap.newKeySet();
     private final Set<EDACSChannel> mPendingTeardownSet = ConcurrentHashMap.newKeySet();
     private final TrafficChannelTeardownMonitor mTrafficChannelTeardownMonitor = new TrafficChannelTeardownMonitor();
-    private List<Channel> mManagedTrafficChannels = Collections.emptyList();
+    private volatile List<Channel> mManagedTrafficChannels = Collections.emptyList();
     private DecodeConfigEDACS mDecodeConfig;
     private ScheduledFuture<?> mStaleCallMonitorFuture;
     private Listener<ChannelEvent> mChannelEventListener;
@@ -608,9 +608,19 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         @Override
         public void receive(ChannelEvent channelEvent)
         {
-            synchronized(EDACSTrafficChannelManager.this)
+            Channel channel = channelEvent.getChannel();
+
+            //Channel events for every channel arrive here, on the thread of whichever channel is starting or
+            //stopping.  Only take the manager's lock for one of this manager's traffic channels: a thread that is
+            //starting an unrelated channel must not wait for a lock that is held while this manager starts a call.
+            if(channel.isTrafficChannel() && mManagedTrafficChannels.contains(channel) &&
+                (channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP ||
+                 channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED))
             {
-                process(channelEvent);
+                synchronized(EDACSTrafficChannelManager.this)
+                {
+                    process(channelEvent);
+                }
             }
         }
 
@@ -618,69 +628,66 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         {
             Channel channel = channelEvent.getChannel();
 
-            if(channel.isTrafficChannel() && mManagedTrafficChannels.contains(channel))
+            switch(channelEvent.getEvent())
             {
-                switch(channelEvent.getEvent())
-                {
-                    case NOTIFICATION_PROCESSING_STOP:
-                        EDACSChannel toRemove = edacsChannelForChannel(channel);
+                case NOTIFICATION_PROCESSING_STOP:
+                    EDACSChannel toRemove = edacsChannelForChannel(channel);
 
-                        if(toRemove != null)
+                    if(toRemove != null)
+                    {
+                        PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(toRemove);
+                        clearCompletedChannelState(toRemove);
+                        offerAvailableTrafficChannel(channel);
+
+                        DecodeEvent event = mChannelGrantEventMap.remove(toRemove);
+
+                        if(event != null)
                         {
-                            PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(toRemove);
-                            clearCompletedChannelState(toRemove);
-                            offerAvailableTrafficChannel(channel);
-
-                            DecodeEvent event = mChannelGrantEventMap.remove(toRemove);
-
-                            if(event != null)
-                            {
-                                event.end(System.currentTimeMillis());
-                                broadcast(event);
-                            }
-
-                            if(pendingGrant != null)
-                            {
-                                processChannelGrant(pendingGrant.message(), pendingGrant.identifierCollection(),
-                                    pendingGrant.edacsChannel());
-                            }
+                            event.end(System.currentTimeMillis());
+                            broadcast(event);
                         }
-                        break;
-                    case NOTIFICATION_PROCESSING_START_REJECTED:
-                        EDACSChannel rejected = edacsChannelForChannel(channel);
 
-                        if(rejected != null)
+                        if(pendingGrant != null)
                         {
-                            mAllocatedTrafficChannelMap.remove(rejected);
-                            PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(rejected);
-                            offerAvailableTrafficChannel(channel);
-
-                            //Leave the call event and its timestamps in place so that the updates that follow for
-                            //this call update the event instead of creating another.  The stale call check ends
-                            //the event.
-                            DecodeEvent event = mChannelGrantEventMap.get(rejected);
-
-                            if(event != null)
-                            {
-                                if(channelEvent.getDescription() != null)
-                                {
-                                    event.setDetails(channelEvent.getDescription() + " - " + event.getDetails());
-                                }
-                                else
-                                {
-                                    event.setDetails(CHANNEL_START_REJECTED + " - " + event.getDetails());
-                                }
-                                broadcast(event);
-                            }
-
-                            if(pendingGrant != null)
-                            {
-                                processChannelGrant(pendingGrant.message(), pendingGrant.identifierCollection(),
-                                    pendingGrant.edacsChannel());
-                            }
+                            processChannelGrant(pendingGrant.message(), pendingGrant.identifierCollection(),
+                                pendingGrant.edacsChannel());
                         }
-                        break;
-                }
+                    }
+                    break;
+                case NOTIFICATION_PROCESSING_START_REJECTED:
+                    EDACSChannel rejected = edacsChannelForChannel(channel);
+
+                    if(rejected != null)
+                    {
+                        mAllocatedTrafficChannelMap.remove(rejected);
+                        PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(rejected);
+                        offerAvailableTrafficChannel(channel);
+
+                        //Leave the call event and its timestamps in place so that the updates that follow for
+                        //this call update the event instead of creating another.  The stale call check ends
+                        //the event.
+                        DecodeEvent event = mChannelGrantEventMap.get(rejected);
+
+                        if(event != null)
+                        {
+                            if(channelEvent.getDescription() != null)
+                            {
+                                event.setDetails(channelEvent.getDescription() + " - " + event.getDetails());
+                            }
+                            else
+                            {
+                                event.setDetails(CHANNEL_START_REJECTED + " - " + event.getDetails());
+                            }
+                            broadcast(event);
+                        }
+
+                        if(pendingGrant != null)
+                        {
+                            processChannelGrant(pendingGrant.message(), pendingGrant.identifierCollection(),
+                                pendingGrant.edacsChannel());
+                        }
+                    }
+                    break;
             }
         }
 
