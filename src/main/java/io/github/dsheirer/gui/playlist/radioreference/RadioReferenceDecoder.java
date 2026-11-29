@@ -499,9 +499,8 @@ public class RadioReferenceDecoder
             case "NXDN":
                 return Protocol.NXDN;
             case "EDACS":
-                //EDACS narrowband and SCAT are not supported
-                if(flavor != null && flavor.getName() != null &&
-                    (flavor.getName().contains("Narrowband") || flavor.getName().contains("SCAT")))
+                //Only EDACS Extended Addressing is supported
+                if(flavor == null || !isExtendedAddressing(flavor.getName()))
                 {
                     break;
                 }
@@ -583,9 +582,8 @@ public class RadioReferenceDecoder
                     return DecoderType.NXDN;
 
                 case "EDACS":
-                    //EDACS narrowband and SCAT are not supported
-                    if(flavor != null && flavor.getName() != null &&
-                        (flavor.getName().contains("Narrowband") || flavor.getName().contains("SCAT")))
+                    //Only EDACS Extended Addressing is supported
+                    if(flavor == null || !isExtendedAddressing(flavor.getName()))
                     {
                         break;
                     }
@@ -767,5 +765,24 @@ public class RadioReferenceDecoder
             default:
                 return DecoderFactory.getDecodeConfiguration(decoderType);
         }
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is EDACS Extended Addressing (EA) wideband, which is
+     * the only EDACS variant that the EDACS decoder supports.  EDACS Standard and Networked systems use other control
+     * channel messages, and narrowband and SCAT systems use another signal.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an Extended Addressing wideband system
+     */
+    public static boolean isExtendedAddressing(String name)
+    {
+        if(name == null)
+        {
+            return false;
+        }
+
+        String lower = name.toLowerCase();
+        return (lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*")) &&
+            !lower.contains("narrowband") && !lower.contains("scat");
     }
 }
