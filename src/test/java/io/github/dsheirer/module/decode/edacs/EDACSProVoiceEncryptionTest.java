@@ -25,8 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.audio.codec.mbe.MBECallSequence;
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
-import java.util.Collections;
+import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,23 +45,9 @@ class EDACSProVoiceEncryptionTest
      */
     private static final long[] CLEAR_CALL_LAST_FRAMES = {0xE2EE946939BE7982L, 0xE2CFD65CF7E32898L};
 
-    private static EDACSProVoiceMessage frame(long iv)
+    private static VoiceMessage frame(long iv)
     {
-        return frame(iv, 0x2175);
-    }
-
-    private static EDACSProVoiceMessage frame(long iv, int marker)
-    {
-        byte[] imbe = new byte[18];
-        return new EDACSProVoiceMessage(imbe, imbe, imbe, imbe, new int[4][7][24], new boolean[0], 0, marker,
-            "SYNC3_INVERTED", 0, Collections.emptyList(), 0x2175, iv);
-    }
-
-    @Test
-    void signallingFramesAreNotEncrypted()
-    {
-        //Signalling frame at the start of a clear call on a clear system (marker AA55 instead of the voice marker)
-        assertFalse(frame(0xA80004C7C9FE57FFL, 0xAA55).isEncrypted());
+        return new VoiceMessage(EDACSTestFrames.proVoice(0x2175, iv), 0);
     }
 
     @Test

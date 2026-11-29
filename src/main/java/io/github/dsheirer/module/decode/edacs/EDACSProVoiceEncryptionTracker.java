@@ -19,7 +19,7 @@
 
 package io.github.dsheirer.module.decode.edacs;
 
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 
 /**
  * Decides whether a ProVoice call is encrypted from the encryption IV field of its voice frames.
@@ -32,7 +32,6 @@ import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
 public class EDACSProVoiceEncryptionTracker
 {
     public static final int ENCRYPTED_FRAMES = 3;
-
     private int mConsecutiveEncryptedFrames = 0;
     private boolean mEncrypted = false;
 
@@ -41,7 +40,7 @@ public class EDACSProVoiceEncryptionTracker
      * @param message voice frame
      * @return true if the call is encrypted, including from this frame
      */
-    public boolean process(EDACSProVoiceMessage message)
+    public boolean process(VoiceMessage message)
     {
         if(message.isEncrypted())
         {

@@ -23,6 +23,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 /**
@@ -65,31 +67,9 @@ public class DecodeConfigEDACS extends DecodeConfiguration
      */
     public static final String PROVOICE_VOICE_MARKER_DEFAULT = "2175";
 
-    /** Value of the voice marker when frames are not checked for it */
-    public static final int PROVOICE_VOICE_MARKER_NONE = -1;
     private String mProVoiceVoiceMarker = PROVOICE_VOICE_MARKER_DEFAULT;
 
-    /**
-     * Value that an EDACS Security Key (ESK) system XORs with the first 8 bits of each 28-bit control channel
-     * message.  This is the value DSD-FME (edacs-fme.c) and the RadioReference wiki give.  It has not been checked
-     * against a live ESK system.
-     */
-    public static final int ESK_MASK = 0xA0;
     private boolean mEsk = false;
-
-    public enum VoiceMode
-    {
-        /** Analog FM only (NBFM) */
-        ANALOG("Analog (NBFM)"),
-        /** ProVoice digital (IMBE 7100 via JMBE) */
-        PROVOICE("ProVoice (Digital)"),
-        /** Auto: ANALOG for MT1=0x06 grants, PROVOICE for MT1=0x03 grants */
-        AUTO("Auto (Analog/Digital by grant)");
-
-        private final String mLabel;
-        VoiceMode(String label) { mLabel = label; }
-        @Override public String toString() { return mLabel; }
-    }
 
     public DecodeConfigEDACS()
     {
@@ -232,9 +212,9 @@ public class DecodeConfigEDACS extends DecodeConfiguration
 
     /**
      * Indicates if the system uses EDACS Security Key (ESK).  An ESK control channel carries the same messages with
-     * the message type bits changed by a fixed mask: see {@link #ESK_MASK}.  Voice is not affected.  There is no
-     * reliable way to detect ESK from the control channel, since masked message types are also valid unmasked
-     * types, so the user sets it.
+     * the message type bits changed by a fixed mask, which EDACSExtendedAddressingMessage removes.  Voice is not
+     * affected.  There is no reliable way to detect ESK from the control channel, since masked message types are
+     * also valid unmasked types, so the user sets it.
      */
     @JacksonXmlProperty(isAttribute = true, localName = "esk")
     public boolean isEsk()
@@ -248,12 +228,13 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     }
 
     /**
-     * Voice marker as a number, or PROVOICE_VOICE_MARKER_NONE when frames are not to be checked.
+     * Voice marker as a number, or EDACSProVoiceMessage.VOICE_MARKER_NONE when frames are not to be checked.
      */
     @JsonIgnore
     public int getProVoiceVoiceMarkerValue()
     {
-        return mProVoiceVoiceMarker.isEmpty() ? PROVOICE_VOICE_MARKER_NONE : Integer.parseInt(mProVoiceVoiceMarker, 16);
+        return mProVoiceVoiceMarker.isEmpty() ? EDACSProVoiceMessage.VOICE_MARKER_NONE :
+            Integer.parseInt(mProVoiceVoiceMarker, 16);
     }
 
     @JsonIgnore

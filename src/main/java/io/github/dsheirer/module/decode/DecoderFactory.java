@@ -69,6 +69,7 @@ import io.github.dsheirer.module.decode.fleetsync2.FleetsyncMessageFilter;
 import io.github.dsheirer.module.decode.lj1200.LJ1200Decoder;
 import io.github.dsheirer.module.decode.lj1200.LJ1200DecoderState;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSMessageFilter;
@@ -519,7 +520,7 @@ public class DecoderFactory
 
             if(decodeConfig instanceof DecodeConfigEDACS edacsConfig)
             {
-                proVoice = edacsConfig.getVoiceMode() == DecodeConfigEDACS.VoiceMode.PROVOICE;
+                proVoice = edacsConfig.getVoiceMode() == VoiceMode.PROVOICE;
                 voiceMarker = edacsConfig.getProVoiceVoiceMarkerValue();
             }
 

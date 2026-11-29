@@ -17,47 +17,36 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.edacs.message;
+package io.github.dsheirer.module.decode.edacs.message.ea;
 
-import io.github.dsheirer.identifier.Identifier;
-import io.github.dsheirer.message.Message;
-import io.github.dsheirer.protocol.Protocol;
-
-import java.util.Collections;
-import java.util.List;
+import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 
 /**
- * End of a ProVoice transmission: the site sends dotting (alternating bits) on the working channel when it drops the
- * channel.  This is the EDACS counterpart of a P25 network commanded call termination.
+ * Analog group voice call assignment or update.
  */
-public class EDACSProVoiceEndMessage extends Message
+public class AnalogGroupCall extends GroupVoiceCall
 {
-    public EDACSProVoiceEndMessage(long timestamp)
+    /**
+     * Constructs an instance
+     * @param frame of 240 bits that followed the sync pattern, with the polarity corrected
+     * @param esk true if the control channel uses EDACS Security Key (ESK)
+     * @param timestamp for the message
+     */
+    public AnalogGroupCall(CorrectedBinaryMessage frame, boolean esk, long timestamp)
     {
-        super(timestamp);
+        super(frame, esk, timestamp);
     }
 
     @Override
-    public String toString()
+    public EDACSMessageType getMessageType()
     {
-        return "PROVOICE END OF TRANSMISSION";
+        return EDACSMessageType.ANALOG_GROUP_CALL;
     }
 
     @Override
-    public boolean isValid()
+    public boolean isDigital()
     {
-        return true;
-    }
-
-    @Override
-    public Protocol getProtocol()
-    {
-        return Protocol.EDACS;
-    }
-
-    @Override
-    public List<Identifier> getIdentifiers()
-    {
-        return Collections.emptyList();
+        return false;
     }
 }

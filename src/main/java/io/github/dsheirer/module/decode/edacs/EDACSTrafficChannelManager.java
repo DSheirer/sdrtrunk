@@ -28,8 +28,10 @@ import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
-import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
+import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
@@ -125,7 +127,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      *        FROM (source radio) identifiers
      * @param edacsChannel the LCN-to-frequency channel descriptor
      */
-    public synchronized void processChannelGrant(EDACSMessage message, IdentifierCollection identifierCollection,
+    public synchronized void processChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
                                      EDACSChannel edacsChannel)
     {
         if(edacsChannel == null || identifierCollection == null)
@@ -238,7 +240,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      * be reused for any EDACS call (the source configuration is replaced
      * per grant).
      */
-    public void createTrafficChannels(Channel parentChannel, io.github.dsheirer.module.decode.config.DecodeConfiguration decodeConfig)
+    public void createTrafficChannels(Channel parentChannel, DecodeConfiguration decodeConfig)
     {
         if(decodeConfig instanceof DecodeConfigEDACS edacsConfig)
         {
@@ -292,7 +294,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         }
     }
 
-    private DecodeConfigEDACS getTrafficDecodeConfiguration(EDACSMessage message)
+    private DecodeConfigEDACS getTrafficDecodeConfiguration(VoiceChannelGrant message)
     {
         DecodeConfigEDACS config = new DecodeConfigEDACS();
 
@@ -304,8 +306,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         }
         else
         {
-            config.setVoiceMode(message.isDigital() ? DecodeConfigEDACS.VoiceMode.PROVOICE :
-                    DecodeConfigEDACS.VoiceMode.ANALOG);
+            config.setVoiceMode(message.isDigital() ? VoiceMode.PROVOICE : VoiceMode.ANALOG);
         }
 
         return config;
@@ -680,7 +681,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     {
     }
 
-    private record PendingChannelGrant(EDACSMessage message, IdentifierCollection identifierCollection,
+    private record PendingChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
                                        EDACSChannel edacsChannel)
     {
     }

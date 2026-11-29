@@ -29,6 +29,7 @@ import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
 import io.github.dsheirer.playlist.PlaylistManager;
@@ -72,7 +73,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
     private RecordConfigurationEditor mRecordConfigurationEditor;
     private TextArea mLcnFrequencyEditor;
-    private ComboBox<DecodeConfigEDACS.VoiceMode> mVoiceModeComboBox;
+    private ComboBox<VoiceMode> mVoiceModeComboBox;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private TextField mVoiceMarkerTextField;
     private ToggleSwitch mEskButton;
@@ -178,12 +179,12 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         return mDecoderPane;
     }
 
-    private ComboBox<DecodeConfigEDACS.VoiceMode> getVoiceModeComboBox()
+    private ComboBox<VoiceMode> getVoiceModeComboBox()
     {
         if(mVoiceModeComboBox == null)
         {
             mVoiceModeComboBox = new ComboBox<>();
-            mVoiceModeComboBox.getItems().addAll(DecodeConfigEDACS.VoiceMode.values());
+            mVoiceModeComboBox.getItems().addAll(VoiceMode.values());
             mVoiceModeComboBox.getSelectionModel().select(DecodeConfigEDACS.VOICE_MODE_DEFAULT);
             mVoiceModeComboBox.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));

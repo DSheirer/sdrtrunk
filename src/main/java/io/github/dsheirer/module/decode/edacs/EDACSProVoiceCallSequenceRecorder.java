@@ -17,30 +17,39 @@
  * ****************************************************************************
  */
 
-// Reference: mbelib imbe7100x4400.c, sdrtrunk P25/DMR MBE call sequence recorders.
 package io.github.dsheirer.module.decode.edacs;
 
 import io.github.dsheirer.audio.codec.mbe.MBECallSequence;
 import io.github.dsheirer.audio.codec.mbe.MBECallSequenceRecorder;
 import io.github.dsheirer.audio.codec.mbe.VoiceFrame;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.IdentifierUpdateListener;
+import io.github.dsheirer.identifier.IdentifierUpdateNotification;
+import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.IMessage;
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
+import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.settings.Settings;
 
 /**
- * Records EDACS ProVoice packed 7x24 IMBE7100 grids as MBE call sequence artifacts.
+ * Records EDACS ProVoice IMBE 7100 voice frames as MBE call sequences.  Each voice frame is recorded as the 21 bytes
+ * that the JMBE PROVOICE codec uses: see VoiceMessage.getIMBEFrames().
+ *
+ * <p>A ProVoice frame does not identify the talkgroup or the radio.  The control channel does, and the traffic
+ * channel's identifiers are received as identifier updates.</p>
  *
  * <p>An encrypted call sequence is marked encrypted, and each ProVoice frame's 64-bit encryption IV is written as the
  * encryption_mi of the first of its 4 voice frames, the way the P25 recorders write the message indicator before the
  * frames it applies to.  The ProVoice algorithm and key ID are not known, so they are not written.</p>
  */
-public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder
+public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder implements IdentifierUpdateListener
 {
     public static final String PROTOCOL = "EDACS-PROVOICE-IMBE7100";
-    private MBECallSequence mCallSequence;
+    private static final int VOICE_FRAME_DURATION_MS = 20;
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
+    private final MutableIdentifierCollection mIdentifierCollection = new MutableIdentifierCollection();
+    private MBECallSequence mCallSequence;
 
     public EDACSProVoiceCallSequenceRecorder(Settings settings, long channelFrequency, String system, String site)
     {
@@ -54,21 +63,38 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder
     }
 
     @Override
+    public Listener<IdentifierUpdateNotification> getIdentifierUpdateListener()
+    {
+        return mIdentifierCollection::receive;
+    }
+
+    @Override
     public void receive(IMessage message)
     {
-        if(message instanceof EDACSProVoiceMessage proVoiceMessage && proVoiceMessage.isValid())
+        if(message instanceof VoiceMessage voice)
         {
-            process(proVoiceMessage);
+            process(voice);
         }
     }
 
-    private void process(EDACSProVoiceMessage message)
+    private void process(VoiceMessage message)
     {
         if(mCallSequence == null)
         {
             mCallSequence = new MBECallSequence(PROTOCOL);
             mCallSequence.setCallType(CALL_TYPE_GROUP);
-            applyIdentifiers(message);
+
+            for(Identifier identifier : mIdentifierCollection.getIdentifiers())
+            {
+                if(identifier.getRole() == Role.FROM)
+                {
+                    mCallSequence.setFromIdentifier(identifier);
+                }
+                else if(identifier.getRole() == Role.TO)
+                {
+                    mCallSequence.setToIdentifier(identifier);
+                }
+            }
         }
 
         addFrames(mCallSequence, message, mEncryptionTracker.process(message));
@@ -80,7 +106,7 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder
      * @param message ProVoice frame
      * @param callEncrypted true when the call has been found encrypted, which marks the sequence encrypted
      */
-    static void addFrames(MBECallSequence sequence, EDACSProVoiceMessage message, boolean callEncrypted)
+    static void addFrames(MBECallSequence sequence, VoiceMessage message, boolean callEncrypted)
     {
         if(callEncrypted)
         {
@@ -90,33 +116,18 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder
         long timestamp = message.getTimestamp();
         boolean first = true;
 
-        for(byte[] frame : message.getPackedImbe7100Frames())
+        for(byte[] frame : message.getIMBEFrames())
         {
             VoiceFrame voiceFrame = new VoiceFrame(timestamp, toHex(frame));
 
             if(first && message.isEncrypted())
             {
-                voiceFrame.setMessageIndicator(String.format("%016X", message.getIv()));
+                voiceFrame.setMessageIndicator(String.format("%016X", message.getInitializationVector()));
             }
 
             sequence.add(voiceFrame);
             first = false;
-            timestamp += 20;
-        }
-    }
-
-    private void applyIdentifiers(EDACSProVoiceMessage message)
-    {
-        for(Identifier identifier : message.getIdentifiers())
-        {
-            if(identifier.getRole() == Role.FROM)
-            {
-                mCallSequence.setFromIdentifier(identifier);
-            }
-            else if(identifier.getRole() == Role.TO)
-            {
-                mCallSequence.setToIdentifier(identifier);
-            }
+            timestamp += VOICE_FRAME_DURATION_MS;
         }
     }
 

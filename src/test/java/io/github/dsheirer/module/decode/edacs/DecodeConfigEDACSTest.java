@@ -21,6 +21,8 @@ package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,12 +35,12 @@ class DecodeConfigEDACSTest
     {
         //Auto follows the grant.  Analog as the default would play ProVoice calls through the analog decoder.
         DecodeConfigEDACS config = new DecodeConfigEDACS();
-        assertEquals(DecodeConfigEDACS.VoiceMode.AUTO, config.getVoiceMode());
-        assertEquals(DecodeConfigEDACS.VoiceMode.PROVOICE, config.resolveVoiceMode(true));
-        assertEquals(DecodeConfigEDACS.VoiceMode.ANALOG, config.resolveVoiceMode(false));
+        assertEquals(VoiceMode.AUTO, config.getVoiceMode());
+        assertEquals(VoiceMode.PROVOICE, config.resolveVoiceMode(true));
+        assertEquals(VoiceMode.ANALOG, config.resolveVoiceMode(false));
 
         config.setVoiceMode(null);
-        assertEquals(DecodeConfigEDACS.VoiceMode.AUTO, config.getVoiceMode());
+        assertEquals(VoiceMode.AUTO, config.getVoiceMode());
     }
 
     @Test
@@ -62,7 +64,7 @@ class DecodeConfigEDACSTest
         DecodeConfigEDACS config = new DecodeConfigEDACS();
         config.setProVoiceVoiceMarker("");
         assertEquals("", config.getProVoiceVoiceMarker());
-        assertEquals(DecodeConfigEDACS.PROVOICE_VOICE_MARKER_NONE, config.getProVoiceVoiceMarkerValue());
+        assertEquals(EDACSProVoiceMessage.VOICE_MARKER_NONE, config.getProVoiceVoiceMarkerValue());
     }
 
     @Test

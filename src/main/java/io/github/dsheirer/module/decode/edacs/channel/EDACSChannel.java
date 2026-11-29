@@ -20,51 +20,31 @@
 package io.github.dsheirer.module.decode.edacs.channel;
 
 import io.github.dsheirer.channel.IChannelDescriptor;
-import io.github.dsheirer.controller.channel.map.ChannelMap;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * EDACS channel descriptor. Maps a Logical Channel Number (LCN) to a
- * downlink frequency.
- *
- * <p>Two ways to populate frequencies:</p>
- * <ul>
- *   <li>{@link #setChannelMap} - sdrtrunk {@link
- *       io.github.dsheirer.controller.channel.map.ChannelMap} (general
- *       multi-protocol channel maps)</li>
- *   <li>{@link #setFrequencyLookup} - a direct LCN-to-frequency lookup
- *       (used by the EDACS traffic channel manager, which gets the
- *       frequencies from the {@link DecodeConfigEDACS} config)</li>
- * </ul>
+ * EDACS channel: a logical channel number (LCN) and its downlink frequency.  Channels are equal when they have the
+ * same LCN.
  */
 public class EDACSChannel implements IChannelDescriptor
 {
     private final int mChannelNumber;
+    private final long mDownlinkFrequency;
 
-    private io.github.dsheirer.controller.channel.map.ChannelMap mChannelMap;
-    private java.util.function.IntFunction<Long> mFrequencyLookup;
-
-    public EDACSChannel(int channelNumber)
+    /**
+     * Constructs an instance
+     * @param channelNumber logical channel number (LCN)
+     * @param downlinkFrequency in Hertz, or 0 if the frequency of the LCN is not configured
+     */
+    public EDACSChannel(int channelNumber, long downlinkFrequency)
     {
         mChannelNumber = channelNumber;
-    }
-
-    public void setChannelMap(io.github.dsheirer.controller.channel.map.ChannelMap channelMap)
-    {
-        mChannelMap = channelMap;
+        mDownlinkFrequency = downlinkFrequency;
     }
 
     /**
-     * Sets a function that returns the downlink frequency in Hz for a
-     * given 1-based LCN. Used when the LCN-to-frequency mapping is
-     * stored in a {@link DecodeConfigEDACS} rather than a
-     * general {@link ChannelMap}.
+     * Logical channel number (LCN)
      */
-    public void setFrequencyLookup(java.util.function.IntFunction<Long> lookup)
-    {
-        mFrequencyLookup = lookup;
-    }
-
     public int getChannelNumber()
     {
         return mChannelNumber;
@@ -73,16 +53,7 @@ public class EDACSChannel implements IChannelDescriptor
     @Override
     public long getDownlinkFrequency()
     {
-        if(mFrequencyLookup != null)
-        {
-            Long freq = mFrequencyLookup.apply(mChannelNumber);
-            return freq != null ? freq : 0L;
-        }
-        if(mChannelMap != null)
-        {
-            return mChannelMap.getFrequency(mChannelNumber);
-        }
-        return 0;
+        return mDownlinkFrequency;
     }
 
     @Override
@@ -124,8 +95,6 @@ public class EDACSChannel implements IChannelDescriptor
     @Override
     public boolean equals(Object o)
     {
-        if(this == o) return true;
-        if(!(o instanceof EDACSChannel that)) return false;
-        return mChannelNumber == that.mChannelNumber;
+        return this == o || (o instanceof EDACSChannel that && mChannelNumber == that.mChannelNumber);
     }
 }

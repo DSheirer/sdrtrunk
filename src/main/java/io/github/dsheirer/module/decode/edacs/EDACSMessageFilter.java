@@ -23,16 +23,14 @@ import io.github.dsheirer.filter.Filter;
 import io.github.dsheirer.filter.FilterElement;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
-
+import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 import java.util.function.Function;
 
 /**
- * Message filter for EDACS control and ProVoice traffic messages.
+ * Message filter for EDACS messages, by message type.
  */
 public class EDACSMessageFilter extends Filter<IMessage, String>
 {
-    private static final String PROVOICE_TRAFFIC = "ProVoice Traffic";
     private final KeyExtractor mKeyExtractor = new KeyExtractor();
 
     public EDACSMessageFilter()
@@ -43,14 +41,12 @@ public class EDACSMessageFilter extends Filter<IMessage, String>
         {
             add(new FilterElement<>(type.toString()));
         }
-
-        add(new FilterElement<>(PROVOICE_TRAFFIC));
     }
 
     @Override
     public boolean canProcess(IMessage message)
     {
-        return (message instanceof EDACSMessage || message instanceof EDACSProVoiceMessage) && super.canProcess(message);
+        return message instanceof EDACSMessage && super.canProcess(message);
     }
 
     @Override
@@ -67,10 +63,6 @@ public class EDACSMessageFilter extends Filter<IMessage, String>
             if(message instanceof EDACSMessage edacs)
             {
                 return edacs.getMessageType().toString();
-            }
-            else if(message instanceof EDACSProVoiceMessage)
-            {
-                return PROVOICE_TRAFFIC;
             }
 
             return null;

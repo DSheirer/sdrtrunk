@@ -17,7 +17,6 @@
  * ****************************************************************************
  */
 
-// Reference: DSD-FME provoice.c, sdrtrunk P25P1AudioModule
 package io.github.dsheirer.module.decode.edacs;
 
 import io.github.dsheirer.alias.AliasList;
@@ -25,29 +24,21 @@ import io.github.dsheirer.audio.codec.mbe.JmbeAudioModule;
 import io.github.dsheirer.audio.squelch.SquelchState;
 import io.github.dsheirer.audio.squelch.SquelchStateEvent;
 import io.github.dsheirer.message.IMessage;
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
-import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.sample.Listener;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import io.github.dsheirer.settings.Settings;
+import java.util.List;
+import jmbe.frame.CorrectedProVoiceFrame;
 
 /**
- * Audio module for EDACS ProVoice traffic channels. Receives
- * {@link EDACSProVoiceMessage} instances from the
- * {@link EDACSProVoiceDecoder}, decodes each of the 4 IMBE 7100
- * voice frames via the JMBE {@code PROVOICE} codec, and emits 80 ms
- * of 8 kHz PCM audio per ProVoice frame.  The codec is in JMBE version
- * 3.0.0 and later.
+ * Audio module for EDACS ProVoice traffic channels.  Converts the 4 IMBE 7100 voice frames of each ProVoice voice
+ * message to audio with the JMBE library's PROVOICE codec, which is in JMBE version 3.0.0 and later.
  */
 public class EDACSProVoiceAudioModule extends JmbeAudioModule
 {
-    private final static Logger mLog = LoggerFactory.getLogger(EDACSProVoiceAudioModule.class);
     private static final String PROVOICE_CODEC = "PROVOICE";
-
     private final SquelchStateListener mSquelchStateListener = new SquelchStateListener();
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
-    private int mDecodeErrors = 0;
-    private long mLastDecodeErrorLogTimestamp = 0;
 
     public EDACSProVoiceAudioModule(Settings settings, AliasList aliasList)
     {
@@ -81,46 +72,25 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
     @Override
     public void receive(IMessage message)
     {
-        if(hasAudioCodec() && message instanceof EDACSProVoiceMessage pv && pv.isValid())
+        if(hasAudioCodec() && message instanceof VoiceMessage voice)
         {
             //Encrypted voice is never played: neither a frame whose IV field is encrypted (before the call has enough
             //consecutive encrypted frames to be called encrypted) nor any frame once the call is found encrypted.
-            if(mEncryptionTracker.process(pv) || pv.isEncrypted())
+            if(mEncryptionTracker.process(voice) || voice.isEncrypted())
             {
                 return;
             }
 
-            byte[][] frames = pv.getPackedImbe7100Frames();
+            List<byte[]> frames = voice.getIMBEFrames();
 
             //Only error correct the frames in sdrtrunk when the JMBE library (version 3+) can synthesize from them
-            boolean correctFrames = isCorrectedFrameSupported();
+            List<CorrectedProVoiceFrame> correctedFrames = isCorrectedFrameSupported() ?
+                voice.getCorrectedIMBEFrames() : null;
 
-            for(int x = 0; x < frames.length; x++)
+            for(int x = 0; x < frames.size(); x++)
             {
-                try
-                {
-                    addAudio(getAudio(frames[x], correctFrames ? pv.getCorrectedImbe7100Frames().get(x) : null));
-                }
-                catch(Exception e)
-                {
-                    mDecodeErrors++;
-                    logDecodeError(e);
-                }
+                addAudio(getAudio(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null));
             }
-        }
-    }
-
-    /**
-     * Logs decode errors at most once every 10 seconds.
-     */
-    private void logDecodeError(Exception exception)
-    {
-        long now = System.currentTimeMillis();
-
-        if(now - mLastDecodeErrorLogTimestamp > 10000)
-        {
-            mLastDecodeErrorLogTimestamp = now;
-            mLog.warn("ProVoice IMBE decode errors: {} latest: {}", mDecodeErrors, exception.getMessage());
         }
     }
 

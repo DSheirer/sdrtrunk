@@ -17,7 +17,6 @@
  * ****************************************************************************
  */
 
-// Reference: DSD-FME edacs-fme.c
 package io.github.dsheirer.module.decode.edacs;
 
 import io.github.dsheirer.channel.state.DecoderState;
@@ -34,63 +33,39 @@ import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceEndMessage;
-import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
+import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
+import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
+import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
+/**
+ * Decoder state for an EDACS control channel or ProVoice working (traffic) channel.
+ */
 public class EDACSDecoderState extends DecoderState implements IMessageListener
 {
-    private final static Logger mLog = LoggerFactory.getLogger(EDACSDecoderState.class);
-
     private final EDACSTrafficChannelManager mTrafficChannelManager;
     private final ChannelType mChannelType;
-    private final java.util.function.IntFunction<Long> mFrequencyLookup;
-
+    private final DecodeConfigEDACS mDecodeConfig;
+    private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
     private int mSystemId;
     private int mSiteId;
-    private int mAreaCode;
-    private int mCcLcn;
-    private boolean mSystemIdDecoded;
+    private int mArea;
+    private int mControlChannelLcn;
     private boolean mSiteIdDecoded;
-    private boolean mCcLcnDecoded;
+    private int mMessageCount;
 
-    private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
-    private int mTotalMessagesDecoded;
-    private int mBchErrors;
-
+    /**
+     * Constructs an instance
+     * @param channel configuration
+     * @param trafficChannelManager of the control channel, which a traffic channel shares
+     */
     public EDACSDecoderState(Channel channel, EDACSTrafficChannelManager trafficChannelManager)
     {
         mTrafficChannelManager = trafficChannelManager;
         mChannelType = channel.isTrafficChannel() ? ChannelType.TRAFFIC : ChannelType.STANDARD;
 
-        java.util.function.IntFunction<Long> lookup = null;
-        if(channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacsConfig)
-        {
-            lookup = edacsConfig::getFrequency;
-        }
-        mFrequencyLookup = lookup;
-    }
-
-    public int getSystemId()
-    {
-        return mSystemId;
-    }
-
-    public int getSiteId()
-    {
-        return mSiteId;
-    }
-
-    public int getAreaCode()
-    {
-        return mAreaCode;
-    }
-
-    public int getCcLcn()
-    {
-        return mCcLcn;
+        mDecodeConfig = channel.getDecodeConfiguration() instanceof DecodeConfigEDACS config ? config : null;
     }
 
     @Override
@@ -102,72 +77,67 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     @Override
     public void receive(IMessage message)
     {
-        if(message instanceof EDACSProVoiceMessage proVoice)
-        {
-            processProVoiceTraffic(proVoice);
-            return;
-        }
-
         if(message instanceof SyncLossMessage syncLoss)
         {
             processProVoiceEnd(syncLoss.getTimestamp());
-            return;
         }
-
-        if(message instanceof EDACSProVoiceEndMessage end)
+        else if(message instanceof EDACSMessage edacs && edacs.isValid())
         {
-            processProVoiceChannelDrop(end.getTimestamp());
-            return;
+            mMessageCount++;
+
+            switch(edacs.getMessageType())
+            {
+                case DIGITAL_GROUP_CALL:
+                case ANALOG_GROUP_CALL:
+                case ALL_CALL:
+                case INDIVIDUAL_CALL:
+                    if(edacs instanceof VoiceChannelGrant grant)
+                    {
+                        processChannelGrant(grant);
+                    }
+                    break;
+                case SYSTEM_INFORMATION:
+                    if(edacs instanceof SystemInformation systemInformation)
+                    {
+                        processSystemInformation(systemInformation);
+                    }
+                    break;
+                case SITE_ID:
+                    if(edacs instanceof SiteId siteId)
+                    {
+                        processSiteId(siteId);
+                    }
+                    break;
+                case PROVOICE_VOICE:
+                    if(edacs instanceof VoiceMessage voice)
+                    {
+                        processProVoiceVoice(voice);
+                    }
+                    break;
+                case PROVOICE_SIGNALLING:
+                    break;
+                case PROVOICE_END_OF_TRANSMISSION:
+                    processProVoiceChannelDrop(edacs.getTimestamp());
+                    break;
+                default:
+                    broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
+                    break;
+            }
         }
-
-        if(!(message instanceof EDACSMessage edacs))
-        {
-            return;
-        }
-
-        if(!edacs.isValid())
-        {
-            mBchErrors++;
-            mTotalMessagesDecoded++;
-            return;
-        }
-
-        mTotalMessagesDecoded++;
-        EDACSMessageType type = edacs.getMessageType();
-
-        switch(type)
-        {
-            case GROUP_CALL:
-            case DIGITAL_GROUP_CALL:
-            case ANALOG_GROUP_CALL:
-            case TDMA_GROUP_CALL:
-            case ALL_CALL:
-            case INDIVIDUAL_CALL:
-                processChannelGrant(edacs);
-                break;
-            case SYSTEM_INFO:
-                processSystemInfo(edacs);
-                break;
-            case EXTENDED_ADDRESSING:
-                processExtendedAddressing(edacs);
-                break;
-            default:
-                broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
-                break;
-        }
-
     }
 
-    private void processChannelGrant(EDACSMessage message)
+    /**
+     * Voice call assignment or update on the control channel.
+     */
+    private void processChannelGrant(VoiceChannelGrant message)
     {
-        int lcn = message.getLCN();
-        if(lcn <= 0 || lcn > 25)
+        if(!message.hasVoiceChannel())
         {
             return;
         }
 
-        EDACSChannel edacsChannel = new EDACSChannel(lcn);
-        edacsChannel.setFrequencyLookup(mFrequencyLookup);
+        int lcn = message.getLcn();
+        EDACSChannel edacsChannel = new EDACSChannel(lcn, mDecodeConfig != null ? mDecodeConfig.getFrequency(lcn) : 0);
 
         MutableIdentifierCollection ic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
         ic.remove(IdentifierClass.USER);
@@ -178,7 +148,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             mTrafficChannelManager.processChannelGrant(message, ic, edacsChannel);
         }
 
-        // Control channel stays in CONTROL state - CALL is for traffic channels only
+        //The control channel stays in the CONTROL state.  The CALL state is for traffic channels.
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
     }
 
@@ -222,11 +192,12 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         broadcast(new DecoderStateEvent(this, Event.END, State.FADE));
     }
 
-    private void processProVoiceTraffic(EDACSProVoiceMessage message)
+    /**
+     * ProVoice voice frame on a traffic channel.
+     */
+    private void processProVoiceVoice(VoiceMessage message)
     {
-        mTotalMessagesDecoded++;
-
-        if(mChannelType != ChannelType.TRAFFIC || !message.isValid())
+        if(mChannelType != ChannelType.TRAFFIC)
         {
             return;
         }
@@ -249,44 +220,33 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION, encrypted ? State.ENCRYPTED : State.CALL));
     }
 
-    private void processSystemInfo(EDACSMessage message)
+    /**
+     * System ID and control channel number.  The message is sent without the control channel number at times, and a
+     * system ID of zero is not a system ID.
+     */
+    private void processSystemInformation(SystemInformation message)
     {
-        if(message.getSystemId() != 0)
+        if(message.getControlChannelLcn() != 0)
         {
-            mSystemId = message.getSystemId();
-        }
-        if(message.getCcLcn() != 0)
-        {
-            mCcLcn = message.getCcLcn();
+            mControlChannelLcn = message.getControlChannelLcn();
+
+            if(message.getSystemId() != 0)
+            {
+                mSystemId = message.getSystemId();
+            }
         }
 
-        if(!mSystemIdDecoded && mSystemId != 0)
-        {
-            mSystemIdDecoded = true;
-            mLog.debug("EDACS System ID decoded: 0x{}", Integer.toHexString(mSystemId));
-        }
-        if(!mCcLcnDecoded && mCcLcn != 0)
-        {
-            mCcLcnDecoded = true;
-            mLog.debug("EDACS CC LCN decoded: {}", mCcLcn);
-        }
-
-        broadcast(new DecoderStateEvent(this, Event.START, State.CONTROL));
+        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
     }
 
-    private void processExtendedAddressing(EDACSMessage message)
+    /**
+     * Site ID and area.
+     */
+    private void processSiteId(SiteId message)
     {
-        mSiteId = message.getSiteId();
-        mAreaCode = message.getArea();
-
-        if(!mSiteIdDecoded && mSiteId != 0)
-        {
-            mSiteIdDecoded = true;
-            mLog.debug("EDACS Site ID decoded: 0x{} ({}), Area 0x{} ({})",
-                    Integer.toHexString(mSiteId), mSiteId,
-                    Integer.toHexString(mAreaCode), mAreaCode);
-        }
-
+        mSiteId = message.getSite();
+        mArea = message.getArea();
+        mSiteIdDecoded = true;
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
     }
 
@@ -300,13 +260,12 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     {
         ActivitySummary summary = new ActivitySummary("EDACS");
         summary.section("Site");
-        summary.field("System ID", mSystemIdDecoded ? String.format("0x%04X", mSystemId) : null);
+        summary.field("System ID", mSystemId != 0 ? String.format("0x%04X", mSystemId) : null);
         summary.field("Site ID", mSiteIdDecoded ? mSiteId : null);
-        summary.field("Area", mSiteIdDecoded ? mAreaCode : null);
-        summary.field("Control Channel LCN", mCcLcnDecoded ? mCcLcn : null);
+        summary.field("Area", mSiteIdDecoded ? mArea : null);
+        summary.field("Control Channel LCN", mControlChannelLcn != 0 ? mControlChannelLcn : null);
         summary.section("Messages");
-        summary.field("Decoded", mTotalMessagesDecoded);
-        summary.field("BCH Errors", mBchErrors);
+        summary.field("Decoded", mMessageCount);
         return summary.toString();
     }
 

@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import com.google.common.eventbus.EventBus;
 import com.google.common.eventbus.Subscribe;
-import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
@@ -33,7 +32,7 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
-import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
+import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -89,9 +88,16 @@ class EDACSTrafficChannelManagerTest
 
     private static EDACSChannel lcn1()
     {
-        EDACSChannel channel = new EDACSChannel(1);
-        channel.setFrequencyLookup(lcn -> FREQUENCY);
-        return channel;
+        return new EDACSChannel(1, FREQUENCY);
+    }
+
+    /**
+     * Creates a digital group call assignment or update on LCN 1.
+     */
+    private static DigitalGroupCall message(int talkgroup, int source, long timestamp, boolean update)
+    {
+        int word1 = (0x03 << 23) | (1 << 17) | (update ? 1 << 16 : 0) | talkgroup;
+        return new DigitalGroupCall(EDACSTestFrames.control(word1, source), false, timestamp);
     }
 
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, long timestamp)
@@ -102,11 +108,8 @@ class EDACSTrafficChannelManagerTest
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, long timestamp,
                               boolean update)
     {
-        EDACSMessage message = new EDACSMessage(EDACSMessageType.DIGITAL_GROUP_CALL, new CorrectedBinaryMessage(40),
-            timestamp);
-        message.setUpdate(update);
         IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup, Role.TO)));
-        manager.processChannelGrant(message, ic, channel);
+        manager.processChannelGrant(message(talkgroup, 0, timestamp, update), ic, channel);
     }
 
     @Test
@@ -216,12 +219,9 @@ class EDACSTrafficChannelManagerTest
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, int source,
                               long timestamp, boolean update)
     {
-        EDACSMessage message = new EDACSMessage(EDACSMessageType.DIGITAL_GROUP_CALL, new CorrectedBinaryMessage(40),
-            timestamp);
-        message.setUpdate(update);
         IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup, Role.TO),
             new EDACSRadio(source, Role.FROM)));
-        manager.processChannelGrant(message, ic, channel);
+        manager.processChannelGrant(message(talkgroup, source, timestamp, update), ic, channel);
     }
 
     @Test
