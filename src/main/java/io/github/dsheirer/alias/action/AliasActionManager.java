@@ -23,6 +23,7 @@ package io.github.dsheirer.alias.action;
 
 import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.AliasList;
+import io.github.dsheirer.identifier.ITimeslotIdentifier;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.IMessageListener;
@@ -59,7 +60,8 @@ public class AliasActionManager extends Module implements IMessageListener, List
 
             for(Identifier identifier: identifiers)
             {
-                List<Alias> aliases = mAliasList.getAliases(identifier);
+                //Tag DMR talkgroups with the message's timeslot so that aliases limited to a timeslot match
+                List<Alias> aliases = mAliasList.getAliases(ITimeslotIdentifier.tag(identifier, message.getTimeslot()));
 
                 for(Alias alias: aliases)
                 {
