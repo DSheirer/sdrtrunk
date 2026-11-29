@@ -43,4 +43,10 @@ public class DataGroupCall extends GroupCall
     {
         return EDACSMessageType.DATA_GROUP_CALL;
     }
+
+    @Override
+    public String toString()
+    {
+        return getCallBuilder().toString();
+    }
 }

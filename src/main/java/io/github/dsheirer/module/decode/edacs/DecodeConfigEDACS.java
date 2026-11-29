@@ -31,8 +31,9 @@ import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 /**
  * EDACS decode configuration.
  *
- * The decoder supports EDACS Extended Addressing (EA) wideband (9600 baud) systems with ProVoice digital voice or
- * analog voice.  EDACS Standard and Networked addressing and EDACS narrowband are not supported.
+ * The decoder is for EDACS Extended Addressing (EA) wideband (9600 baud) systems with ProVoice digital voice.  An
+ * analog call is sent to the NBFM decoder, which has not been tested on a live system.  EDACS Standard and Networked
+ * addressing and EDACS narrowband are not supported.
  */
 public class DecodeConfigEDACS extends DecodeConfiguration
 {

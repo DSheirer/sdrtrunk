@@ -66,7 +66,7 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder i
     @Override
     public Listener<IdentifierUpdateNotification> getIdentifierUpdateListener()
     {
-        return mIdentifierCollection::receive;
+        return mIdentifierCollection;
     }
 
     @Override

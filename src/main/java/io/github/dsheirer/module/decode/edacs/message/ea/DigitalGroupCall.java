@@ -49,4 +49,10 @@ public class DigitalGroupCall extends GroupVoiceCall
     {
         return true;
     }
+
+    @Override
+    public String toString()
+    {
+        return getCallBuilder().toString();
+    }
 }

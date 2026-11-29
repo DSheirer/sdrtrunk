@@ -132,8 +132,10 @@ public abstract class GroupVoiceCall extends VoiceChannelGrant
         return mIdentifiers;
     }
 
-    @Override
-    public String toString()
+    /**
+     * Creates a string builder with the message type and the fields of the call.
+     */
+    protected StringBuilder getCallBuilder()
     {
         StringBuilder sb = getMessageBuilder();
         sb.append(isUpdate() ? " UPDATE" : " ASSIGNMENT");
@@ -151,6 +153,6 @@ public abstract class GroupVoiceCall extends VoiceChannelGrant
             sb.append(" EMERGENCY");
         }
 
-        return sb.toString();
+        return sb;
     }
 }

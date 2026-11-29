@@ -28,7 +28,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Channel assignment to a radio for a service that is not known.  The decoder does not follow it.
+ * Channel assignment for a service that is not known.  The decoder does not follow it.
  */
 public class ChannelAssignment extends EDACSExtendedAddressingMessage
 {
@@ -61,7 +61,7 @@ public class ChannelAssignment extends EDACSExtendedAddressingMessage
     }
 
     /**
-     * Radio that the channel is assigned to
+     * Source radio of the assignment
      */
     public EDACSRadio getSource()
     {

@@ -49,4 +49,10 @@ public class AnalogGroupCall extends GroupVoiceCall
     {
         return false;
     }
+
+    @Override
+    public String toString()
+    {
+        return getCallBuilder().toString();
+    }
 }

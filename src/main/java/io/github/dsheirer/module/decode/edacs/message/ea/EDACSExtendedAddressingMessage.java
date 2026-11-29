@@ -96,15 +96,32 @@ public abstract class EDACSExtendedAddressingMessage extends EDACSMessage
      */
     public static EDACSMessageType getMessageType(CorrectedBinaryMessage frame, boolean esk)
     {
-        CorrectedBinaryMessage message = vote(frame);
-        int mt1 = message.getInt(MESSAGE_TYPE_1);
+        int mt1 = vote(frame, MESSAGE_TYPE_1);
 
         if(esk)
         {
             mt1 ^= MESSAGE_TYPE_1_ESK_MASK;
         }
 
-        return EDACSMessageType.fromValue(mt1, message.getInt(MESSAGE_TYPE_2));
+        return EDACSMessageType.fromValue(mt1, vote(frame, MESSAGE_TYPE_2));
+    }
+
+    /**
+     * Majority votes the bits of one field of the message.
+     * @param frame of 240 bits
+     * @param field of the message
+     * @return voted value of the field
+     */
+    private static int vote(CorrectedBinaryMessage frame, IntField field)
+    {
+        int value = 0;
+
+        for(int index = field.start(); index <= field.end(); index++)
+        {
+            value = (value << 1) | (count(frame, index) >= 2 ? 1 : 0);
+        }
+
+        return value;
     }
 
     /**

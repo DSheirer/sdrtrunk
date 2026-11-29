@@ -43,4 +43,10 @@ public class TDMAGroupCall extends GroupCall
     {
         return EDACSMessageType.TDMA_GROUP_CALL;
     }
+
+    @Override
+    public String toString()
+    {
+        return getCallBuilder().toString();
+    }
 }

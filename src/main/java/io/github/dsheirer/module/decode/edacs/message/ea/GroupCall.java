@@ -98,13 +98,15 @@ public abstract class GroupCall extends EDACSExtendedAddressingMessage
         return mIdentifiers;
     }
 
-    @Override
-    public String toString()
+    /**
+     * Creates a string builder with the message type and the fields of the call.
+     */
+    protected StringBuilder getCallBuilder()
     {
         StringBuilder sb = getMessageBuilder();
         sb.append(" FM:").append(getSource());
         sb.append(" TO:").append(getGroup());
         appendLcn(sb, getLcn());
-        return sb.toString();
+        return sb;
     }
 }

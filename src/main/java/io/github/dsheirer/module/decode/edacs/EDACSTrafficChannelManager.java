@@ -60,6 +60,9 @@ import org.slf4j.LoggerFactory;
  *
  * The control channel repeats the assignment as updates for as long as a call runs.  The manager keeps one call event
  * for each working channel, which the control channel's updates and the traffic channel's voice both update.
+ *
+ * The call state is changed by the control channel, the traffic channels, the stale call timer and channel stop
+ * notifications, each on its own thread.  Every method that changes it synchronizes on this manager.
  */
 public class EDACSTrafficChannelManager extends TrafficChannelManager implements IDecodeEventProvider,
     IChannelEventListener, IChannelEventProvider
@@ -352,7 +355,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     @Override
-    public void reset()
+    public synchronized void reset()
     {
         mLastGrantTimestampMap.clear();
         mLastGrantBroadcastTimestampMap.clear();
@@ -373,7 +376,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     @Override
-    public void stop()
+    public synchronized void stop()
     {
         if(mStaleCallMonitorFuture != null)
         {
@@ -392,7 +395,11 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         }
     }
 
-    private void checkStaleCalls()
+    /**
+     * Ends the call event of each call that has not been updated within the stale call time, and stops the traffic
+     * channel of each call that has not been updated within the teardown time.
+     */
+    private synchronized void checkStaleCalls()
     {
         long now = System.currentTimeMillis();
 
@@ -599,7 +606,15 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     public class TrafficChannelTeardownMonitor implements Listener<ChannelEvent>
     {
         @Override
-        public synchronized void receive(ChannelEvent channelEvent)
+        public void receive(ChannelEvent channelEvent)
+        {
+            synchronized(EDACSTrafficChannelManager.this)
+            {
+                process(channelEvent);
+            }
+        }
+
+        private void process(ChannelEvent channelEvent)
         {
             Channel channel = channelEvent.getChannel();
 
