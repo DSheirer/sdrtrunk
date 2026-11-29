@@ -21,15 +21,12 @@
  */
 package io.github.dsheirer.module.decode.mpt1327;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
-import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.config.DecodeConfigFMDemodulator;
 import io.github.dsheirer.module.decode.config.WithCallTimeout;
-import io.github.dsheirer.module.demodulate.fm.FMDemodulatorModule;
-import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
-public class DecodeConfigMPT1327 extends DecodeConfiguration implements WithCallTimeout
+public class DecodeConfigMPT1327 extends DecodeConfigFMDemodulator implements WithCallTimeout
 {
     public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 500;
     public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 500;
@@ -113,16 +110,5 @@ public class DecodeConfigMPT1327 extends DecodeConfiguration implements WithCall
     public void setTrafficChannelPoolSize(int size)
     {
         mTrafficChannelPoolSize = size;
-    }
-
-    /**
-     * Source channel specification for this decoder
-     */
-    @JsonIgnore
-    @Override
-    public ChannelSpecification getChannelSpecification()
-    {
-        return new ChannelSpecification(25000.0,
-            12500, 6000.0, 7000.0, FMDemodulatorModule.getChannelFilter(FMDemodulatorModule.DEFAULT_CHANNEL_BANDWIDTH));
     }
 }
