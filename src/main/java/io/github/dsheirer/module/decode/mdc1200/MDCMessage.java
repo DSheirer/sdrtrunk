@@ -54,13 +54,16 @@ public class MDCMessage extends Message
     private static final int[] PARITY_TAPS = {0, 2, 5, 6};
 
     private CorrectedBinaryMessage mMessage;
-    private Boolean mValid;
+    private boolean mValid;
     private MDC1200Identifier mFromIdentifier;
     private List<Identifier> mIdentifiers;
 
     public MDCMessage(CorrectedBinaryMessage message)
     {
         mMessage = message;
+
+        //Validate (and correct) the packet before any field is read, so that every listener sees the corrected unit ID
+        mValid = checkAndCorrect(message, PACKET_1_OFFSET);
     }
 
     public CorrectedBinaryMessage getMessage()
@@ -95,11 +98,6 @@ public class MDCMessage extends Message
      */
     public boolean isValid()
     {
-        if(mValid == null)
-        {
-            mValid = checkAndCorrect(getMessage(), PACKET_1_OFFSET);
-        }
-
         return mValid;
     }
 
