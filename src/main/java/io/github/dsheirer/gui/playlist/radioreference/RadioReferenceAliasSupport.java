@@ -27,6 +27,7 @@ import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupFormat;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.protocol.Protocol;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -165,12 +166,36 @@ public final class RadioReferenceAliasSupport
             }
         }
 
-        if(max >= MAX_TALKGROUP)
+        if(max < MAX_TALKGROUP)
         {
-            return MAX_TALKGROUP;
+            return max + 1;
         }
 
-        return max + 1;
+        //The highest talkgroup is in use: use the lowest unused talkgroup instead
+        BitSet used = new BitSet(MAX_TALKGROUP + 1);
+
+        for(Alias alias : aliases)
+        {
+            for(AliasID aliasID : alias.getAliasIdentifiers())
+            {
+                if(aliasID instanceof StreamAsTalkgroup)
+                {
+                    continue;
+                }
+
+                if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol)
+                {
+                    used.set(Math.max(talkgroup.getValue(), 0));
+                }
+                else if(aliasID instanceof TalkgroupRange range && range.getProtocol() == protocol)
+                {
+                    used.set(Math.max(range.getMinTalkgroup(), 0), Math.min(range.getMaxTalkgroup(), MAX_TALKGROUP) + 1);
+                }
+            }
+        }
+
+        int free = used.nextClearBit(MIN_TALKGROUP);
+        return free <= MAX_TALKGROUP ? free : MAX_TALKGROUP;
     }
 
     /**

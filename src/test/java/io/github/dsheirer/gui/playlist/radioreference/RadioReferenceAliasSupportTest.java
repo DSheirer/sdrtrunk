@@ -74,6 +74,17 @@ public class RadioReferenceAliasSupportTest
     }
 
     @Test
+    public void nextFreeTalkgroupWhenHighestIsUsed()
+    {
+        List<Alias> aliases = List.of(
+            alias("A", new TalkgroupRange(Protocol.NBFM, 1, 5)),
+            alias("B", new Talkgroup(Protocol.NBFM, 7)),
+            alias("C", new Talkgroup(Protocol.NBFM, 65535)));
+
+        assertEquals(6, RadioReferenceAliasSupport.getNextFreeTalkgroup(Protocol.NBFM, aliases));
+    }
+
+    @Test
     public void findExisting()
     {
         Alias a = alias("A", new Talkgroup(Protocol.APCO25, 1));
