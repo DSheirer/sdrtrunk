@@ -131,6 +131,9 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
      */
     private void processChannelGrant(VoiceChannelGrant message)
     {
+        //The control channel stays in the CONTROL state.  The CALL state is for traffic channels.
+        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
+
         if(!message.hasVoiceChannel())
         {
             return;
@@ -147,14 +150,11 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         {
             mTrafficChannelManager.processChannelGrant(message, ic, edacsChannel);
         }
-
-        //The control channel stays in the CONTROL state.  The CALL state is for traffic channels.
-        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
     }
 
     /**
-     * End of a ProVoice over (frames stopped).  Handled like P25 handles a TDU terminator: tell the traffic channel
-     * manager the call ended and leave the CALL state, which closes the audio segment.
+     * The voice frames of a ProVoice transmission stopped.  Ends the call event and leaves the CALL state, which
+     * closes the audio segment.
      */
     private void processProVoiceEnd(long timestamp)
     {
@@ -172,9 +172,8 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     }
 
     /**
-     * The site dropped the working channel (dotting after voice).  Handled like P25 handles a network commanded call
-     * termination (P25P1DecoderState LCCallTermination): end the call and broadcast END, which tears down the traffic
-     * channel straight away instead of leaving it in Now Playing until the control channel grants go stale.
+     * The site dropped the working channel.  Ends the call event and broadcasts END, which stops the traffic channel
+     * straight away instead of when the control channel's updates for the call go stale.
      */
     private void processProVoiceChannelDrop(long timestamp)
     {
@@ -205,7 +204,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         boolean wasEncrypted = mEncryptionTracker.isEncrypted();
         boolean encrypted = mEncryptionTracker.process(message);
 
-        //The control channel's traffic channel manager owns the call event (as P25 does) - report activity to it
+        //The control channel's traffic channel manager owns the call event, so report the activity to it
         if(mTrafficChannelManager != null)
         {
             if(encrypted && !wasEncrypted)
@@ -216,7 +215,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             mTrafficChannelManager.processTrafficVoice(getCurrentFrequency(), message.getTimestamp());
         }
 
-        //ENCRYPTED squelches the channel (StateMonitoringSquelchController only unsquelches on CALL)
+        //The ENCRYPTED state squelches the channel
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION, encrypted ? State.ENCRYPTED : State.CALL));
     }
 
@@ -296,6 +295,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         }
     }
 
+    @Override
     protected void resetState()
     {
         super.resetState();

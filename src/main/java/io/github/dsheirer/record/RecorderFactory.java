@@ -115,10 +115,6 @@ public class RecorderFactory
                                 recorderModules.add(new DMRCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
                                 break;
-                            case EDACS:
-                                recorderModules.add(new EDACSProVoiceCallSequenceRecorder(settings, frequency,
-                                    channel.getSystem(), channel.getSite()));
-                                break;
                             case NXDN:
                                 recorderModules.add(new NXDNCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));

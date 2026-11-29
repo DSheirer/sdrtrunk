@@ -21,7 +21,7 @@ package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import org.junit.jupiter.api.Test;
 
@@ -64,7 +64,7 @@ class DecodeConfigEDACSTest
         DecodeConfigEDACS config = new DecodeConfigEDACS();
         config.setProVoiceVoiceMarker("");
         assertEquals("", config.getProVoiceVoiceMarker());
-        assertEquals(EDACSProVoiceMessage.VOICE_MARKER_NONE, config.getProVoiceVoiceMarkerValue());
+        assertEquals(FrameMessage.VOICE_MARKER_NONE, config.getProVoiceVoiceMarkerValue());
     }
 
     @Test

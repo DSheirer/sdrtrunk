@@ -25,7 +25,7 @@ import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 /**
  * Data group call.
  */
-public class DataGroupCall extends EDACSExtendedAddressingMessage
+public class DataGroupCall extends GroupCall
 {
     /**
      * Constructs an instance
@@ -42,39 +42,5 @@ public class DataGroupCall extends EDACSExtendedAddressingMessage
     public EDACSMessageType getMessageType()
     {
         return EDACSMessageType.DATA_GROUP_CALL;
-    }
-
-    /**
-     * Logical channel number (LCN) of the working channel.  Values above 25 are call status values.
-     */
-    public int getLcn()
-    {
-        return getMessage().getInt(LCN);
-    }
-
-    /**
-     * Called talkgroup value
-     */
-    public int getGroup()
-    {
-        return getMessage().getInt(GROUP);
-    }
-
-    /**
-     * Calling radio value
-     */
-    public int getSource()
-    {
-        return getMessage().getInt(SOURCE);
-    }
-
-    @Override
-    public String toString()
-    {
-        StringBuilder sb = getMessageBuilder();
-        sb.append(" FM:").append(getSource());
-        sb.append(" TO:").append(getGroup());
-        appendLcn(sb, getLcn());
-        return sb.toString();
     }
 }

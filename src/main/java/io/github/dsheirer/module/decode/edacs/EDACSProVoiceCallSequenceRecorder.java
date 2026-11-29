@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.edacs;
 import io.github.dsheirer.audio.codec.mbe.MBECallSequence;
 import io.github.dsheirer.audio.codec.mbe.MBECallSequenceRecorder;
 import io.github.dsheirer.audio.codec.mbe.VoiceFrame;
+import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierUpdateListener;
 import io.github.dsheirer.identifier.IdentifierUpdateNotification;
@@ -36,12 +37,12 @@ import io.github.dsheirer.settings.Settings;
  * Records EDACS ProVoice IMBE 7100 voice frames as MBE call sequences.  Each voice frame is recorded as the 21 bytes
  * that the JMBE PROVOICE codec uses: see VoiceMessage.getIMBEFrames().
  *
- * <p>A ProVoice frame does not identify the talkgroup or the radio.  The control channel does, and the traffic
- * channel's identifiers are received as identifier updates.</p>
+ * A ProVoice frame does not identify the talkgroup or the radio.  The control channel does, and the traffic
+ * channel's identifiers are received as identifier updates.
  *
- * <p>An encrypted call sequence is marked encrypted, and each ProVoice frame's 64-bit encryption IV is written as the
- * encryption_mi of the first of its 4 voice frames, the way the P25 recorders write the message indicator before the
- * frames it applies to.  The ProVoice algorithm and key ID are not known, so they are not written.</p>
+ * An encrypted call sequence is marked encrypted, and each ProVoice frame's 64-bit encryption initialization vector is
+ * written as the message indicator of the first of its 4 voice frames.  The ProVoice algorithm and key ID are not
+ * known, so they are not written.
  */
 public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder implements IdentifierUpdateListener
 {
@@ -93,6 +94,11 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder i
                 else if(identifier.getRole() == Role.TO)
                 {
                     mCallSequence.setToIdentifier(identifier);
+
+                    if(identifier.getForm() == Form.RADIO)
+                    {
+                        mCallSequence.setCallType(CALL_TYPE_INDIVIDUAL);
+                    }
                 }
             }
         }

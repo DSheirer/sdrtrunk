@@ -28,14 +28,14 @@ import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressing
  * from the 240 bits that follow it.
  *
  * The sync pattern is 0x555557125555, or its inverse when the polarity of the symbols is inverted.  The framer
- * requires the complete sync pattern, as DSD-FME does: the dotting at the start of the pattern is not a safe frame
- * boundary, because a misaligned frame can pass error detection as a channel grant.
+ * requires the complete sync pattern: the dotting at the start of the pattern is not a safe frame boundary, because
+ * a misaligned frame can pass error detection as a channel grant.
  */
 public class EDACSMessageFramer
 {
     private static final long SYNC = 0x555557125555L;
-    private static final long SYNC_INVERTED = 0xAAAAEA8AAAAAL;
     private static final long SYNC_MASK = 0xFFFFFFFFFFFFL;
+    private static final long SYNC_INVERTED = ~SYNC & SYNC_MASK;
     private final boolean mEsk;
     private long mSyncRegister;
     private CorrectedBinaryMessage mFrame;

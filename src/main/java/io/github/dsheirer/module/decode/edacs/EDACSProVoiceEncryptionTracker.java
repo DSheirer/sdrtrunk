@@ -22,12 +22,12 @@ package io.github.dsheirer.module.decode.edacs;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 
 /**
- * Decides whether a ProVoice call is encrypted from the encryption IV field of its voice frames.
+ * Decides whether a ProVoice call is encrypted from the initialization vector (IV) field of its voice frames.
  *
- * <p>A single frame's IV can be corrupted, and on a clear call the last frames of an over can carry a non-clear IV
- * field, so the call is only treated as encrypted after {@link #ENCRYPTED_FRAMES} consecutive encrypted frames.
- * Every frame of an encrypted call is encrypted, so the call is detected within 240 ms.  The decision holds until
- * {@link #reset()} at the end of the call.</p>
+ * A single frame's IV can be corrupted, and on a clear call the last frames of a transmission can carry a non-clear
+ * IV field, so the call is only treated as encrypted after 3 consecutive encrypted frames.  Every frame of an
+ * encrypted call is encrypted, so the call is detected within 240 milliseconds.  The decision holds until the tracker
+ * is reset at the end of the call.
  */
 public class EDACSProVoiceEncryptionTracker
 {

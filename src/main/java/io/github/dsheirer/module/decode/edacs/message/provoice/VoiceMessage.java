@@ -28,12 +28,14 @@ import jmbe.frame.CorrectedProVoiceFrame;
 
 /**
  * EDACS ProVoice voice message with 4 IMBE 7100 voice frames, or 80 milliseconds of audio.
+ *
+ * The frame layout and the interleave tables are from DSD-FME provoice.c and provoice_const.h.
  */
-public class VoiceMessage extends EDACSProVoiceMessage
+public class VoiceMessage extends FrameMessage
 {
     /**
      * Value of the initialization vector (IV) field on clear voice.  On encrypted voice the field is the cipher's IV
-     * and changes on every frame (per the DSD-FME maintainer).
+     * and changes on every frame.
      */
     public static final long CLEAR_INITIALIZATION_VECTOR = 0x6969696969696969L;
 
@@ -52,8 +54,7 @@ public class VoiceMessage extends EDACSProVoiceMessage
     private static final int GRID_LENGTH = 7 * GRID_COLUMNS;
 
     /**
-     * Row in the 7x24 IMBE 7100 bit grid of each of the 142 transmitted bits of a voice frame (DSD-FME
-     * provoice_const.h).
+     * Row in the 7x24 IMBE 7100 bit grid of each of the 142 transmitted bits of a voice frame.
      */
     private static final int[] GRID_ROW = {
         0, 1, 2, 3, 4, 6,
@@ -144,7 +145,7 @@ public class VoiceMessage extends EDACSProVoiceMessage
 
     /**
      * Maps the message bits of two interleaved voice frames to their grids.  The two frames alternate in groups of
-     * grid bits, as in DSD-FME processProVoice().
+     * 6, 5 or 4 bits, with a 2-bit spacer in the middle of the pair and after it.
      * @param first voice frame index
      * @param second voice frame index
      * @param index of the first message bit of the pair

@@ -38,7 +38,7 @@ import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
 import io.github.dsheirer.module.decode.edacs.message.ea.TDMAGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.UnitEnableDisable;
 import io.github.dsheirer.module.decode.edacs.message.ea.UnknownMessage;
-import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.SignallingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 
@@ -99,14 +99,14 @@ public class EDACSMessageFactory
     /**
      * Creates a ProVoice working channel message.
      * @param frame bits, starting at the sync pattern, with the polarity corrected
-     * @param voiceMarker that voice frames carry on the system, or EDACSProVoiceMessage.VOICE_MARKER_NONE to treat
-     * every frame as voice
+     * @param voiceMarker that voice frames carry on the system, or FrameMessage.VOICE_MARKER_NONE to treat every
+     * frame as voice
      * @param timestamp for the message
      * @return message
      */
-    public static EDACSProVoiceMessage createProVoice(CorrectedBinaryMessage frame, int voiceMarker, long timestamp)
+    public static FrameMessage createProVoice(CorrectedBinaryMessage frame, int voiceMarker, long timestamp)
     {
-        if(EDACSProVoiceMessage.isVoice(frame, voiceMarker))
+        if(FrameMessage.isVoice(frame, voiceMarker))
         {
             return new VoiceMessage(frame, timestamp);
         }

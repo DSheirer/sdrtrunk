@@ -26,7 +26,7 @@ import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
  * EDACS ProVoice frame that does not carry the voice marker.  These frames are sent at the start of a transmission.
  * Their content is not decoded.
  */
-public class SignallingMessage extends EDACSProVoiceMessage
+public class SignallingMessage extends FrameMessage
 {
     /**
      * Constructs an instance

@@ -536,7 +536,7 @@ public class DecoderFactory
             }
             else
             {
-                //Analog traffic channel.  Note: analog EDACS voice has not been tested against a live system.
+                //Analog traffic channel
                 DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
                 modules.add(new NBFMDecoder(nbfmConfig));
                 modules.add(new NBFMDecoderState(channel.getName(), nbfmConfig));

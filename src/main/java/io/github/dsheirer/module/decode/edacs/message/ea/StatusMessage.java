@@ -21,7 +21,12 @@ package io.github.dsheirer.module.decode.edacs.message.ea;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Radio status or message, or a request for a radio to send its status.
@@ -30,6 +35,8 @@ public class StatusMessage extends EDACSExtendedAddressingMessage
 {
     private static final IntField STATUS = IntField.length8(20);
     private static final int STATUS_REQUEST = 248;
+    private EDACSRadio mRadio;
+    private List<Identifier> mIdentifiers;
 
     /**
      * Constructs an instance
@@ -65,11 +72,27 @@ public class StatusMessage extends EDACSExtendedAddressingMessage
     }
 
     /**
-     * Radio value: the radio that sent the status, or the radio that a status request is addressed to.
+     * Radio that sent the status, or the radio that a status request is addressed to.
      */
-    public int getRadio()
+    public EDACSRadio getRadio()
     {
-        return getMessage().getInt(SOURCE);
+        if(mRadio == null)
+        {
+            mRadio = new EDACSRadio(getMessage().getInt(SOURCE), isStatusRequest() ? Role.TO : Role.FROM);
+        }
+
+        return mRadio;
+    }
+
+    @Override
+    public List<Identifier> getIdentifiers()
+    {
+        if(mIdentifiers == null)
+        {
+            mIdentifiers = Collections.singletonList(getRadio());
+        }
+
+        return mIdentifiers;
     }
 
     @Override

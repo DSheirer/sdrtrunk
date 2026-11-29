@@ -22,7 +22,7 @@ package io.github.dsheirer.module.decode.edacs;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
-import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.protocol.Protocol;
@@ -39,12 +39,16 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
 {
     private static final int PHASES = SAMPLES_PER_SYMBOL;
     private static final int SYNC_LENGTH = 32;
-    private static final int FRAME_LENGTH = EDACSProVoiceMessage.FRAME_LENGTH;
+    private static final int FRAME_LENGTH = FrameMessage.FRAME_LENGTH;
+
+    /**
+     * Each phase keeps its most recent symbols in a circular buffer that is longer than a frame.
+     */
     private static final int BUFFER_LENGTH = FRAME_LENGTH + 80;
 
     /**
-     * Sync patterns from DSD-FME dsd.h, as symbols of 1 and 3: ProVoice, inverted ProVoice, ProVoice Extended
-     * Addressing and inverted ProVoice Extended Addressing.
+     * Sync patterns, as symbols of 1 and 3: ProVoice, inverted ProVoice, ProVoice Extended Addressing and inverted
+     * ProVoice Extended Addressing.  The patterns are from DSD-FME.
      */
     private static final String[] SYNC_PATTERNS = {"13131333111311311133113311331133",
         "31313111333133133311331133113311", "31131311331331111133131311311133", "13313133113113333311313133133311"};
@@ -80,8 +84,6 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
      * phase cannot follow it.
      */
     private static final int MINIMUM_FRAME_SPACING_SAMPLES = (FRAME_LENGTH - SYNC_LENGTH) * PHASES;
-    private static final double OFFSET_TRACKER_GAIN = 0.001;
-    private static final double OFFSET_MAXIMUM = 2.0;
 
     private final int mVoiceMarker;
     private final boolean[][] mBuffer = new boolean[PHASES][BUFFER_LENGTH];
@@ -99,15 +101,15 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
     private boolean mSynchronized;
     private boolean mVoiceActive;
     private double mOffset;
-    private EDACSProVoiceMessage mCandidate;
+    private FrameMessage mCandidate;
     private float mCandidateEyeOpening;
     private int mCandidatePhase;
     private int mCandidateSamplesRemaining;
 
     /**
      * Constructs an instance
-     * @param voiceMarker that voice frames carry on the system, or EDACSProVoiceMessage.VOICE_MARKER_NONE to treat
-     * every frame as voice.
+     * @param voiceMarker that voice frames carry on the system, or FrameMessage.VOICE_MARKER_NONE to treat every
+     * frame as voice.
      */
     public EDACSProVoiceDecoder(int voiceMarker)
     {
@@ -150,8 +152,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
     {
         for(float sample : samples)
         {
-            mOffset = Math.clamp(mOffset * (1.0 - OFFSET_TRACKER_GAIN) + sample * OFFSET_TRACKER_GAIN,
-                -OFFSET_MAXIMUM, OFFSET_MAXIMUM);
+            mOffset = trackCarrierOffset(mOffset, sample);
 
             //Each sample is the next symbol for one of the 5 phase framers
             int phase = mPhase;
@@ -161,13 +162,19 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
             //Slice on the sum of the last 5 samples, one whole symbol.  The framer on the phase where that window
             //lines up with the symbol has the widest eye opening.
             mSymbolSamples[phase] = sample - (float)mOffset;
-            float symbol = mSymbolSamples[0] + mSymbolSamples[1] + mSymbolSamples[2] + mSymbolSamples[3] +
-                mSymbolSamples[4];
-            boolean bit = symbol >= 0;
+            float sum = 0;
 
+            for(float symbolSample : mSymbolSamples)
+            {
+                sum += symbolSample;
+            }
+
+            boolean bit = sum >= 0;
+
+            //A negative frequency deviation is a one bit in the demodulated bit stream, as on the control channel
             if(phase == mActivePhase)
             {
-                symbol(bit, bit, symbol / PHASES + (float)mOffset);
+                symbol(!bit, bit, sum / PHASES + (float)mOffset);
             }
 
             //Frames stopped arriving: report sync loss, as other decoders do.  Counted once per symbol.
@@ -181,7 +188,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
 
             mBuffer[phase][(int)(mBitCount[phase] % BUFFER_LENGTH)] = bit;
             mBitCount[phase]++;
-            mEyeOpening[phase] += Math.abs(symbol);
+            mEyeOpening[phase] += Math.abs(sum);
 
             //The site ends a transmission with dotting on the working channel
             if(bit == mPreviousBit[phase])
@@ -213,7 +220,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
 
             if(mCandidate != null && --mCandidateSamplesRemaining <= 0)
             {
-                EDACSProVoiceMessage message = mCandidate;
+                FrameMessage message = mCandidate;
                 mCandidate = null;
                 mActivePhase = mCandidatePhase;
                 mSynchronized = true;
@@ -260,10 +267,10 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
             return;
         }
 
-        //Patterns 1 and 3 are the inverted patterns in DSD-FME, which slices a positive deviation as the opposite bit
-        //value to this decoder.  A frame that matches one of them here has the polarity that needs correcting.
+        //This decoder slices a positive deviation as a one bit, which is the inverse of the bit values that the sync
+        //patterns are defined with.  A frame that matches pattern 1 or 3 here has the polarity that needs correcting.
         boolean inverted = (pattern == 1 || pattern == 3);
-        EDACSProVoiceMessage message = EDACSMessageFactory.createProVoice(getBits(phase, start, FRAME_LENGTH,
+        FrameMessage message = EDACSMessageFactory.createProVoice(getBits(phase, start, FRAME_LENGTH,
             inverted), mVoiceMarker, System.currentTimeMillis());
 
         //A voice frame beats a frame without the voice marker, whatever the eye opening: the widest eye opening is

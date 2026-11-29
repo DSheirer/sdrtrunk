@@ -17,7 +17,6 @@
  * ****************************************************************************
  */
 
-// Reference: DSD-FME edacs-fme.c
 package io.github.dsheirer.module.decode.edacs;
 
 import io.github.dsheirer.controller.channel.Channel;
@@ -41,9 +40,6 @@ import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.util.ThreadPool;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -55,92 +51,98 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * Traffic channel manager for EDACS. Maintains a pool of reusable traffic
- * channel objects (each tied to an LCN via {@link EDACSChannel}), allocates
- * them in response to voice call grants from the control channel, and
- * tears them down on channel-stop notifications.
+ * Traffic channel manager for EDACS.  Maintains a pool of reusable traffic channels, allocates one for each voice
+ * call that the control channel assigns to a working channel, and returns it to the pool when the channel stops.
  *
- * <p>Pattern: DSD-FME {@code edacs-fme.c} eot_cc() cleanup + MPT1327
- * traffic manager. Decoding the call (analog NBFM or ProVoice) happens on
- * the traffic channel itself, not here; this manager only handles the
- * channel allocation and decode-event emission.</p>
+ * The control channel repeats the assignment as updates for as long as a call runs.  The manager keeps one call event
+ * for each working channel, which the control channel's updates and the traffic channel's voice both update.
  */
 public class EDACSTrafficChannelManager extends TrafficChannelManager implements IDecodeEventProvider,
     IChannelEventListener, IChannelEventProvider
 {
     private final static Logger mLog = LoggerFactory.getLogger(EDACSTrafficChannelManager.class);
-
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
     public static final String ENCRYPTED = "ENCRYPTED";
+
+    /**
+     * Time without an update after which a call event is ended, and after which an update starts a new call event.
+     */
     private static final long CALL_STALE_MS = 3000;
-    private static final long STALE_EVENT_THRESHOLD_MS = 3000; //Same as ChannelEventTracker
+
+    /**
+     * Time without an update after which the traffic channel is stopped.
+     */
     private static final long CALL_TEARDOWN_MS = 5000;
     private static final long CALL_UPDATE_BROADCAST_INTERVAL_MS = 1000;
 
-    private final int mTrafficChannelPoolSize;
-    private DecodeConfigEDACS mDecodeConfig;
-
-    private Queue<Channel> mAvailableTrafficChannelQueue = new ConcurrentLinkedQueue<>();
-    private Set<Channel> mAvailableTrafficChannelSet = ConcurrentHashMap.newKeySet();
-    private List<Channel> mManagedTrafficChannels;
-    private Map<EDACSChannel, Channel> mAllocatedTrafficChannelMap = new ConcurrentHashMap<>();
-    private Map<EDACSChannel, DecodeEvent> mChannelGrantEventMap = new ConcurrentHashMap<>();
-    private Map<EDACSChannel, Long> mLastGrantTimestampMap = new ConcurrentHashMap<>();
-    private Map<EDACSChannel, Long> mLastGrantBroadcastTimestampMap = new ConcurrentHashMap<>();
-    private Map<EDACSChannel, PendingChannelGrant> mPendingChannelGrantMap = new ConcurrentHashMap<>();
     /**
-     * How long after the site drops a working channel an Update for the same LCN and talkgroup is ignored.  In the
-     * 2026-11-14 15:02 run the trailing Updates arrived within about a second of the drop.
+     * Time after the site drops a working channel during which an update for the same call is ignored.  The control
+     * channel's last updates for a call arrive up to about a second after the drop.
      */
     private static final long CHANNEL_DROP_UPDATE_HOLDOFF_MS = 2000;
-    private Map<EDACSChannel, ChannelDrop> mChannelDropMap = new ConcurrentHashMap<>();
-    private Set<EDACSChannel> mStaleCallSet = ConcurrentHashMap.newKeySet();
-    private Set<EDACSChannel> mPendingTeardownSet = ConcurrentHashMap.newKeySet();
+
+    private final int mTrafficChannelPoolSize;
+    private final Queue<Channel> mAvailableTrafficChannelQueue = new ConcurrentLinkedQueue<>();
+    private final Set<Channel> mAvailableTrafficChannelSet = ConcurrentHashMap.newKeySet();
+    private final Map<EDACSChannel, Channel> mAllocatedTrafficChannelMap = new ConcurrentHashMap<>();
+    private final Map<EDACSChannel, DecodeEvent> mChannelGrantEventMap = new ConcurrentHashMap<>();
+    private final Map<EDACSChannel, Long> mLastGrantTimestampMap = new ConcurrentHashMap<>();
+    private final Map<EDACSChannel, Long> mLastGrantBroadcastTimestampMap = new ConcurrentHashMap<>();
+    private final Map<EDACSChannel, PendingChannelGrant> mPendingChannelGrantMap = new ConcurrentHashMap<>();
+    private final Map<EDACSChannel, ChannelDrop> mChannelDropMap = new ConcurrentHashMap<>();
+    private final Set<EDACSChannel> mStaleCallSet = ConcurrentHashMap.newKeySet();
+    private final Set<EDACSChannel> mPendingTeardownSet = ConcurrentHashMap.newKeySet();
     private final TrafficChannelTeardownMonitor mTrafficChannelTeardownMonitor = new TrafficChannelTeardownMonitor();
+    private List<Channel> mManagedTrafficChannels = Collections.emptyList();
+    private DecodeConfigEDACS mDecodeConfig;
     private ScheduledFuture<?> mStaleCallMonitorFuture;
     private Listener<ChannelEvent> mChannelEventListener;
     private Listener<IDecodeEvent> mDecodeEventListener;
 
+    /**
+     * Constructs an instance
+     * @param trafficChannelPoolSize maximum number of simultaneous traffic channels
+     */
     public EDACSTrafficChannelManager(int trafficChannelPoolSize)
     {
         mTrafficChannelPoolSize = trafficChannelPoolSize;
     }
 
+    /**
+     * Not used.  A traffic channel is stopped when its call ends, not when the control channel changes frequency.
+     */
     @Override
     protected void processControlFrequencyUpdate(long previous, long current, Channel channel)
     {
-        // If the control channel rotates to a frequency that is currently
-        // hosting a traffic call, we don't have a way to know that from
-        // the EDACSChannel (it doesn't track uplink frequency) - so this
-        // is a no-op for now. The teardown monitor handles end-of-call.
     }
 
     /**
-     * Process a voice call grant. Allocates a traffic channel, builds the
-     * decode event, and starts processing.
+     * Processes a voice call assignment or update.  Allocates a traffic channel and creates the call event for a new
+     * call, or updates the call event for a call in progress.
      *
-     * @param message the EDACS message carrying the grant
-     * @param identifierCollection the parsed TO (talkgroup/target) and
-     *        FROM (source radio) identifiers
-     * @param edacsChannel the LCN-to-frequency channel descriptor
+     * @param message assignment or update
+     * @param identifierCollection with the TO and FROM identifiers of the call
+     * @param edacsChannel working channel
      */
     public synchronized void processChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
-                                     EDACSChannel edacsChannel)
+                                                 EDACSChannel edacsChannel)
     {
         if(edacsChannel == null || identifierCollection == null)
         {
             return;
         }
 
-        //The control channel sends an Assignment for a new call and then Updates for as long as it runs, and the last
-        //Update or two arrive up to a second after the site has dropped the working channel.  Those are not a new
-        //call: ignore them, or the traffic channel is started again on a frequency that has gone quiet.  The Update
-        //has to be for the same talkgroup from the same radio: an Update from another radio is a new call whose
-        //Assignment was missed.  (The same radio keying again on the same LCN within the hold-off, with its
-        //Assignment missed, cannot be told apart from a trailing Update and is joined when the hold-off ends.)
+        //The control channel sends an assignment for a new call and then updates for as long as it runs, and the last
+        //update or two arrive up to a second after the site has dropped the working channel.  Those are not a new
+        //call: ignore them, or the traffic channel is started again on a frequency that has gone quiet.  The update
+        //has to be for the same talkgroup from the same radio: an update from another radio is a new call whose
+        //assignment was missed.  The same radio keying again on the same LCN within the hold-off, with its
+        //assignment missed, cannot be told apart from a trailing update and is joined when the hold-off ends.
         ChannelDrop drop = mChannelDropMap.get(edacsChannel);
 
         if(drop != null)
@@ -171,7 +173,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             if(isSameTalkgroup(identifierCollection, existingEvent.getIdentifierCollection()) &&
                 !isStale(existingEvent, message.getTimestamp()))
             {
-                // Same talkgroup on same LCN - this is a call update, not a new call.
+                //Same talkgroup on the same LCN: an update for the call in progress
                 mLastGrantTimestampMap.put(edacsChannel, message.getTimestamp());
                 mStaleCallSet.remove(edacsChannel);
                 mPendingTeardownSet.remove(edacsChannel);
@@ -181,7 +183,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             }
             else
             {
-                // Different talkgroup on the same LCN - end the previous call.
+                //Another talkgroup on the same LCN: stop the previous call's traffic channel and start this call
+                //when the stop completes
                 if(mAllocatedTrafficChannelMap.containsKey(edacsChannel))
                 {
                     Channel previousTrafficChannel = mAllocatedTrafficChannelMap.get(edacsChannel);
@@ -236,9 +239,9 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
-     * Build the pool of traffic channel objects once. Each channel can
-     * be reused for any EDACS call (the source configuration is replaced
-     * per grant).
+     * Creates the pool of traffic channels.  Each traffic channel is reused for one call after another.
+     * @param parentChannel control channel
+     * @param decodeConfig of the control channel
      */
     public void createTrafficChannels(Channel parentChannel, DecodeConfiguration decodeConfig)
     {
@@ -251,8 +254,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
         for(int x = 0; x < mTrafficChannelPoolSize; x++)
         {
-            Channel trafficChannel = new Channel("EDACS-T-" + parentChannel.getName(),
-                    Channel.ChannelType.TRAFFIC);
+            Channel trafficChannel = new Channel("EDACS-T-" + parentChannel.getName(), Channel.ChannelType.TRAFFIC);
             trafficChannel.setAliasListName(parentChannel.getAliasListName());
             trafficChannel.setSystem(parentChannel.getSystem());
             trafficChannel.setSite(parentChannel.getSite());
@@ -294,6 +296,9 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         }
     }
 
+    /**
+     * Creates the decode configuration for the traffic channel of a call: analog or ProVoice.
+     */
     private DecodeConfigEDACS getTrafficDecodeConfiguration(VoiceChannelGrant message)
     {
         DecodeConfigEDACS config = new DecodeConfigEDACS();
@@ -312,7 +317,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         return config;
     }
 
-    public void broadcast(DecodeEvent decodeEvent)
+    private void broadcast(DecodeEvent decodeEvent)
     {
         if(mDecodeEventListener != null)
         {
@@ -426,99 +431,110 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
-     * Updates the call event for the traffic channel at the frequency when it decodes voice, the way the P25 traffic
-     * channel decoder states report into P25TrafficChannelManager instead of creating their own events.
+     * Finds the working channel with a call event at the frequency.  A traffic channel reports its activity to this
+     * manager by frequency, so that the control channel and the traffic channel share one call event.
+     * @param frequency of the traffic channel
+     * @return working channel or null
+     */
+    private EDACSChannel getChannel(long frequency)
+    {
+        for(EDACSChannel edacsChannel : mChannelGrantEventMap.keySet())
+        {
+            if(edacsChannel.getDownlinkFrequency() == frequency)
+            {
+                return edacsChannel;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Updates the call event for a traffic channel that decoded voice.
      * @param frequency of the traffic channel
      * @param timestamp of the voice message
      */
     public synchronized void processTrafficVoice(long frequency, long timestamp)
     {
-        for(Map.Entry<EDACSChannel, DecodeEvent> entry : mChannelGrantEventMap.entrySet())
+        EDACSChannel edacsChannel = getChannel(frequency);
+
+        if(edacsChannel != null)
         {
-            if(entry.getKey().getDownlinkFrequency() == frequency)
-            {
-                entry.getValue().update(timestamp);
-                broadcastGrantUpdate(entry.getKey(), entry.getValue(), timestamp);
-                return;
-            }
+            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
+            event.update(timestamp);
+            broadcastGrantUpdate(edacsChannel, event, timestamp);
         }
     }
 
     /**
-     * Marks the call event for the traffic channel at the frequency as encrypted, once the traffic channel finds its
-     * voice frames encrypted.
+     * Marks the call event for a traffic channel as encrypted, once the traffic channel finds its voice encrypted.
      * @param frequency of the traffic channel
      */
     public synchronized void processTrafficEncrypted(long frequency)
     {
-        for(Map.Entry<EDACSChannel, DecodeEvent> entry : mChannelGrantEventMap.entrySet())
-        {
-            if(entry.getKey().getDownlinkFrequency() == frequency)
-            {
-                DecodeEvent event = entry.getValue();
-                String details = event.getDetails();
+        EDACSChannel edacsChannel = getChannel(frequency);
 
-                if(details == null || !details.startsWith(ENCRYPTED))
-                {
-                    event.setDetails(details == null ? ENCRYPTED : ENCRYPTED + " - " + details);
-                }
-                return;
+        if(edacsChannel != null)
+        {
+            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
+            String details = event.getDetails();
+
+            if(details == null || !details.startsWith(ENCRYPTED))
+            {
+                event.setDetails(details == null ? ENCRYPTED : ENCRYPTED + " - " + details);
             }
         }
     }
 
     /**
-     * Ends the call event for the traffic channel at the frequency when its voice stops, the way
-     * P25TrafficChannelManager.processP1TrafficCallEnd() completes the call on a TDU terminator.
+     * Ends the call event for a traffic channel when its voice stops.
      * @param frequency of the traffic channel
      * @param timestamp of the end of the voice
      */
     public synchronized void processTrafficCallEnd(long frequency, long timestamp)
     {
-        for(Map.Entry<EDACSChannel, DecodeEvent> entry : mChannelGrantEventMap.entrySet())
+        EDACSChannel edacsChannel = getChannel(frequency);
+
+        if(edacsChannel != null)
         {
-            if(entry.getKey().getDownlinkFrequency() == frequency)
-            {
-                entry.getValue().end(timestamp);
-                broadcast(entry.getValue());
-                return;
-            }
+            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
+            event.end(timestamp);
+            broadcast(event);
         }
     }
 
     /**
-     * Ends the call event for the traffic channel at the frequency when the site drops the channel (dotting after
-     * voice), and remembers the drop so that the Updates still arriving from the control channel for that call are
-     * not taken for a new one.
+     * Ends the call event for a traffic channel when the site drops the channel, and remembers the drop so that the
+     * updates still arriving from the control channel for that call are not taken for a new call.
      * @param frequency of the traffic channel
      * @param timestamp of the channel drop
      */
     public synchronized void processTrafficChannelDrop(long frequency, long timestamp)
     {
-        for(Map.Entry<EDACSChannel, DecodeEvent> entry : mChannelGrantEventMap.entrySet())
+        EDACSChannel edacsChannel = getChannel(frequency);
+
+        if(edacsChannel != null)
         {
-            if(entry.getKey().getDownlinkFrequency() == frequency)
-            {
-                mChannelDropMap.put(entry.getKey(),
-                    new ChannelDrop(getIdentifier(entry.getValue().getIdentifierCollection(), Role.TO),
-                        getIdentifier(entry.getValue().getIdentifierCollection(), Role.FROM), timestamp));
-                entry.getValue().end(timestamp);
-                broadcast(entry.getValue());
-                return;
-            }
+            DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
+            mChannelDropMap.put(edacsChannel, new ChannelDrop(getIdentifier(event.getIdentifierCollection(), Role.TO),
+                getIdentifier(event.getIdentifierCollection(), Role.FROM), timestamp));
+            event.end(timestamp);
+            broadcast(event);
         }
     }
 
     /**
-     * Indicates if the event hasn't been updated within the threshold, using the same rule and threshold as
-     * ChannelEventTracker.isStale().
+     * Indicates if the call event has not been updated within the stale call time.
      */
     private static boolean isStale(DecodeEvent event, long timestamp)
     {
         long lastUpdate = event.getTimeEnd() > 0 ? event.getTimeEnd() : event.getTimeStart();
-        return timestamp - lastUpdate > STALE_EVENT_THRESHOLD_MS;
+        return timestamp - lastUpdate > CALL_STALE_MS;
     }
 
+    /**
+     * Broadcasts an updated call event, at most once each broadcast interval.
+     */
     private void broadcastGrantUpdate(EDACSChannel edacsChannel, DecodeEvent event, long timestamp)
     {
         long lastBroadcastTimestamp = mLastGrantBroadcastTimestampMap.getOrDefault(edacsChannel, 0L);
@@ -530,17 +546,19 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         }
     }
 
+    /**
+     * Removes all of the state for a working channel, including its call event and any pending assignment.
+     */
     private void clearChannelState(EDACSChannel edacsChannel)
     {
-        mAllocatedTrafficChannelMap.remove(edacsChannel);
+        clearCompletedChannelState(edacsChannel);
         mChannelGrantEventMap.remove(edacsChannel);
-        mLastGrantTimestampMap.remove(edacsChannel);
-        mLastGrantBroadcastTimestampMap.remove(edacsChannel);
         mPendingChannelGrantMap.remove(edacsChannel);
-        mStaleCallSet.remove(edacsChannel);
-        mPendingTeardownSet.remove(edacsChannel);
     }
 
+    /**
+     * Removes the state for a working channel whose traffic channel has stopped.
+     */
     private void clearCompletedChannelState(EDACSChannel edacsChannel)
     {
         mAllocatedTrafficChannelMap.remove(edacsChannel);
@@ -550,28 +568,18 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         mPendingTeardownSet.remove(edacsChannel);
     }
 
-    private boolean isSameTalkgroup(IdentifierCollection collection1, IdentifierCollection collection2)
+    private static boolean isSameTalkgroup(IdentifierCollection collection1, IdentifierCollection collection2)
     {
-        Identifier toIdentifier1 = getToIdentifier(collection1);
-        Identifier toIdentifier2 = getToIdentifier(collection2);
-        return Objects.equals(toIdentifier1, toIdentifier2);
+        return Objects.equals(getIdentifier(collection1, Role.TO), getIdentifier(collection2, Role.TO));
     }
 
-    private Identifier getToIdentifier(IdentifierCollection collection)
-    {
-        return getIdentifier(collection, Role.TO);
-    }
-
-    private Identifier getIdentifier(IdentifierCollection collection, Role role)
+    /**
+     * First identifier with the role, or null.
+     */
+    private static Identifier getIdentifier(IdentifierCollection collection, Role role)
     {
         List<Identifier> identifiers = collection.getIdentifiers(role);
-
-        if(identifiers.size() >= 1)
-        {
-            return identifiers.get(0);
-        }
-
-        return null;
+        return identifiers.isEmpty() ? null : identifiers.getFirst();
     }
 
     @Override
@@ -587,8 +595,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
-     * Receives channel-stop notifications and returns the underlying
-     * traffic channel to the pool. Mirrors the moto manager's pattern.
+     * Returns a traffic channel to the pool when it stops or when its start is rejected, and then starts any call
+     * that was waiting for the working channel.
      */
     public class TrafficChannelTeardownMonitor implements Listener<ChannelEvent>
     {
@@ -606,7 +614,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
                         if(toRemove != null)
                         {
-                            mAllocatedTrafficChannelMap.remove(toRemove);
                             PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(toRemove);
                             clearCompletedChannelState(toRemove);
                             offerAvailableTrafficChannel(channel);
@@ -635,9 +642,9 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                             PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(rejected);
                             offerAvailableTrafficChannel(channel);
 
-                            //Leave the event and grant timestamps in place (as P25TrafficChannelManager does) so
-                            //repeated grants for this call update the event instead of recreating it.  The stale
-                            //call check ends the event.
+                            //Leave the call event and its timestamps in place so that the updates that follow for
+                            //this call update the event instead of creating another.  The stale call check ends
+                            //the event.
                             DecodeEvent event = mChannelGrantEventMap.get(rejected);
 
                             if(event != null)
@@ -673,6 +680,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                     return entry.getKey();
                 }
             }
+
             return null;
         }
     }

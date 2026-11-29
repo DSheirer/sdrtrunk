@@ -24,7 +24,7 @@ import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 
 /**
  * End of a ProVoice transmission.  The site sends dotting (alternating bits) on the working channel when it drops the
- * channel.  This is the EDACS counterpart of a P25 network commanded call termination.
+ * channel.  The binary message is the dotting.
  */
 public class EndOfTransmission extends EDACSProVoiceMessage
 {

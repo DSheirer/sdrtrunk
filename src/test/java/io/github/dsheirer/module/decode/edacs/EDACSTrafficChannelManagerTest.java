@@ -81,7 +81,7 @@ class EDACSTrafficChannelManagerTest
     private static EDACSTrafficChannelManager manager(Set<IDecodeEvent> events)
     {
         EDACSTrafficChannelManager manager = new EDACSTrafficChannelManager(4);
-        manager.createTrafficChannels(new Channel("MBTA", Channel.ChannelType.STANDARD), new DecodeConfigEDACS());
+        manager.createTrafficChannels(new Channel("EDACS", Channel.ChannelType.STANDARD), new DecodeConfigEDACS());
         manager.addDecodeEventListener(events::add);
         return manager;
     }
@@ -108,7 +108,7 @@ class EDACSTrafficChannelManagerTest
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, long timestamp,
                               boolean update)
     {
-        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup, Role.TO)));
+        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup)));
         manager.processChannelGrant(message(talkgroup, 0, timestamp, update), ic, channel);
     }
 
@@ -219,7 +219,7 @@ class EDACSTrafficChannelManagerTest
     private static void grant(EDACSTrafficChannelManager manager, EDACSChannel channel, int talkgroup, int source,
                               long timestamp, boolean update)
     {
-        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup, Role.TO),
+        IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup),
             new EDACSRadio(source, Role.FROM)));
         manager.processChannelGrant(message(talkgroup, source, timestamp, update), ic, channel);
     }

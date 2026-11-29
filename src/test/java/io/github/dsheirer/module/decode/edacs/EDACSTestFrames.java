@@ -22,7 +22,7 @@ package io.github.dsheirer.module.decode.edacs;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.edacs.message.ea.BCH_40_28_EDACS;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
-import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 
 /**
  * Creates EDACS frames for tests.
@@ -33,6 +33,7 @@ public class EDACSTestFrames
      * EDACS Security Key (ESK) mask, positioned over the first 8 bits of a 28-bit word.
      */
     public static final int ESK_MASK = 0xA0 << 20;
+    public static final int SAMPLES_PER_SYMBOL = 5;
     private static final int WORD_LENGTH = 40;
     private static final int PROVOICE_MARKER = 464;
     private static final int PROVOICE_INITIALIZATION_VECTOR = 64;
@@ -73,6 +74,29 @@ public class EDACSTestFrames
     }
 
     /**
+     * Converts bits to demodulated samples at 5 samples per symbol with a deviation of 1.0.
+     * @param bits to convert
+     * @param leadingSamples before the first bit, so that the symbols can start on any of the 5 sample phases
+     * @param positiveOne true if a one bit is a positive deviation
+     * @param offset to add to each sample, as a carrier offset does
+     * @return samples
+     */
+    public static float[] samples(boolean[] bits, int leadingSamples, boolean positiveOne, float offset)
+    {
+        float[] samples = new float[leadingSamples + bits.length * SAMPLES_PER_SYMBOL];
+
+        for(int x = 0; x < bits.length; x++)
+        {
+            for(int y = 0; y < SAMPLES_PER_SYMBOL; y++)
+            {
+                samples[leadingSamples + x * SAMPLES_PER_SYMBOL + y] = (bits[x] == positiveOne ? 1.0f : -1.0f) + offset;
+            }
+        }
+
+        return samples;
+    }
+
+    /**
      * Creates a ProVoice frame with a marker and an initialization vector field value and no other content.
      * @param marker value
      * @param initializationVector value
@@ -80,7 +104,7 @@ public class EDACSTestFrames
      */
     public static CorrectedBinaryMessage proVoice(int marker, long initializationVector)
     {
-        CorrectedBinaryMessage frame = new CorrectedBinaryMessage(EDACSProVoiceMessage.FRAME_LENGTH);
+        CorrectedBinaryMessage frame = new CorrectedBinaryMessage(FrameMessage.FRAME_LENGTH);
 
         for(int x = 0; x < 16; x++)
         {

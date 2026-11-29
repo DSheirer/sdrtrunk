@@ -76,6 +76,14 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
      */
     private static final int MAXIMUM_SYMBOL_COUNT = 1024;
     private static final float MEASUREMENT_GAIN = 0.1f;
+    private static final float DEVIATION_GAIN = 0.01f;
+
+    /**
+     * The carrier offset tracker follows the mean of the demodulated samples.  It is slow against the symbol rate so
+     * that it does not follow the data.
+     */
+    private static final double OFFSET_TRACKER_GAIN = 0.001;
+    private static final double OFFSET_MAXIMUM = 2.0;
 
     /**
      * The symbol view shows a 4-level constellation at +/- PI/4 and +/- 3PI/4.  The two GFSK levels are sent to it as
@@ -104,7 +112,8 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     private boolean mPreviousPositive2;
     private float mPreviousSample;
     private float mSymbolCenter;
-    private float mSymbolGain;
+    private float mSymbolDeviation;
+    private boolean mSymbolCenterMeasured;
 
     @Override
     public DecoderType getDecoderType()
@@ -150,10 +159,21 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
         mBasebandFilterQ = FilterFactory.getRealFilter(taps);
         mResamplePointer = 0;
         mResampleStarted = false;
-        resetSymbolMeasurement();
-        mSymbolCenter = 0;
-        mSymbolGain = 0;
+        resetCarrierOffsetMeasurement();
         resetSymbolProcessing();
+    }
+
+    /**
+     * Updates a tracked carrier offset with a demodulated sample.  The symbol slicers subtract the tracked offset
+     * from each sample.
+     * @param offset tracked so far
+     * @param sample demodulated sample
+     * @return updated offset
+     */
+    protected static double trackCarrierOffset(double offset, float sample)
+    {
+        return Math.clamp(offset * (1.0 - OFFSET_TRACKER_GAIN) + sample * OFFSET_TRACKER_GAIN, -OFFSET_MAXIMUM,
+            OFFSET_MAXIMUM);
     }
 
     @Override
@@ -251,9 +271,14 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
         mPreviousPositive = positive;
         mPreviousSample = sample;
 
-        if(mSymbolGain > 0)
+        //Scale the symbol to the symbol view from the mean deviation of the symbols
+        float deviation = sample - mSymbolCenter;
+        mSymbolDeviation += (Math.abs(deviation) - mSymbolDeviation) * DEVIATION_GAIN;
+
+        if(mSymbolDeviation > 0)
         {
-            broadcast(Math.clamp((sample - mSymbolCenter) * mSymbolGain, -SYMBOL_VIEW_MAXIMUM, SYMBOL_VIEW_MAXIMUM));
+            broadcast(Math.clamp(deviation / mSymbolDeviation * SYMBOL_VIEW_DEVIATION, -SYMBOL_VIEW_MAXIMUM,
+                SYMBOL_VIEW_MAXIMUM));
         }
     }
 
@@ -267,27 +292,23 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     {
         if(mPositiveCount >= MINIMUM_SYMBOL_COUNT && mNegativeCount >= MINIMUM_SYMBOL_COUNT)
         {
-            float positive = mPositiveSum / mPositiveCount;
-            float negative = mNegativeSum / mNegativeCount;
-            float deviation = (positive - negative) / 2.0f;
+            float center = (mPositiveSum / mPositiveCount + mNegativeSum / mNegativeCount) / 2.0f;
 
-            if(deviation > 0)
-            {
-                float center = (positive + negative) / 2.0f;
+            //The first measurement is used as is and later measurements are averaged in, to reduce the noise of a
+            //measurement from one message.
+            mSymbolCenter = mSymbolCenterMeasured ? mSymbolCenter + (center - mSymbolCenter) * MEASUREMENT_GAIN : center;
+            mSymbolCenterMeasured = true;
 
-                //The first measurement is used as is and later measurements are averaged in, to reduce the noise of
-                //a measurement from one message.
-                mSymbolCenter = mSymbolGain > 0 ? mSymbolCenter + (center - mSymbolCenter) * MEASUREMENT_GAIN : center;
-                mSymbolGain = SYMBOL_VIEW_DEVIATION / deviation;
-
-                //The correction that removes the offset has the opposite sign to the offset
-                processPLLError(-mSymbolCenter);
-            }
+            //The correction that removes the offset has the opposite sign to the offset
+            processPLLError(-mSymbolCenter);
         }
 
         resetSymbolMeasurement();
     }
 
+    /**
+     * Discards the symbols collected for the next carrier offset measurement.
+     */
     private void resetSymbolMeasurement()
     {
         mPositiveSum = 0;
@@ -295,6 +316,18 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
         mPositiveCount = 0;
         mNegativeCount = 0;
         mSymbolCount = 0;
+    }
+
+    /**
+     * Discards the measured carrier offset, which no longer applies when the sample rate or the frequency of the
+     * source changes.
+     */
+    private void resetCarrierOffsetMeasurement()
+    {
+        resetSymbolMeasurement();
+        mSymbolCenter = 0;
+        mSymbolDeviation = 0;
+        mSymbolCenterMeasured = false;
     }
 
     @Override
@@ -311,9 +344,16 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
 
     private void process(SourceEvent sourceEvent)
     {
-        if(sourceEvent.getEvent() == SourceEvent.Event.NOTIFICATION_SAMPLE_RATE_CHANGE)
+        switch(sourceEvent.getEvent())
         {
-            setSampleRate(sourceEvent.getValue().doubleValue());
+            case NOTIFICATION_FREQUENCY_CHANGE:
+                resetCarrierOffsetMeasurement();
+                break;
+            case NOTIFICATION_SAMPLE_RATE_CHANGE:
+                setSampleRate(sourceEvent.getValue().doubleValue());
+                break;
+            default:
+                break;
         }
     }
 

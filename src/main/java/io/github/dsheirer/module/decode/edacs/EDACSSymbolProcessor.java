@@ -30,9 +30,6 @@ import io.github.dsheirer.sample.Listener;
  * The symbol timing is not recovered.  A message framer runs on each of the 5 sample phases and each message is sent
  * once, from whichever phase decodes it first.  A framer only produces a message that passes error detection, so a
  * phase that produces a message is a usable phase.
- *
- * The carrier offset tracker follows the mean of the demodulated samples.  It is slow against the symbol rate so that
- * it does not follow the data.
  */
 public class EDACSSymbolProcessor
 {
@@ -44,8 +41,6 @@ public class EDACSSymbolProcessor
      * so the phase is in effect chosen again for every message.
      */
     private static final long PHASE_HOLD_SAMPLES = 100;
-    private static final double OFFSET_TRACKER_GAIN = 0.001;
-    private static final double OFFSET_MAXIMUM = 2.0;
 
     private final AbstractEDACSDecoder mDecoder;
     private final Listener<IMessage> mMessageListener;
@@ -94,8 +89,7 @@ public class EDACSSymbolProcessor
     {
         for(float sample : samples)
         {
-            mOffset = Math.clamp(mOffset * (1.0 - OFFSET_TRACKER_GAIN) + sample * OFFSET_TRACKER_GAIN,
-                -OFFSET_MAXIMUM, OFFSET_MAXIMUM);
+            mOffset = AbstractEDACSDecoder.trackCarrierOffset(mOffset, sample);
 
             //A negative frequency deviation is a one bit.  The framer corrects the polarity from the sync pattern.
             boolean positive = (sample - (float)mOffset) >= 0;

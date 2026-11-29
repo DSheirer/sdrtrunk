@@ -24,10 +24,15 @@ import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * EDACS radio identifier. Source / target values are 20-bit (0-1048575).
+ * EDACS radio identifier, the 20-bit logical ID of a radio on an Extended Addressing system.
  */
 public class EDACSRadio extends RadioIdentifier
 {
+    /**
+     * Constructs an instance
+     * @param value of the radio
+     * @param role of the radio in the message
+     */
     public EDACSRadio(int value, Role role)
     {
         super(value, role);

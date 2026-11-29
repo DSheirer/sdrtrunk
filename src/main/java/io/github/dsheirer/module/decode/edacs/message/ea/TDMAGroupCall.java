@@ -23,9 +23,9 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 
 /**
- * TDMA group call.  The decoder does not follow TDMA calls.
+ * TDMA group call.
  */
-public class TDMAGroupCall extends EDACSExtendedAddressingMessage
+public class TDMAGroupCall extends GroupCall
 {
     /**
      * Constructs an instance
@@ -42,39 +42,5 @@ public class TDMAGroupCall extends EDACSExtendedAddressingMessage
     public EDACSMessageType getMessageType()
     {
         return EDACSMessageType.TDMA_GROUP_CALL;
-    }
-
-    /**
-     * Logical channel number (LCN) of the working channel.  Values above 25 are call status values.
-     */
-    public int getLcn()
-    {
-        return getMessage().getInt(LCN);
-    }
-
-    /**
-     * Called talkgroup value
-     */
-    public int getGroup()
-    {
-        return getMessage().getInt(GROUP);
-    }
-
-    /**
-     * Calling radio value
-     */
-    public int getSource()
-    {
-        return getMessage().getInt(SOURCE);
-    }
-
-    @Override
-    public String toString()
-    {
-        StringBuilder sb = getMessageBuilder();
-        sb.append(" FM:").append(getSource());
-        sb.append(" TO:").append(getGroup());
-        appendLcn(sb, getLcn());
-        return sb.toString();
     }
 }

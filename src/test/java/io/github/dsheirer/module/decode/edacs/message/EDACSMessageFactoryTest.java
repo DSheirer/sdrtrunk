@@ -28,25 +28,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.edacs.EDACSTestFrames;
+import io.github.dsheirer.module.decode.edacs.message.ea.AdjacentSite;
 import io.github.dsheirer.module.decode.edacs.message.ea.AllCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.AnalogGroupCall;
+import io.github.dsheirer.module.decode.edacs.message.ea.ChannelAssignment;
+import io.github.dsheirer.module.decode.edacs.message.ea.DataGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.DynamicRegroupDetail;
 import io.github.dsheirer.module.decode.edacs.message.ea.DynamicRegroupPlan;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 import io.github.dsheirer.module.decode.edacs.message.ea.IndividualCall;
+import io.github.dsheirer.module.decode.edacs.message.ea.InitiateTestCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.Login;
 import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
+import io.github.dsheirer.module.decode.edacs.message.ea.StatusMessage;
 import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
+import io.github.dsheirer.module.decode.edacs.message.ea.TDMAGroupCall;
+import io.github.dsheirer.module.decode.edacs.message.ea.UnitEnableDisable;
 import io.github.dsheirer.module.decode.edacs.message.ea.UnknownMessage;
-import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.SignallingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the message factory and the message classes with words captured from live Extended Addressing systems.
+ * Tests the message factory and the message classes.  Where a comment says so, the words were captured from a live
+ * Extended Addressing system, and DSD-FME's decode of the same words is quoted where it was the reference.
  */
 class EDACSMessageFactoryTest
 {
@@ -58,7 +66,7 @@ class EDACSMessageFactoryTest
     @Test
     void digitalGroupCall()
     {
-        //Captured from the MBTA system: update for talkgroup 532 from radio 11313 on LCN 5, transmission trunked
+        //Captured from a live system: update for talkgroup 532 from radio 11313 on LCN 5, transmission trunked
         DigitalGroupCall message = assertInstanceOf(DigitalGroupCall.class, create(0x18B0214, 0x1A02C31));
         assertTrue(message.isValid());
         assertEquals(EDACSMessageType.DIGITAL_GROUP_CALL, message.getMessageType());
@@ -154,9 +162,71 @@ class EDACSMessageFactoryTest
     }
 
     @Test
+    void tdmaAndDataGroupCalls()
+    {
+        TDMAGroupCall tdma = assertInstanceOf(TDMAGroupCall.class, create((0x01 << 23) | (4 << 17) | 1234, 5678));
+        assertEquals(4, tdma.getLcn());
+        assertEquals(1234, tdma.getGroup().getValue());
+        assertEquals(5678, tdma.getSource().getValue());
+        assertEquals(2, tdma.getIdentifiers().size());
+
+        DataGroupCall data = assertInstanceOf(DataGroupCall.class, create((0x02 << 23) | (6 << 17) | 4321, 8765));
+        assertEquals(6, data.getLcn());
+        assertEquals(4321, data.getGroup().getValue());
+        assertEquals(8765, data.getSource().getValue());
+    }
+
+    @Test
+    void channelAssignment()
+    {
+        ChannelAssignment message = assertInstanceOf(ChannelAssignment.class, create(0x12 << 23, (7 << 20) | 5678));
+        assertEquals(7, message.getLcn());
+        assertEquals(5678, message.getSource().getValue());
+    }
+
+    @Test
+    void statusMessageAndRequest()
+    {
+        StatusMessage status = assertInstanceOf(StatusMessage.class, create(0xFA00000 | 17, 5678));
+        assertEquals(17, status.getStatus());
+        assertFalse(status.isStatusRequest());
+        assertEquals(5678, status.getRadio().getValue());
+        assertEquals(Role.FROM, status.getRadio().getRole());
+
+        //Status value 248 is a request for the radio to send its status
+        StatusMessage request = assertInstanceOf(StatusMessage.class, create(0xFA00000 | 248, 5678));
+        assertTrue(request.isStatusRequest());
+        assertEquals(Role.TO, request.getRadio().getRole());
+    }
+
+    @Test
+    void unitEnableDisable()
+    {
+        UnitEnableDisable message = assertInstanceOf(UnitEnableDisable.class, create(0xFB80000, (2 << 22) | 5678));
+        assertEquals(2, message.getQualifier());
+        assertEquals(5678, message.getTarget().getValue());
+        assertTrue(message.toString().contains("REVOKE LOGICAL ID"));
+    }
+
+    @Test
+    void adjacentSiteAndInitiateTestCall()
+    {
+        //MT2 0x1: control channel LCN 9, index 3, site 77
+        AdjacentSite site = assertInstanceOf(AdjacentSite.class, create(0xF880000 | (9 << 12) | (3 << 8) | 77, 0));
+        assertEquals(9, site.getControlChannelLcn());
+        assertEquals(3, site.getIndex());
+        assertEquals(77, site.getSite());
+
+        //DSD-FME: MSG_1 [F802180] MSG_2 [0000000] Initiate Test Call, control channel LCN 1, working channel LCN 3
+        InitiateTestCall test = assertInstanceOf(InitiateTestCall.class, create(0xF802180, 0));
+        assertEquals(1, test.getControlChannelLcn());
+        assertEquals(3, test.getWorkingChannelLcn());
+    }
+
+    @Test
     void systemInformation()
     {
-        //Captured from the MBTA system: system ID 0, control channel LCN 11
+        //Captured from a live system: system ID 0, control channel LCN 11
         SystemInformation message = assertInstanceOf(SystemInformation.class, create(0xFC00000, 0x600C1CB));
         assertEquals(0, message.getSystemId());
         assertEquals(11, message.getControlChannelLcn());
@@ -165,7 +235,7 @@ class EDACSMessageFactoryTest
     @Test
     void siteId()
     {
-        //Captured from the MBTA system: site 1, area 9
+        //Captured from a live system: site 1, area 9
         SiteId message = assertInstanceOf(SiteId.class, create(0xFD60121, 0xFD60121));
         assertEquals(1, message.getSite());
         assertEquals(9, message.getArea());
@@ -177,7 +247,7 @@ class EDACSMessageFactoryTest
     @Test
     void dynamicRegroupPlan()
     {
-        //Captured from the MBTA system: bank 0 and bank 1 with every plan resident and active
+        //Captured from a live system: bank 0 and bank 1 with every plan resident and active
         DynamicRegroupPlan message = assertInstanceOf(DynamicRegroupPlan.class, create(0xFD8FFFF, 0xFD9FFFF));
         assertEquals(0, message.getBank(1));
         assertEquals(1, message.getBank(2));
@@ -190,16 +260,16 @@ class EDACSMessageFactoryTest
     {
         //DSD-FME: MSG_1 [FE700F5] MSG_2 [600531E] SP-WGID: 245; Target: 0021278; Patch Active; OPT: 7; SSN: 0C;
         DynamicRegroupDetail message = assertInstanceOf(DynamicRegroupDetail.class, create(0xFE700F5, 0x600531E));
-        assertEquals(245, message.getSupergroup());
-        assertEquals(21278, message.getTarget());
+        assertEquals(245, message.getSupergroup().getValue());
+        assertEquals(21278, message.getMember());
         assertEquals(7, message.getOption());
         assertEquals(0x0C, message.getSsn());
         assertFalse(message.isDelete());
 
         //DSD-FME: MSG_1 [FE70051] MSG_2 [5000463] SP-WGID: 081; Target: 0001123; Patch Active; OPT: 7; SSN: 0A;
         message = assertInstanceOf(DynamicRegroupDetail.class, create(0xFE70051, 0x5000463));
-        assertEquals(81, message.getSupergroup());
-        assertEquals(1123, message.getTarget());
+        assertEquals(81, message.getSupergroup().getValue());
+        assertEquals(1123, message.getMember());
         assertEquals(7, message.getOption());
         assertEquals(0x0A, message.getSsn());
     }
@@ -209,7 +279,7 @@ class EDACSMessageFactoryTest
     {
         //DSD-FME edacs-fme.c: MSG_1 [FE00045] MSG_2 [FE00045] - the supergroup as its own target deletes the patch
         DynamicRegroupDetail message = assertInstanceOf(DynamicRegroupDetail.class, create(0xFE00045, 0xFE00045));
-        assertEquals(69, message.getSupergroup());
+        assertEquals(69, message.getSupergroup().getValue());
         assertEquals(0, message.getOption());
         assertTrue(message.isDelete());
         assertTrue(message.toString().contains("PATCH DELETE"));
@@ -234,8 +304,8 @@ class EDACSMessageFactoryTest
         DynamicRegroupDetail message = assertInstanceOf(DynamicRegroupDetail.class,
             EDACSMessageFactory.create(frame, true, 0));
         assertTrue(message.isValid());
-        assertEquals(245, message.getSupergroup());
-        assertEquals(21278, message.getTarget());
+        assertEquals(245, message.getSupergroup().getValue());
+        assertEquals(21278, message.getMember());
         assertEquals(7, message.getOption());
         assertEquals(0x0C, message.getSsn());
     }
@@ -288,15 +358,15 @@ class EDACSMessageFactoryTest
     @Test
     void proVoiceFrameWithTheVoiceMarkerIsAVoiceMessage()
     {
-        EDACSProVoiceMessage voice = EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0x2175,
+        FrameMessage voice = EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0x2175,
             VoiceMessage.CLEAR_INITIALIZATION_VECTOR), 0x2175, 0);
         assertInstanceOf(VoiceMessage.class, voice);
         assertEquals(EDACSMessageType.PROVOICE_VOICE, voice.getMessageType());
         assertEquals(0x2175, voice.getMarker());
         assertEquals(VoiceMessage.CLEAR_INITIALIZATION_VECTOR, voice.getInitializationVector());
 
-        //The signalling frames that start a transmission carry another value, 0xAA55 on the MBTA system
-        EDACSProVoiceMessage signalling = EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0xAA55, 0),
+        //The signalling frames that start a transmission carry another value, 0xAA55 on one live system
+        FrameMessage signalling = EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0xAA55, 0),
             0x2175, 0);
         assertInstanceOf(SignallingMessage.class, signalling);
         assertEquals(EDACSMessageType.PROVOICE_SIGNALLING, signalling.getMessageType());
@@ -315,6 +385,6 @@ class EDACSMessageFactoryTest
     void everyFrameIsVoiceWithoutAVoiceMarker()
     {
         assertInstanceOf(VoiceMessage.class, EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0x1234, 0),
-            EDACSProVoiceMessage.VOICE_MARKER_NONE, 0));
+            FrameMessage.VOICE_MARKER_NONE, 0));
     }
 }

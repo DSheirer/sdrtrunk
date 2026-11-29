@@ -21,19 +21,22 @@ package io.github.dsheirer.module.decode.edacs.message.ea;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * Dynamic regroup detail: adds a radio or talkgroup to a patch (supergroup), or deletes the patch.
- *
- * The field layout is from DSD-FME edacs-fme.c, which worked it out from live systems with the L3Harris P25 regroup
- * messages as a guide.
+ * Dynamic regroup detail: adds a member to a patch (supergroup), or deletes the patch.
  */
 public class DynamicRegroupDetail extends EDACSExtendedAddressingMessage
 {
     private static final IntField OPTION = IntField.length3(9);
     private static final IntField SUPERGROUP = IntField.length8(20);
     private static final IntField SSN = IntField.length5(WORD_2);
+    private EDACSTalkgroup mSupergroup;
+    private List<Identifier> mIdentifiers;
 
     /**
      * Constructs an instance
@@ -61,11 +64,16 @@ public class DynamicRegroupDetail extends EDACSExtendedAddressingMessage
     }
 
     /**
-     * Supergroup (patch) talkgroup value
+     * Supergroup (patch) talkgroup
      */
-    public int getSupergroup()
+    public EDACSTalkgroup getSupergroup()
     {
-        return getMessage().getInt(SUPERGROUP);
+        if(mSupergroup == null)
+        {
+            mSupergroup = new EDACSTalkgroup(getMessage().getInt(SUPERGROUP));
+        }
+
+        return mSupergroup;
     }
 
     /**
@@ -77,19 +85,31 @@ public class DynamicRegroupDetail extends EDACSExtendedAddressingMessage
     }
 
     /**
-     * Radio or talkgroup value that is a member of the patch
+     * Value of the member of the patch.  The message does not indicate if the member is a talkgroup or a radio, so
+     * this is not an identifier.
      */
-    public int getTarget()
+    public int getMember()
     {
         return getMessage().getInt(SOURCE);
     }
 
     /**
-     * Indicates if this message deletes the patch: the target is the supergroup itself.
+     * Indicates if this message deletes the patch: the member is the supergroup itself.
      */
     public boolean isDelete()
     {
-        return getTarget() == getSupergroup();
+        return getMember() == getSupergroup().getValue();
+    }
+
+    @Override
+    public List<Identifier> getIdentifiers()
+    {
+        if(mIdentifiers == null)
+        {
+            mIdentifiers = Collections.singletonList(getSupergroup());
+        }
+
+        return mIdentifiers;
     }
 
     @Override
@@ -104,7 +124,7 @@ public class DynamicRegroupDetail extends EDACSExtendedAddressingMessage
         }
         else
         {
-            sb.append(" MEMBER:").append(getTarget());
+            sb.append(" MEMBER:").append(getMember());
             sb.append(" OPTION:").append(getOption());
             sb.append(" SSN:").append(String.format("%02X", getSsn()));
         }

@@ -32,7 +32,7 @@ import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
  * the parity of each voted word and removes the EDACS Security Key (ESK) mask.  The binary message that this class
  * holds is the two voted words: word 1 in bits 0-39 and word 2 in bits 40-79.
  *
- * Field layouts are from DSD-FME edacs-fme.c and US patent 7,546,135 B2.
+ * The field layouts of the Extended Addressing messages are from DSD-FME edacs-fme.c and US patent 7,546,135 B2.
  */
 public abstract class EDACSExtendedAddressingMessage extends EDACSMessage
 {
@@ -66,6 +66,7 @@ public abstract class EDACSExtendedAddressingMessage extends EDACSMessage
      * third bits.  The parity bits are calculated from the masked word.
      */
     private static final int[] ESK_MASK_INDICES = {0, 2, WORD_2, WORD_2 + 2};
+    private static final int MESSAGE_TYPE_1_ESK_MASK = 0x14;
 
     /**
      * Constructs an instance
@@ -95,26 +96,15 @@ public abstract class EDACSExtendedAddressingMessage extends EDACSMessage
      */
     public static EDACSMessageType getMessageType(CorrectedBinaryMessage frame, boolean esk)
     {
-        int mt1 = 0;
-
-        for(int index = MESSAGE_TYPE_1.start(); index <= MESSAGE_TYPE_1.end(); index++)
-        {
-            mt1 = (mt1 << 1) | (vote(frame, index) ? 1 : 0);
-        }
+        CorrectedBinaryMessage message = vote(frame);
+        int mt1 = message.getInt(MESSAGE_TYPE_1);
 
         if(esk)
         {
-            mt1 ^= 0x14;
+            mt1 ^= MESSAGE_TYPE_1_ESK_MASK;
         }
 
-        int mt2 = 0;
-
-        for(int index = MESSAGE_TYPE_2.start(); index <= MESSAGE_TYPE_2.end(); index++)
-        {
-            mt2 = (mt2 << 1) | (vote(frame, index) ? 1 : 0);
-        }
-
-        return EDACSMessageType.fromValue(mt1, mt2);
+        return EDACSMessageType.fromValue(mt1, message.getInt(MESSAGE_TYPE_2));
     }
 
     /**
@@ -145,17 +135,6 @@ public abstract class EDACSExtendedAddressingMessage extends EDACSMessage
 
         message.setCorrectedBitCount(overruled);
         return message;
-    }
-
-    /**
-     * Majority votes one message bit.
-     * @param frame of 240 bits
-     * @param index of the message bit, 0-79
-     * @return voted value
-     */
-    private static boolean vote(CorrectedBinaryMessage frame, int index)
-    {
-        return count(frame, index) >= 2;
     }
 
     /**
@@ -200,20 +179,11 @@ public abstract class EDACSExtendedAddressingMessage extends EDACSMessage
     }
 
     /**
-     * Creates a string builder that starts with the message type and, for a message that failed error detection, an
-     * error label.
+     * Creates a string builder that starts with the message type.
      */
     protected StringBuilder getMessageBuilder()
     {
-        StringBuilder sb = new StringBuilder();
-
-        if(!isValid())
-        {
-            sb.append("[BCH-ERROR] ");
-        }
-
-        sb.append(getMessageType().toString().toUpperCase());
-        return sb;
+        return new StringBuilder(getMessageType().toString().toUpperCase());
     }
 
     /**

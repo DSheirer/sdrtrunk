@@ -20,14 +20,21 @@
 package io.github.dsheirer.module.decode.edacs.message.ea;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * Channel assignment for a service that DSD-FME could not identify (it labels the message "unknown data").  The
- * decoder does not follow it.
+ * Channel assignment to a radio for a service that is not known.  The decoder does not follow it.
  */
 public class ChannelAssignment extends EDACSExtendedAddressingMessage
 {
+    private EDACSRadio mSource;
+    private List<Identifier> mIdentifiers;
+
     /**
      * Constructs an instance
      * @param frame of 240 bits that followed the sync pattern, with the polarity corrected
@@ -54,11 +61,27 @@ public class ChannelAssignment extends EDACSExtendedAddressingMessage
     }
 
     /**
-     * Source radio value
+     * Radio that the channel is assigned to
      */
-    public int getSource()
+    public EDACSRadio getSource()
     {
-        return getMessage().getInt(SOURCE);
+        if(mSource == null)
+        {
+            mSource = new EDACSRadio(getMessage().getInt(SOURCE), Role.FROM);
+        }
+
+        return mSource;
+    }
+
+    @Override
+    public List<Identifier> getIdentifiers()
+    {
+        if(mIdentifiers == null)
+        {
+            mIdentifiers = Collections.singletonList(getSource());
+        }
+
+        return mIdentifiers;
     }
 
     @Override

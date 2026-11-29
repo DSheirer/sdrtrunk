@@ -21,7 +21,12 @@ package io.github.dsheirer.module.decode.edacs.message.ea;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Unit enable or disable command to a radio.
@@ -29,6 +34,8 @@ import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 public class UnitEnableDisable extends EDACSExtendedAddressingMessage
 {
     private static final IntField QUALIFIER = IntField.length2(WORD_2 + 4);
+    private EDACSRadio mTarget;
+    private List<Identifier> mIdentifiers;
 
     /**
      * Constructs an instance
@@ -56,11 +63,27 @@ public class UnitEnableDisable extends EDACSExtendedAddressingMessage
     }
 
     /**
-     * Radio value that the command is addressed to
+     * Radio that the command is addressed to
      */
-    public int getTarget()
+    public EDACSRadio getTarget()
     {
-        return getMessage().getInt(SOURCE);
+        if(mTarget == null)
+        {
+            mTarget = new EDACSRadio(getMessage().getInt(SOURCE), Role.TO);
+        }
+
+        return mTarget;
+    }
+
+    @Override
+    public List<Identifier> getIdentifiers()
+    {
+        if(mIdentifiers == null)
+        {
+            mIdentifiers = Collections.singletonList(getTarget());
+        }
+
+        return mIdentifiers;
     }
 
     @Override

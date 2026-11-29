@@ -23,54 +23,46 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
-import io.github.dsheirer.module.decode.edacs.message.provoice.EDACSProVoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 /**
- * EDACS decode configuration with per-LCN frequency list.
- * Frequencies are stored as a comma-separated string in XML, index = LCN-1.
- * Example: "851175000,851225000,851425000,..." for MBTA.
+ * EDACS decode configuration.
  *
- * <p>Tested scope: this decoder has been developed and tested against one system only, an EDACS Extended Addressing
- * (EA) wideband (9600 baud) system carrying ProVoice digital voice.  Assignments by grant type (voice mode AUTO) work
- * on that system.  EDACS Standard/Networked addressing, analog voice traffic and EDACS narrowband have not been
- * tested, and narrowband is not implemented.</p>
- *
- * <p>The ProVoice voice marker default is the value seen on that one system.  Other systems may use another
- * value: see {@link #getProVoiceVoiceMarker()}.</p>
+ * The decoder supports EDACS Extended Addressing (EA) wideband (9600 baud) systems with ProVoice digital voice or
+ * analog voice.  EDACS Standard and Networked addressing and EDACS narrowband are not supported.
  */
 public class DecodeConfigEDACS extends DecodeConfiguration
 {
-    private static final int MAX_LCN = 25;
     public static final int TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS = 4;
-
-    /**
-     * Control channel rotation dwell (ms) when multiple control channel frequencies are configured.  Defaults to the
-     * maximum so that a fading control channel isn't abandoned too quickly.
-     */
     public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 400;
     public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 2000;
     public static final int CHANNEL_ROTATION_DELAY_MAXIMUM_MS = 2000;
-    private String mLcnFrequencies = "";
+
     /**
-     * Voice mode for a new configuration.  Auto follows the grant, so a ProVoice call is never sent to the analog
-     * decoder, where it is heard as a burst of noise.
+     * Auto follows the channel grant, so that a ProVoice call is never sent to the analog decoder, where it is heard
+     * as noise.
      */
     public static final VoiceMode VOICE_MODE_DEFAULT = VoiceMode.AUTO;
-    private VoiceMode mVoiceMode = VOICE_MODE_DEFAULT;
-    private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS;
 
     /**
-     * ProVoice voice frame marker.  This is the value observed on the one system this decoder was tested against, and
-     * the value DSD-FME provoice.c calls usual.  It has not been confirmed on any other system.
+     * Default ProVoice voice marker.  Other systems may use another value.
      */
     public static final String PROVOICE_VOICE_MARKER_DEFAULT = "2175";
+    private static final String FREQUENCY_SEPARATOR = ",";
 
+    private String mLcnFrequencies = "";
+    private long[] mFrequencies = new long[0];
+    private VoiceMode mVoiceMode = VOICE_MODE_DEFAULT;
+    private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS;
     private String mProVoiceVoiceMarker = PROVOICE_VOICE_MARKER_DEFAULT;
-
     private boolean mEsk = false;
 
+    /**
+     * Constructs an instance
+     */
     public DecodeConfigEDACS()
     {
     }
@@ -81,94 +73,86 @@ public class DecodeConfigEDACS extends DecodeConfiguration
         return DecoderType.EDACS;
     }
 
+    /**
+     * Frequency in Hertz of each logical channel number (LCN), as a comma separated list that starts with LCN 1.  An
+     * LCN without a frequency is an empty or zero entry.
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "lcnFrequencies")
     public String getLcnFrequencies()
     {
         return mLcnFrequencies;
     }
 
+    /**
+     * Sets the frequency of each logical channel number (LCN).
+     * @param frequencies in Hertz as a comma separated list that starts with LCN 1
+     */
     public void setLcnFrequencies(String frequencies)
     {
         mLcnFrequencies = frequencies != null ? frequencies : "";
+        String[] values = mLcnFrequencies.split(FREQUENCY_SEPARATOR);
+        long[] parsed = new long[Math.min(values.length, EDACSExtendedAddressingMessage.MAXIMUM_LCN)];
+
+        for(int x = 0; x < parsed.length; x++)
+        {
+            String value = values[x].trim();
+
+            //Frequencies are at most 10 digits, which also keeps the value within the range of a long
+            if(value.matches("\\d{1,10}"))
+            {
+                parsed[x] = Long.parseLong(value);
+            }
+        }
+
+        mFrequencies = parsed;
     }
 
+    /**
+     * Frequency for a logical channel number (LCN).
+     * @param lcn logical channel number, 1-25
+     * @return frequency in Hertz, or 0 if the LCN has no frequency
+     */
+    public long getFrequency(int lcn)
+    {
+        return (0 < lcn && lcn <= mFrequencies.length) ? mFrequencies[lcn - 1] : 0;
+    }
+
+    /**
+     * Voice mode for traffic channels
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "voiceMode")
     public VoiceMode getVoiceMode()
     {
         return mVoiceMode;
     }
 
+    /**
+     * Sets the voice mode for traffic channels.
+     * @param mode to use, or null for the default
+     */
     public void setVoiceMode(VoiceMode mode)
     {
         mVoiceMode = mode != null ? mode : VOICE_MODE_DEFAULT;
     }
 
     /**
-     * Gets the frequency in Hz for the given LCN (1-based).
-     * @param lcn logical channel number (1-25)
-     * @return frequency in Hz or 0 if not set
+     * Voice mode for the traffic channel of a call.
+     * @param digital true if the channel grant is for a digital (ProVoice) call
+     * @return the configured voice mode, or in auto mode the voice mode of the grant
      */
-    public long getFrequency(int lcn)
-    {
-        if(lcn < 1 || lcn > MAX_LCN || mLcnFrequencies == null || mLcnFrequencies.isEmpty())
-        {
-            return 0;
-        }
-
-        String[] parts = mLcnFrequencies.split(",");
-        if(lcn - 1 < parts.length)
-        {
-            try
-            {
-                return Long.parseLong(parts[lcn - 1].trim());
-            }
-            catch(NumberFormatException e)
-            {
-                return 0;
-            }
-        }
-        return 0;
-    }
-
-    /**
-     * Gets all LCN frequencies as an array of Hz values (25 elements).
-     * Unset LCNs will have 0.
-     */
-    public long[] getFrequencies()
-    {
-        long[] freqs = new long[MAX_LCN];
-        if(mLcnFrequencies != null && !mLcnFrequencies.isEmpty())
-        {
-            String[] parts = mLcnFrequencies.split(",");
-            for(int i = 0; i < Math.min(parts.length, MAX_LCN); i++)
-            {
-                try
-                {
-                    freqs[i] = Long.parseLong(parts[i].trim());
-                }
-                catch(NumberFormatException e)
-                {
-                    freqs[i] = 0;
-                }
-            }
-        }
-        return freqs;
-    }
-
-    /**
-     * Resolves the effective voice mode for a single channel grant. In
-     * AUTO mode this is selected by the digital flag on the grant
-     * (MT1=0x03 -> ProVoice, MT1=0x06 -> analog).
-     */
-    public VoiceMode resolveVoiceMode(boolean isDigitalGrant)
+    public VoiceMode resolveVoiceMode(boolean digital)
     {
         if(mVoiceMode == VoiceMode.AUTO)
         {
-            return isDigitalGrant ? VoiceMode.PROVOICE : VoiceMode.ANALOG;
+            return digital ? VoiceMode.PROVOICE : VoiceMode.ANALOG;
         }
+
         return mVoiceMode;
     }
 
+    /**
+     * Maximum number of simultaneous traffic channels
+     */
     @JacksonXmlProperty(isAttribute = true, localName = "traffic_channel_pool_size")
     public int getTrafficChannelPoolSize()
     {
@@ -176,8 +160,8 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     }
 
     /**
-     * Maximum simultaneous traffic channels to allocate. EDACS ProVoice is
-     * CPU-heavy, so keep the default conservative for busy sites.
+     * Sets the maximum number of simultaneous traffic channels.
+     * @param size of the traffic channel pool
      */
     public void setTrafficChannelPoolSize(int size)
     {
@@ -185,9 +169,8 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     }
 
     /**
-     * The 16-bit marker, as 4 hex digits, that every ProVoice voice frame on this system carries.  Frames without it
-     * (the signalling at the start and end of each over) are not treated as voice.  Empty to treat every frame as
-     * voice.
+     * The 16-bit marker, as up to 4 hexadecimal digits, that every ProVoice voice frame on the system carries.  Frames
+     * without it are signalling and are not treated as voice.  Empty to treat every frame as voice.
      */
     @JacksonXmlProperty(isAttribute = true, localName = "provoice_voice_marker")
     public String getProVoiceVoiceMarker()
@@ -196,25 +179,33 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     }
 
     /**
-     * Sets the voice marker.  A value that is not 1-4 hex digits is stored as empty (no check).  A null value, as
-     * when loading a playlist saved before this setting existed, leaves the default in place.
+     * Sets the ProVoice voice marker.  A value that is not 1-4 hexadecimal digits is stored as empty.  A null value,
+     * as when loading a playlist that has no voice marker, leaves the default in place.
+     * @param marker as hexadecimal digits
      */
     public void setProVoiceVoiceMarker(String marker)
     {
-        if(marker == null)
+        if(marker != null)
         {
-            return;
+            String trimmed = marker.trim().toUpperCase();
+            mProVoiceVoiceMarker = trimmed.matches("[0-9A-F]{1,4}") ? trimmed : "";
         }
+    }
 
-        String trimmed = marker.trim().toUpperCase();
-        mProVoiceVoiceMarker = trimmed.matches("[0-9A-F]{1,4}") ? trimmed : "";
+    /**
+     * ProVoice voice marker value, or FrameMessage.VOICE_MARKER_NONE when frames are not checked for it.
+     */
+    @JsonIgnore
+    public int getProVoiceVoiceMarkerValue()
+    {
+        return mProVoiceVoiceMarker.isEmpty() ? FrameMessage.VOICE_MARKER_NONE :
+            Integer.parseInt(mProVoiceVoiceMarker, 16);
     }
 
     /**
      * Indicates if the system uses EDACS Security Key (ESK).  An ESK control channel carries the same messages with
-     * the message type bits changed by a fixed mask, which EDACSExtendedAddressingMessage removes.  Voice is not
-     * affected.  There is no reliable way to detect ESK from the control channel, since masked message types are
-     * also valid unmasked types, so the user sets it.
+     * the message type changed by a fixed mask.  Voice is not affected.  ESK can't be detected from the control
+     * channel, since a masked message type is also a valid message type, so the user sets it.
      */
     @JacksonXmlProperty(isAttribute = true, localName = "esk")
     public boolean isEsk()
@@ -222,19 +213,13 @@ public class DecodeConfigEDACS extends DecodeConfiguration
         return mEsk;
     }
 
+    /**
+     * Sets the EDACS Security Key (ESK) setting.
+     * @param esk true if the system uses ESK
+     */
     public void setEsk(boolean esk)
     {
         mEsk = esk;
-    }
-
-    /**
-     * Voice marker as a number, or EDACSProVoiceMessage.VOICE_MARKER_NONE when frames are not to be checked.
-     */
-    @JsonIgnore
-    public int getProVoiceVoiceMarkerValue()
-    {
-        return mProVoiceVoiceMarker.isEmpty() ? EDACSProVoiceMessage.VOICE_MARKER_NONE :
-            Integer.parseInt(mProVoiceVoiceMarker, 16);
     }
 
     @JsonIgnore

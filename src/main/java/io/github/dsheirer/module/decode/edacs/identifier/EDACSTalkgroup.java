@@ -24,21 +24,19 @@ import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * EDACS talkgroup identifier. Talkgroup values are 16-bit (0-65535)
- * with 0 used for the system all-call.
+ * EDACS talkgroup identifier, a 16-bit value on an Extended Addressing system.  Talkgroup 0 is the system all call.
  */
 public class EDACSTalkgroup extends TalkgroupIdentifier
 {
     public static final int ALLCALL_TALKGROUP = 0;
 
+    /**
+     * Constructs an instance
+     * @param value of the talkgroup
+     */
     public EDACSTalkgroup(int value)
     {
         super(value, Role.TO);
-    }
-
-    public EDACSTalkgroup(int value, Role role)
-    {
-        super(value, role);
     }
 
     @Override

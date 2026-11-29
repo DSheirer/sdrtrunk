@@ -41,7 +41,7 @@ class EDACSDecoderTest
     private static final long SYNC = 0x555557125555L;
     private static final int SYNC_LENGTH = 48;
     private static final int FRAME_LENGTH = SYNC_LENGTH + EDACSExtendedAddressingMessage.FRAME_LENGTH;
-    private static final int SAMPLES_PER_SYMBOL = 5;
+    private static final int SAMPLES_PER_SYMBOL = EDACSTestFrames.SAMPLES_PER_SYMBOL;
     private static final int FRAMES = 50;
 
     /** Digital (ProVoice) group call assignment: MT1 0x03, LCN 5, talkgroup 1234 */
@@ -81,17 +81,19 @@ class EDACSDecoderTest
      */
     private static float[] samples(boolean[] frame, int frames, int leadingSamples, float offset)
     {
-        float[] samples = new float[leadingSamples + frames * frame.length * SAMPLES_PER_SYMBOL];
+        return samples(frame, frames, leadingSamples, offset, false);
+    }
 
-        for(int x = 0; x < frames * frame.length; x++)
+    private static float[] samples(boolean[] frame, int frames, int leadingSamples, float offset, boolean positiveOne)
+    {
+        boolean[] bits = new boolean[frames * frame.length];
+
+        for(int x = 0; x < bits.length; x++)
         {
-            for(int y = 0; y < SAMPLES_PER_SYMBOL; y++)
-            {
-                samples[leadingSamples + x * SAMPLES_PER_SYMBOL + y] = (frame[x % frame.length] ? -1.0f : 1.0f) + offset;
-            }
+            bits[x] = frame[x % frame.length];
         }
 
-        return samples;
+        return EDACSTestFrames.samples(bits, leadingSamples, positiveOne, offset);
     }
 
     private static List<IMessage> decode(float[] samples, boolean esk)
@@ -122,6 +124,17 @@ class EDACSDecoderTest
                 assertEquals(5678, call.getSource().getValue());
             }
         }
+    }
+
+    @Test
+    void decodesEitherPolarity()
+    {
+        //A positive deviation as a one bit inverts every symbol, which the inverted sync pattern identifies
+        List<IMessage> messages = decode(samples(frame(DIGITAL_GROUP_CALL, SOURCE), FRAMES, 0, 0, true), false);
+        assertEquals(FRAMES, messages.size());
+        DigitalGroupCall call = assertInstanceOf(DigitalGroupCall.class, messages.getFirst());
+        assertEquals(1234, call.getGroup().getValue());
+        assertEquals(5678, call.getSource().getValue());
     }
 
     @Test
