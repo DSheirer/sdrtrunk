@@ -114,6 +114,10 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.MPT1327);
         }
+        else if(protocol.startsWith("tetra"))
+        {
+            return EnumSet.of(DecoderType.TETRA);
+        }
 
         //Motorola Type II, EDACS and other control channels aren't supported
         return EnumSet.noneOf(DecoderType.class);

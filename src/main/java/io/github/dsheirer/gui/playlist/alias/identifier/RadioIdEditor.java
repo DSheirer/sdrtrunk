@@ -264,6 +264,10 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
                 "Format: 1 - 65,535"));
         mRadioDetails.add(new RadioDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
                 "Format: 1 - FFFF"));
+        mRadioDetails.add(new RadioDetail(Protocol.TETRA, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFFF),
+            "Format: 1 - 16777215"));
+        mRadioDetails.add(new RadioDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
+            "Format: 1 - FFFFFF"));
         mRadioDetails.add(new RadioDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0x7FFFFF),
             "Format: 0 - 8388607"));
         mRadioDetails.add(new RadioDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x7FFFFF),
