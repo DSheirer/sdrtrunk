@@ -352,7 +352,7 @@ public class ReedSolomonErasureDecoderTest
     }
 
     /**
-     * Errors-and-erasures decode with two parity symbols to spare: 2v + e <= n - k - 2.  Errors-only decode up to the
+     * Errors-and-erasures decode with one parity symbol to spare: 2v + e <= n - k - 1.  Errors-only decode up to the
      * full capability, also when the erasures (which aren't needed) are listed.
      */
     @Test
@@ -367,9 +367,9 @@ public class ReedSolomonErasureDecoderTest
             int parity = n - k;
             ReedSolomonErasureDecoder decoder = getShortenedDecoder(n, k);
 
-            for(int erasures = 0; erasures <= parity - 2; erasures++)
+            for(int erasures = 0; erasures <= parity - 1; erasures++)
             {
-                int maxErrors = Math.max(parity / 2 - erasures, (parity - 2 - erasures) / 2);
+                int maxErrors = Math.max(parity / 2 - erasures, (parity - 1 - erasures) / 2);
 
                 for(int errors = 0; errors <= maxErrors; errors++)
                 {
@@ -389,11 +389,11 @@ public class ReedSolomonErasureDecoderTest
     }
 
     /**
-     * An errors-and-erasures decode that leaves fewer than two parity symbols unused is rejected and the output is the
-     * received codeword.
+     * An errors-and-erasures decode that uses all of the parity symbols is rejected and the output is the received
+     * codeword.
      */
     @Test
-    public void fallbackRejectsDecodeWithoutTwoSpareParitySymbols()
+    public void fallbackRejectsDecodeWithoutSpareParitySymbol()
     {
         Random random = new Random(8);
 
@@ -404,8 +404,8 @@ public class ReedSolomonErasureDecoderTest
             int parity = n - k;
             ReedSolomonErasureDecoder decoder = getShortenedDecoder(n, k);
 
-            //Erasures only, and one error with erasures, that use n - k - 1 or n - k parity symbols
-            int[][] patterns = {{0, parity - 1}, {0, parity}, {1, parity - 3}, {1, parity - 2}};
+            //Erasures only, and one and two errors with erasures, that use all n - k parity symbols
+            int[][] patterns = {{0, parity}, {1, parity - 2}, {2, parity - 4}};
 
             for(int[] pattern : patterns)
             {

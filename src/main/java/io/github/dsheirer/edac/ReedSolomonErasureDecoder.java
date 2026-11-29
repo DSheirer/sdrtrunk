@@ -40,7 +40,7 @@ public class ReedSolomonErasureDecoder
      * Minimum number of parity symbols that an errors-and-erasures decode must leave unused (see
      * decodeWithErasureFallback).
      */
-    private static final int ERASURE_DECODE_SPARE_PARITY = 2;
+    private static final int ERASURE_DECODE_SPARE_PARITY = 1;
 
     private final int mN;
     private final int mParityCount;
@@ -126,11 +126,11 @@ public class ReedSolomonErasureDecoder
      * Erasures are the positions of symbols that an inner code detected as uncorrectable.
      *
      * The errors-only decode is accepted up to the full capability of the code (2v <= n - k for v errors).  Each
-     * erasure uses one parity symbol and each error uses two, and a decode that uses all of the parity symbols always
-     * finds a codeword, with nothing left to check it.  An inner code also passes some symbols that it miscorrected, so
-     * the errors-and-erasures decode is only accepted when it leaves at least two parity symbols unused
-     * (2v + e <= n - k - 2 for v errors and e erasures).  With one unused parity symbol, the P25 Phase 1 HDU and LDU2
-     * decodes accept miscorrections at a higher rate than errors-only decoding does.
+     * erasure uses one parity symbol and each error uses two.  A decode that uses all of the parity symbols can still
+     * fail, but when it succeeds there is no parity left to check its result, and an inner code also passes some
+     * symbols that it miscorrected.  The errors-and-erasures decode is therefore only accepted when it leaves at least
+     * one parity symbol unused (2v + e <= n - k - 1 for v errors and e erasures).  One unused parity symbol catches most
+     * of the wrong decodes, and requiring two would refuse many correct ones.
      *
      * @param input received codeword symbols (polynomial form) of length n or more.
      * @param output receives the corrected codeword, or a copy of the input when the codeword can't be corrected.

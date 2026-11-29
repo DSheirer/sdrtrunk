@@ -181,57 +181,88 @@ public class HDUMessageTest
     }
 
     /**
-     * Four errors in the hex bits of a Golay word, which Golay(18,6,8) detects but can't correct.  Fourteen such words
-     * are more hex bit errors than the errors-only decoder corrects (8), and within the erasure capability with two
-     * parity symbols to spare (14 <= 16 - 2).
+     * Four errors in the hex bits of a Golay word, which Golay(18,6,8) detects but can't correct.  Fifteen such words
+     * are more hex bit errors than the errors-only decoder corrects (8), and within the erasure capability with one
+     * parity symbol to spare (15 <= 16 - 1).
      */
     @Test
-    public void correctsFourteenDetectedWordsAsErasures()
+    public void correctsFifteenDetectedWordsAsErasures()
     {
-        for(int first = 0; first <= 22; first++)
+        for(int first = 0; first <= 21; first++)
         {
             int[] words = getGolayWords();
 
-            for(int x = first; x < first + 14; x++)
+            for(int x = first; x < first + 15; x++)
             {
                 words[x] ^= 0x3C000;
             }
 
-            assertFields(getHDU(words), "fourteen erasures from word " + first);
+            assertFields(getHDU(words), "fifteen erasures from word " + first);
         }
     }
 
     /**
-     * Three words replaced with the codeword for another hex bit (undetected hex bit errors) and eight detected words:
-     * 2 x 3 + 8 = 14 <= 16 - 2.
+     * Golay words with the specified words replaced with the codeword for another hex bit (undetected hex bit errors)
+     * and the erasure words detected as uncorrectable.
      */
-    @Test
-    public void correctsErrorsAndErasures()
+    private static int[] getWords(int[] errorWords, int[] erasureWords)
     {
         int[] hexBits = getHexBits();
         int[] words = getGolayWords();
 
-        for(int x : new int[]{2, 17, 30})
+        for(int x : errorWords)
         {
             words[x] = Golay18Test.encode(hexBits[x] ^ 0x15);
         }
 
-        for(int x : new int[]{0, 4, 8, 12, 20, 24, 28, 33})
+        for(int x : erasureWords)
         {
             words[x] ^= 0x3C000;
         }
 
-        assertFields(getHDU(words), "three errors and eight erasures");
+        return words;
     }
 
     /**
-     * Fifteen erasures leave one parity symbol to check the decode, sixteen leave none and seventeen are beyond the
-     * code.  All are rejected rather than decoded.
+     * Undetected hex bit errors and erasures that leave one parity symbol to spare: 2 x 3 + 9 = 15 and
+     * 2 x 5 + 5 = 15.
+     */
+    @Test
+    public void correctsErrorsAndErasures()
+    {
+        assertFields(getHDU(getWords(new int[]{2, 17, 30}, new int[]{0, 4, 8, 12, 20, 24, 28, 33, 35})),
+                "three errors and nine erasures");
+        assertFields(getHDU(getWords(new int[]{2, 9, 17, 26, 30}, new int[]{0, 8, 20, 28, 33})),
+                "five errors and five erasures");
+    }
+
+    /**
+     * Undetected hex bit errors and erasures that use all of the parity symbols (2 x 3 + 10 = 16 and
+     * 2 x 5 + 6 = 16) are rejected rather than decoded.
+     */
+    @Test
+    public void rejectsErrorsAndErasuresWithoutParityToSpare()
+    {
+        int[][][] patterns = {{{2, 17, 30}, {0, 4, 8, 12, 15, 20, 24, 28, 33, 35}},
+                {{2, 9, 17, 26, 30}, {0, 8, 15, 20, 28, 33}}};
+
+        for(int[][] pattern : patterns)
+        {
+            String label = pattern[0].length + " errors and " + pattern[1].length + " erasures";
+            HDUMessage hdu = getHDU(getWords(pattern[0], pattern[1]));
+            assertFalse(hdu.isValid(), label);
+            assertFalse(hdu.getHeaderData().isValid(), label);
+        }
+    }
+
+    /**
+     * Sixteen erasures leave no parity symbol to check the decode and seventeen are beyond the code.  Both are rejected
+     * rather than decoded.
      */
     @Test
     public void rejectsErasuresWithoutParityToSpare()
     {
-        for(int count = 15; count <= 17; count++)
+        for(int count = 16; count <= 17; count++)
         {
             int[] words = getGolayWords();
 

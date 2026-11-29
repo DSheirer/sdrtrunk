@@ -147,54 +147,75 @@ public class LDU1MessageTest
     }
 
     /**
-     * Ten detected words are more hex bit errors than the errors-only decoder corrects (6), and within the erasure
-     * capability with two parity symbols to spare (10 <= 12 - 2).
+     * Eleven detected words are more hex bit errors than the errors-only decoder corrects (6), and within the erasure
+     * capability with one parity symbol to spare (11 <= 12 - 1).
      */
     @Test
-    public void correctsTenDetectedWordsAsErasures()
+    public void correctsElevenDetectedWordsAsErasures()
     {
-        for(int first = 0; first <= 14; first++)
+        for(int first = 0; first <= 13; first++)
         {
             CorrectedBinaryMessage message = P25P1TestEncoder.ldu(getHexBits());
 
-            for(int word = first; word < first + 10; word++)
+            for(int word = first; word < first + 11; word++)
             {
                 addDetectedErrors(message, word);
             }
 
-            assertFields(getLDU1(message), "ten erasures from word " + first);
+            assertFields(getLDU1(message), "eleven erasures from word " + first);
         }
     }
 
-    /**
-     * Three undetected hex bit errors and four erasures: 2 x 3 + 4 = 10 <= 12 - 2
-     */
-    @Test
-    public void correctsErrorsAndErasures()
+    private static CorrectedBinaryMessage getMessage(int[] errorWords, int[] erasureWords)
     {
         CorrectedBinaryMessage message = P25P1TestEncoder.ldu(getHexBits());
 
-        for(int word : new int[]{1, 9, 20})
+        for(int word : errorWords)
         {
             addMiscorrectedErrors(message, word);
         }
 
-        for(int word : new int[]{0, 4, 11, 23})
+        for(int word : erasureWords)
         {
             addDetectedErrors(message, word);
         }
 
-        assertFields(getLDU1(message), "three errors and four erasures");
+        return message;
     }
 
     /**
-     * Eleven erasures leave one parity symbol to check the decode, twelve leave none and thirteen are beyond the code.
-     * All are rejected rather than decoded.
+     * Undetected hex bit errors and erasures that leave one parity symbol to spare: 2 x 3 + 5 = 11 and 2 x 4 + 3 = 11.
+     */
+    @Test
+    public void correctsErrorsAndErasures()
+    {
+        assertFields(getLDU1(getMessage(new int[]{1, 9, 20}, new int[]{0, 4, 11, 15, 23})),
+                "three errors and five erasures");
+        assertFields(getLDU1(getMessage(new int[]{1, 7, 13, 20}, new int[]{4, 11, 23})),
+                "four errors and three erasures");
+    }
+
+    /**
+     * Undetected hex bit errors and erasures that use all of the parity symbols (2 x 3 + 6 = 12 and 2 x 4 + 4 = 12) are
+     * rejected rather than decoded.
+     */
+    @Test
+    public void rejectsErrorsAndErasuresWithoutParityToSpare()
+    {
+        assertFalse(getLDU1(getMessage(new int[]{1, 9, 20}, new int[]{0, 4, 11, 15, 18, 23})).getLinkControlWord()
+                .isValid(), "three errors and six erasures");
+        assertFalse(getLDU1(getMessage(new int[]{1, 7, 13, 20}, new int[]{4, 11, 17, 23})).getLinkControlWord()
+                .isValid(), "four errors and four erasures");
+    }
+
+    /**
+     * Twelve erasures leave no parity symbol to check the decode and thirteen are beyond the code.  Both are rejected
+     * rather than decoded.
      */
     @Test
     public void rejectsErasuresWithoutParityToSpare()
     {
-        for(int count = 11; count <= 13; count++)
+        for(int count = 12; count <= 13; count++)
         {
             CorrectedBinaryMessage message = P25P1TestEncoder.ldu(getHexBits());
 

@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.p25.phase1.message.tdu;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.Golay24Test;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25P1TestEncoder;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1MessageTest;
 import org.junit.jupiter.api.Test;
@@ -86,8 +87,17 @@ public class TDULCMessageTest
     }
 
     /**
+     * Replaces the Golay word with the codeword for a different first hex bit, an undetected hex bit error.
+     */
+    private static void addUndetectedError(CorrectedBinaryMessage message, int[] hexBits, int word)
+    {
+        message.load(word * 24, 24, Golay24Test.encode(((hexBits[word * 2] ^ 0x15) << 6) | hexBits[word * 2 + 1]));
+    }
+
+    /**
      * Five detected words are ten hex bit errors, more than the errors-only decoder corrects (6), and within the
-     * erasure capability with two parity symbols to spare (10 <= 12 - 2).
+     * erasure capability with one parity symbol to spare (10 <= 12 - 1).  Each detected word erases two hex bits, so
+     * the erasure count is even and 2v + e is never 11: ten is the most that a TDULC decode with erasures uses.
      */
     @Test
     public void correctsFiveDetectedWordsAsErasures()
@@ -103,6 +113,39 @@ public class TDULCMessageTest
 
             assertFields(getTDULC(message), "five detected words from word " + first);
         }
+    }
+
+    private static CorrectedBinaryMessage getMessage(int errorWord, int[] detectedWords)
+    {
+        int[] hexBits = LDU1MessageTest.getHexBits();
+        CorrectedBinaryMessage message = P25P1TestEncoder.tdulc(hexBits);
+        addUndetectedError(message, hexBits, errorWord);
+
+        for(int word : detectedWords)
+        {
+            addDetectedErrors(message, word);
+        }
+
+        return message;
+    }
+
+    /**
+     * One undetected hex bit error and four detected words: 2 x 1 + 8 = 10 <= 12 - 1.
+     */
+    @Test
+    public void correctsErrorsAndErasures()
+    {
+        assertFields(getTDULC(getMessage(6, new int[]{0, 2, 4, 8})), "one error and four detected words");
+    }
+
+    /**
+     * One undetected hex bit error and five detected words: 2 x 1 + 10 = 12 uses every parity symbol and is rejected
+     * rather than decoded.
+     */
+    @Test
+    public void rejectsErrorsAndErasuresWithoutParityToSpare()
+    {
+        assertFalse(getTDULC(getMessage(6, new int[]{0, 2, 4, 8, 10})).isValid(), "one error and five detected words");
     }
 
     /**
