@@ -34,6 +34,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -177,6 +178,72 @@ public class HDUMessageTest
         }
 
         assertFields(getHDU(words), "nine words with four parity bit errors");
+    }
+
+    /**
+     * Four errors in the hex bits of a Golay word, which Golay(18,6,8) detects but can't correct.  Fourteen such words
+     * are more hex bit errors than the errors-only decoder corrects (8), and within the erasure capability with two
+     * parity symbols to spare (14 <= 16 - 2).
+     */
+    @Test
+    public void correctsFourteenDetectedWordsAsErasures()
+    {
+        for(int first = 0; first <= 22; first++)
+        {
+            int[] words = getGolayWords();
+
+            for(int x = first; x < first + 14; x++)
+            {
+                words[x] ^= 0x3C000;
+            }
+
+            assertFields(getHDU(words), "fourteen erasures from word " + first);
+        }
+    }
+
+    /**
+     * Three words replaced with the codeword for another hex bit (undetected hex bit errors) and eight detected words:
+     * 2 x 3 + 8 = 14 <= 16 - 2.
+     */
+    @Test
+    public void correctsErrorsAndErasures()
+    {
+        int[] hexBits = getHexBits();
+        int[] words = getGolayWords();
+
+        for(int x : new int[]{2, 17, 30})
+        {
+            words[x] = Golay18Test.encode(hexBits[x] ^ 0x15);
+        }
+
+        for(int x : new int[]{0, 4, 8, 12, 20, 24, 28, 33})
+        {
+            words[x] ^= 0x3C000;
+        }
+
+        assertFields(getHDU(words), "three errors and eight erasures");
+    }
+
+    /**
+     * Fifteen erasures leave one parity symbol to check the decode, sixteen leave none and seventeen are beyond the
+     * code.  All are rejected rather than decoded.
+     */
+    @Test
+    public void rejectsErasuresWithoutParityToSpare()
+    {
+        for(int count = 15; count <= 17; count++)
+        {
+            int[] words = getGolayWords();
+
+            for(int x = 0; x < count; x++)
+            {
+                words[x * 36 / count] ^= 0x3C000;
+            }
+
+            HDUMessage hdu = getHDU(words);
+            assertFalse(hdu.isValid(), count + " erasures");
+            assertFalse(hdu.getHeaderData().isValid(), count + " erasures");
+        }
     }
 
     /**
