@@ -170,6 +170,9 @@ public class MainWindow
     private double mSpectralDivider;
     private double mBroadcastFraction;
     private boolean mUpdatingDividers;
+    private boolean mCompactFitPending;
+    private double mCompactFitContent = -1;
+    private double mCompactFitDecoration = -1;
 
     static
     {
@@ -279,9 +282,9 @@ public class MainWindow
         migrateSwingWindowLocation();
         mSettings.getJavaFxSettings().monitor(mStage, Setting.Window.MAIN_WINDOW);
 
-        //The compact window fits its content, which changes when the menu bar or toolbar shows or hides
-        mMenuBar.managedProperty().addListener((observable, oldValue, managed) -> fitCompactWindow());
-        mToolBar.managedProperty().addListener((observable, oldValue, managed) -> fitCompactWindow());
+        //The compact window fits its content, which changes with the menu bar, toolbar, status bar, audio channels
+        //and the user interface scale.  The window decoration size can also arrive late from the window manager.
+        scene.addPostLayoutPulseListener(this::checkCompactFit);
     }
 
     /**
@@ -479,31 +482,72 @@ public class MainWindow
      */
     private void fitCompactWindow()
     {
-        if(!isCompact() || !mStage.isShowing())
+        if(!isCompact() || !mStage.isShowing() || mCompactFitPending)
         {
             return;
         }
 
         //Wait for the layout pass so that the content and decoration heights are current
+        mCompactFitPending = true;
         Platform.runLater(() -> {
-            if(!isCompact())
+            mCompactFitPending = false;
+
+            if(!isCompact() || !mStage.isShowing())
             {
                 return;
             }
 
             mRoot.applyCss();
             mRoot.layout();
-            double decoration = Math.max(0, mStage.getHeight() - mStage.getScene().getHeight());
-            double width = mStage.getScene().getWidth();
-            Node bottom = mRoot.getBottom();
-            double content = mTop.prefHeight(width) + (bottom != null ? bottom.prefHeight(width) : 0);
-            double height = Math.ceil(content + decoration);
+            double content = getCompactContentHeight();
+            double decoration = getDecorationHeight();
+            mCompactFitContent = content;
+            mCompactFitDecoration = decoration;
+            double height = content + decoration;
             mStage.setMinHeight(0);
             mStage.setMaxHeight(Double.MAX_VALUE);
             mStage.setHeight(height);
             mStage.setMinHeight(height);
             mStage.setMaxHeight(height);
         });
+    }
+
+    /**
+     * Refits the compact window after a layout pulse when its content height or the window decoration height
+     * changed since the last fit.  Only refitting on a change avoids a refit on every pulse when the window manager
+     * doesn't honor the requested height.
+     */
+    private void checkCompactFit()
+    {
+        if(!isCompact() || !mStage.isShowing() || mCompactFitPending)
+        {
+            return;
+        }
+
+        double content = getCompactContentHeight();
+        double decoration = getDecorationHeight();
+
+        if(Math.abs(content - mCompactFitContent) > 0.5 || Math.abs(decoration - mCompactFitDecoration) > 0.5)
+        {
+            fitCompactWindow();
+        }
+    }
+
+    /**
+     * Height that shows the compact view's content in full: the root's preferred height, which includes the top,
+     * the status bar and the root's insets.
+     */
+    private double getCompactContentHeight()
+    {
+        return Math.ceil(mRoot.prefHeight(mStage.getScene().getWidth()));
+    }
+
+    /**
+     * Height of the window decoration: the title bar and borders.
+     */
+    private double getDecorationHeight()
+    {
+        return Math.max(0, mStage.getHeight() - mStage.getScene().getHeight());
     }
 
     private HBox createSpectralHiddenBar()
