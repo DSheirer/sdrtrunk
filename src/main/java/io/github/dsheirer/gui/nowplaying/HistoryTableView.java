@@ -19,11 +19,12 @@
 package io.github.dsheirer.gui.nowplaying;
 
 import io.github.dsheirer.gui.table.TableColumnMonitor;
-import io.github.dsheirer.preference.swing.SwingPreference;
+import io.github.dsheirer.settings.swing.SwingSettings;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
+import javafx.beans.Observable;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.collections.FXCollections;
@@ -53,7 +54,10 @@ import javafx.scene.layout.VBox;
 public abstract class HistoryTableView<T,F> extends VBox
 {
     private static final KeyCombination COPY = new KeyCodeCombination(KeyCode.C, KeyCombination.SHORTCUT_DOWN);
-    private final ObservableList<Row<T>> mRows = FXCollections.observableArrayList();
+    //Row revision changes are in-place list updates so that the filter and sort re-check the updated item without
+    //replacing the row in the table
+    private final ObservableList<Row<T>> mRows =
+        FXCollections.observableArrayList(row -> new Observable[]{row.revisionProperty()});
     private final FilteredList<Row<T>> mFilteredRows = new FilteredList<>(mRows);
     private final Map<T,Row<T>> mRowMap = new HashMap<>();
     private final TableView<Row<T>> mTableView = new TableView<>();
@@ -65,12 +69,12 @@ public abstract class HistoryTableView<T,F> extends VBox
      * Constructs an instance
      * @param columns for the table
      * @param tableKey for the stored column settings
-     * @param swingPreference with the legacy Swing column widths
+     * @param swingSettings with the legacy Swing column widths
      * @param swingTableKey of the legacy Swing table
      * @param filterEditorTitle for the filter editor window
      * @param columnsTitle for the column configuration editor window
      */
-    protected HistoryTableView(List<TableColumn<Row<T>,?>> columns, String tableKey, SwingPreference swingPreference,
+    protected HistoryTableView(List<TableColumn<Row<T>,?>> columns, String tableKey, SwingSettings swingSettings,
                                String swingTableKey, String filterEditorTitle, String columnsTitle)
     {
         mTableView.getColumns().addAll(columns);
@@ -89,7 +93,7 @@ public abstract class HistoryTableView<T,F> extends VBox
                 event.consume();
             }
         });
-        mTableColumnMonitor = new TableColumnMonitor<>(mTableView, tableKey, swingPreference, swingTableKey);
+        mTableColumnMonitor = new TableColumnMonitor<>(mTableView, tableKey, swingSettings, swingTableKey);
         mHistoryControls = new HistoryControls<>(filterEditorTitle, this::clear, this::setHistorySize,
             mTableColumnMonitor, columnsTitle);
 
@@ -129,14 +133,6 @@ public abstract class HistoryTableView<T,F> extends VBox
 
         if(row != null)
         {
-            //Replace the row with itself so that the filter re-checks the updated item
-            int index = mRows.indexOf(row);
-
-            if(index >= 0)
-            {
-                mRows.set(index, row);
-            }
-
             row.refresh();
         }
         else

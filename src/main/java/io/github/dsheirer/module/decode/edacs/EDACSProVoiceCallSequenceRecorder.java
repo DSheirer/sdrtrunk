@@ -27,7 +27,7 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 
 /**
  * Records EDACS ProVoice packed 7x24 IMBE7100 grids as MBE call sequence artifacts.
@@ -42,9 +42,9 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder
     private MBECallSequence mCallSequence;
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
 
-    public EDACSProVoiceCallSequenceRecorder(UserPreferences userPreferences, long channelFrequency, String system, String site)
+    public EDACSProVoiceCallSequenceRecorder(Settings settings, long channelFrequency, String system, String site)
     {
-        super(userPreferences, channelFrequency, system, site);
+        super(settings, channelFrequency, system, site);
     }
 
     @Override

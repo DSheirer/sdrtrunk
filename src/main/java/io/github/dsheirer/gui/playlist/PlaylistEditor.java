@@ -29,10 +29,10 @@ import io.github.dsheirer.gui.playlist.manager.PlaylistManagerEditor;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceEditor;
 import io.github.dsheirer.gui.playlist.radioreference.ViewRadioReferenceRequest;
 import io.github.dsheirer.gui.playlist.streaming.StreamingEditor;
-import io.github.dsheirer.gui.preference.PreferenceEditorType;
-import io.github.dsheirer.gui.preference.ViewUserPreferenceEditorRequest;
+import io.github.dsheirer.gui.settings.SettingsPageType;
+import io.github.dsheirer.gui.settings.ViewSettingsEditorRequest;
 import io.github.dsheirer.playlist.PlaylistManager;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import io.github.dsheirer.util.ThreadPool;
 import io.github.dsheirer.util.TimeStamp;
@@ -40,6 +40,7 @@ import javafx.application.Platform;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.image.WritableImage;
@@ -47,15 +48,11 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.paint.Color;
-import jiconfont.icons.font_awesome.FontAwesome;
-import jiconfont.javafx.IconNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.IOException;
 import java.nio.file.Path;
 
 /**
@@ -67,7 +64,7 @@ public class PlaylistEditor extends BorderPane
 
     private PlaylistManager mPlaylistManager;
     private TunerManager mTunerManager;
-    private UserPreferences mUserPreferences;
+    private Settings mSettings;
     private MenuBar mMenuBar;
     private TabPane mTabPane;
     private Tab mPlaylistsTab;
@@ -83,13 +80,13 @@ public class PlaylistEditor extends BorderPane
      * Constructs an instance
      * @param playlistManager for alias and channel models
      * @param tunerManager for tuners
-     * @param userPreferences for settings
+     * @param settings for settings
      */
-    public PlaylistEditor(PlaylistManager playlistManager, TunerManager tunerManager, UserPreferences userPreferences)
+    public PlaylistEditor(PlaylistManager playlistManager, TunerManager tunerManager, Settings settings)
     {
         mPlaylistManager = playlistManager;
         mTunerManager = tunerManager;
-        mUserPreferences = userPreferences;
+        mSettings = settings;
 
         //Throw a new runnable back onto the FX thread to lazy load the editor content after the editor has been
         //constructed and shown.
@@ -148,62 +145,54 @@ public class PlaylistEditor extends BorderPane
         {
             mMenuBar = new MenuBar();
 
-            //File Menu
-            Menu fileMenu = new Menu("_File");
-            fileMenu.setAccelerator(new KeyCodeCombination(KeyCode.F, KeyCombination.ALT_ANY));
+            //File
+            MenuItem screenCaptureItem = new MenuItem("Screen Capture");
+            screenCaptureItem.setAccelerator(new KeyCodeCombination(KeyCode.C, KeyCombination.ALT_DOWN));
+            screenCaptureItem.setOnAction(event -> captureScreen());
 
-            MenuItem closeItem = new MenuItem("_Close");
-            closeItem.setAccelerator(new KeyCodeCombination(KeyCode.C, KeyCombination.ALT_ANY));
-            closeItem.setOnAction(event -> getMenuBar().getParent().getScene().getWindow().hide());
-            fileMenu.getItems().add(closeItem);
-            mMenuBar.getMenus().add(fileMenu);
+            MenuItem closeItem = new MenuItem("Close");
+            closeItem.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
+            closeItem.setOnAction(event -> getMenuBar().getScene().getWindow().hide());
 
-            Menu viewMenu = new Menu("_View");
-            viewMenu.setAccelerator(new KeyCodeCombination(KeyCode.V, KeyCombination.ALT_ANY));
+            mMenuBar.getMenus().add(new Menu("File", null, screenCaptureItem, new SeparatorMenuItem(), closeItem));
 
-            MenuItem iconManagerItem = new MenuItem("_Icon Manager");
-            iconManagerItem.setAccelerator(new KeyCodeCombination(KeyCode.I, KeyCombination.ALT_ANY));
+            //Tools: the same windows as the main window's Tools menu
+            MenuItem iconManagerItem = new MenuItem("Icon Manager");
             iconManagerItem.setOnAction(event -> MyEventBus.getGlobalEventBus().post(new ViewIconManagerRequest()));
-            viewMenu.getItems().add(iconManagerItem);
 
-            MenuItem userPreferenceItem = new MenuItem("_User Preferences");
-            userPreferenceItem.setAccelerator(new KeyCodeCombination(KeyCode.U, KeyCombination.ALT_ANY));
-            userPreferenceItem.setOnAction(event -> MyEventBus.getGlobalEventBus()
-                .post(new ViewUserPreferenceEditorRequest(PreferenceEditorType.TALKGROUP_FORMAT)));
-            viewMenu.getItems().add(userPreferenceItem);
+            MenuItem settingsItem = new MenuItem("Settings...");
+            settingsItem.setAccelerator(new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN));
+            settingsItem.setOnAction(event -> MyEventBus.getGlobalEventBus()
+                .post(new ViewSettingsEditorRequest(SettingsPageType.FORMATS)));
 
-            mMenuBar.getMenus().add(viewMenu);
-
-            Menu screenShot = new Menu("_Screenshot");
-            IconNode cameraNode = new IconNode(FontAwesome.CAMERA);
-            cameraNode.setFill(Color.DARKGRAY);
-            screenShot.setGraphic(cameraNode);
-            MenuItem menuItem = new MenuItem();
-            screenShot.getItems().add(menuItem);
-            screenShot.setOnShowing(event -> screenShot.hide());
-            screenShot.setOnShown(event -> menuItem.fire());
-            menuItem.setOnAction(event -> {
-                WritableImage image = getMenuBar().getScene().snapshot(null);
-                final BufferedImage bufferedImage = io.github.dsheirer.gui.FxToolkit.toBufferedImage(image);
-                String filename = TimeStamp.getTimeStamp("_") + "_screen_capture.png";
-                final Path captureFile = mUserPreferences.getDirectoryPreference().getDirectoryScreenCapture().resolve(filename);
-
-                ThreadPool.CACHED.submit(() -> {
-                    try
-                    {
-                        ImageIO.write(bufferedImage, "png", captureFile.toFile());
-                    }
-                    catch(IOException e)
-                    {
-                        mLog.error("Couldn't write screen capture to file [" + captureFile.toString() + "]", e);
-                    }
-                });
-            });
-            mMenuBar.getMenus().add(screenShot);
-
+            mMenuBar.getMenus().add(new Menu("Tools", null, iconManagerItem, settingsItem));
         }
 
         return mMenuBar;
+    }
+
+    /**
+     * Saves an image of the playlist editor window to the screen captures folder.
+     */
+    private void captureScreen()
+    {
+        WritableImage image = getMenuBar().getScene().snapshot(null);
+        final BufferedImage bufferedImage = io.github.dsheirer.gui.FxToolkit.toBufferedImage(image);
+        String filename = TimeStamp.getTimeStamp("_") + "_screen_capture.png";
+
+        ThreadPool.CACHED.submit(() -> {
+            Path captureFile = null;
+
+            try
+            {
+                captureFile = mSettings.getDirectorySettings().getDirectoryScreenCapture().resolve(filename);
+                ImageIO.write(bufferedImage, "png", captureFile.toFile());
+            }
+            catch(Exception e)
+            {
+                mLog.error("Couldn't write screen capture to file [" + captureFile + "]", e);
+            }
+        });
     }
 
     private TabPane getTabPane()
@@ -234,7 +223,7 @@ public class PlaylistEditor extends BorderPane
     {
         if(mAliasEditor == null)
         {
-            mAliasEditor = new AliasEditor(mPlaylistManager, mUserPreferences);
+            mAliasEditor = new AliasEditor(mPlaylistManager, mSettings);
         }
 
         return mAliasEditor;
@@ -255,7 +244,7 @@ public class PlaylistEditor extends BorderPane
     {
         if(mChannelEditor == null)
         {
-            mChannelEditor = new ChannelEditor(mPlaylistManager, mTunerManager, mUserPreferences);
+            mChannelEditor = new ChannelEditor(mPlaylistManager, mTunerManager, mSettings);
         }
 
         return mChannelEditor;
@@ -266,7 +255,7 @@ public class PlaylistEditor extends BorderPane
         if(mPlaylistsTab == null)
         {
             mPlaylistsTab = new Tab("Playlists");
-            mPlaylistsTab.setContent(new PlaylistManagerEditor(mPlaylistManager, mUserPreferences));
+            mPlaylistsTab.setContent(new PlaylistManagerEditor(mPlaylistManager, mSettings));
         }
 
         return mPlaylistsTab;
@@ -287,7 +276,7 @@ public class PlaylistEditor extends BorderPane
     {
         if(mRadioReferenceEditor == null)
         {
-            mRadioReferenceEditor = new RadioReferenceEditor(mUserPreferences, mPlaylistManager);
+            mRadioReferenceEditor = new RadioReferenceEditor(mSettings, mPlaylistManager);
         }
 
         return mRadioReferenceEditor;

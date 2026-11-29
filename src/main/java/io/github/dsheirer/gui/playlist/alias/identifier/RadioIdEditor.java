@@ -19,11 +19,12 @@
 
 package io.github.dsheirer.gui.playlist.alias.identifier;
 
+import io.github.dsheirer.alias.id.radio.RadioFormat;
 import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.gui.control.HexFormatter;
 import io.github.dsheirer.gui.control.IntegerFormatter;
-import io.github.dsheirer.preference.UserPreferences;
-import io.github.dsheirer.preference.identifier.IntegerFormat;
+import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.settings.identifier.IntegerFormat;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +46,7 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
 {
     private static final Logger mLog = LoggerFactory.getLogger(RadioIdEditor.class);
 
-    private UserPreferences mUserPreferences;
+    private Settings mSettings;
     private Label mProtocolLabel;
     private Label mFormatLabel;
     private TextField mRadioIdField;
@@ -55,11 +56,13 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
 
     /**
      * Constructs an instance
-     * @param userPreferences for determining user preferred talkgroup formats
+     * @param settings for determining user preferred talkgroup formats
      */
-    public RadioIdEditor(UserPreferences userPreferences)
+    private Label mValueLabel;
+
+    public RadioIdEditor(Settings settings)
     {
-        mUserPreferences = userPreferences;
+        mSettings = settings;
 
         loadRadioDetails();
 
@@ -70,11 +73,11 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
         GridPane.setConstraints(getProtocolLabel(), 0, 0);
         gridPane.getChildren().add(getProtocolLabel());
 
-        Label valueLabel = new Label("Radio ID");
-        valueLabel.setLabelFor(getRadioIdField());
-        GridPane.setHalignment(valueLabel, HPos.RIGHT);
-        GridPane.setConstraints(valueLabel, 1, 0);
-        gridPane.getChildren().add(valueLabel);
+        mValueLabel = new Label("Radio ID");
+        mValueLabel.setLabelFor(getRadioIdField());
+        GridPane.setHalignment(mValueLabel, HPos.RIGHT);
+        GridPane.setConstraints(mValueLabel, 1, 0);
+        gridPane.getChildren().add(mValueLabel);
 
         GridPane.setConstraints(getRadioIdField(), 2, 0);
         gridPane.getChildren().add(getRadioIdField());
@@ -98,6 +101,7 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
         if(radioId != null)
         {
             getProtocolLabel().setText(radioId.getProtocol().toString());
+            mValueLabel.setText(RadioFormat.getIdentifierLabel(radioId.getProtocol()));
             updateTextFormatter();
         }
         else
@@ -115,7 +119,7 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
             mIntegerTextFormatter.valueProperty().removeListener(mRadioValueChangeListener);
         }
 
-        IntegerFormat format = mUserPreferences.getTalkgroupFormatPreference().getTalkgroupFormat(getItem().getProtocol());
+        IntegerFormat format = mSettings.getTalkgroupFormatSettings().getTalkgroupFormat(getItem().getProtocol());
 
         if(format != null)
         {
@@ -129,14 +133,14 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
                 mRadioIdField.setTooltip(new Tooltip(radioDetail.getTooltip()));
                 mIntegerTextFormatter.setValue(value);
                 mIntegerTextFormatter.valueProperty().addListener(mRadioValueChangeListener);
+                getFormatLabel().setText(radioDetail.getTooltip());
             }
             else
             {
+                getFormatLabel().setText(" ");
                 mLog.warn("Couldn't find radio detail for protocol [" + getItem().getProtocol() +
                     "] and format [" + format + "]");
             }
-
-            getFormatLabel().setText(radioDetail.getTooltip());
         }
         else
         {
@@ -244,6 +248,18 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
             "Format: 0 - 16777215"));
         mRadioDetails.add(new RadioDetail(Protocol.DMR, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFFFF),
             "Format: 0 - FFFFFF"));
+        mRadioDetails.add(new RadioDetail(Protocol.MDC1200, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
+                "Format: 1 - 65535"));
+        mRadioDetails.add(new RadioDetail(Protocol.MDC1200, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFF),
+                "Format: 1 - FFFF"));
+        mRadioDetails.add(new RadioDetail(Protocol.FLEX, IntegerFormat.DECIMAL, new IntegerFormatter(1,Integer.MAX_VALUE),
+            "Format: 1 - 2147483647"));
+        mRadioDetails.add(new RadioDetail(Protocol.FLEX, IntegerFormat.HEXADECIMAL, new HexFormatter(1,Integer.MAX_VALUE),
+            "Format: 1 - 7FFFFFFF"));
+        mRadioDetails.add(new RadioDetail(Protocol.POCSAG, IntegerFormat.DECIMAL, new IntegerFormatter(0,0x1FFFFF),
+            "Format: 0 - 2097151"));
+        mRadioDetails.add(new RadioDetail(Protocol.POCSAG, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x1FFFFF),
+            "Format: 0 - 1FFFFF"));
         mRadioDetails.add(new RadioDetail(Protocol.NXDN, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 1 - 65,535"));
         mRadioDetails.add(new RadioDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),

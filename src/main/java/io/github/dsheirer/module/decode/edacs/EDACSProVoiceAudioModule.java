@@ -26,7 +26,7 @@ import io.github.dsheirer.audio.squelch.SquelchState;
 import io.github.dsheirer.audio.squelch.SquelchStateEvent;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.edacs.message.EDACSProVoiceMessage;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.sample.Listener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,9 +49,9 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
     private int mDecodeErrors = 0;
     private long mLastDecodeErrorLogTimestamp = 0;
 
-    public EDACSProVoiceAudioModule(UserPreferences userPreferences, AliasList aliasList)
+    public EDACSProVoiceAudioModule(Settings settings, AliasList aliasList)
     {
-        super(userPreferences, aliasList, DEFAULT_TIMESLOT);
+        super(settings, aliasList, DEFAULT_TIMESLOT);
     }
 
     @Override

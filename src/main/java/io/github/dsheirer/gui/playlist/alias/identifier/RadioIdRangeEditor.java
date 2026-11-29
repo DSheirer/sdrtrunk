@@ -19,11 +19,12 @@
 
 package io.github.dsheirer.gui.playlist.alias.identifier;
 
+import io.github.dsheirer.alias.id.radio.RadioFormat;
 import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.gui.control.HexFormatter;
 import io.github.dsheirer.gui.control.IntegerFormatter;
-import io.github.dsheirer.preference.UserPreferences;
-import io.github.dsheirer.preference.identifier.IntegerFormat;
+import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.settings.identifier.IntegerFormat;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +46,7 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
 {
     private static final Logger mLog = LoggerFactory.getLogger(RadioIdRangeEditor.class);
 
-    private UserPreferences mUserPreferences;
+    private Settings mSettings;
     private Label mProtocolLabel;
     private Label mFormatLabel;
     private TextField mMinRadioIdField;
@@ -58,11 +59,14 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
 
     /**
      * Constructs an instance
-     * @param userPreferences for determining user preferred radio ID formats
+     * @param settings for determining user preferred radio ID formats
      */
-    public RadioIdRangeEditor(UserPreferences userPreferences)
+    private Label mValueLabel;
+    private Label mDashLabel;
+
+    public RadioIdRangeEditor(Settings settings)
     {
-        mUserPreferences = userPreferences;
+        mSettings = settings;
         mRadioDetails = createRadioDetails();
 
         GridPane gridPane = new GridPane();
@@ -72,19 +76,20 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
         GridPane.setConstraints(getProtocolLabel(), 0, 0);
         gridPane.getChildren().add(getProtocolLabel());
 
-        Label valueLabel = new Label("Radio ID Range");
-        valueLabel.setLabelFor(getMinRadioIdField());
-        valueLabel.setAccessibleText("Radio ID Range start");
-        GridPane.setHalignment(valueLabel, HPos.RIGHT);
-        GridPane.setConstraints(valueLabel, 1, 0);
-        gridPane.getChildren().add(valueLabel);
+        mValueLabel = new Label("Radio ID Range");
+        mValueLabel.setLabelFor(getMinRadioIdField());
+        mValueLabel.setAccessibleText("Radio ID Range start");
+        GridPane.setHalignment(mValueLabel, HPos.RIGHT);
+        GridPane.setConstraints(mValueLabel, 1, 0);
+        gridPane.getChildren().add(mValueLabel);
 
         GridPane.setConstraints(getMinRadioIdField(), 2, 0);
         gridPane.getChildren().add(getMinRadioIdField());
 
-        Label dashLabel = new Label("-");
-        dashLabel.setLabelFor(getMaxRadioIdField());
-        dashLabel.setAccessibleText("Radio ID Range end");
+        mDashLabel = new Label("-");
+        mDashLabel.setLabelFor(getMaxRadioIdField());
+        mDashLabel.setAccessibleText("Radio ID Range end");
+        Label dashLabel = mDashLabel;
         GridPane.setConstraints(dashLabel, 3, 0);
         gridPane.getChildren().add(dashLabel);
 
@@ -111,6 +116,10 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
         if(radioRange != null)
         {
             getProtocolLabel().setText(radioRange.getProtocol().toString());
+            String label = RadioFormat.getIdentifierLabel(radioRange.getProtocol()) + " Range";
+            mValueLabel.setText(label);
+            mValueLabel.setAccessibleText(label + " start");
+            mDashLabel.setAccessibleText(label + " end");
             updateTextFormatter();
         }
         else
@@ -135,7 +144,7 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
             mMaxIntegerTextFormatter.valueProperty().removeListener(mMaxRadioValueChangeListener);
         }
 
-        IntegerFormat format = mUserPreferences.getTalkgroupFormatPreference().getTalkgroupFormat(getItem().getProtocol());
+        IntegerFormat format = mSettings.getTalkgroupFormatSettings().getTalkgroupFormat(getItem().getProtocol());
 
         if(format != null)
         {
@@ -296,6 +305,18 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new IntegerFormatter(0,0xFFFFFF), "Format: 0 - 16777215"));
         details.add(new RadioIdDetail(Protocol.APCO25, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFFFF),
                 new HexFormatter(0,0xFFFFFF), "Format: 0 - FFFFFF"));
+        details.add(new RadioIdDetail(Protocol.MDC1200, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
+                new IntegerFormatter(1,0xFFFF), "Format: 1 - 65535"));
+        details.add(new RadioIdDetail(Protocol.MDC1200, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFF),
+                new HexFormatter(1,0xFFFF), "Format: 1 - FFFF"));
+        details.add(new RadioIdDetail(Protocol.FLEX, IntegerFormat.DECIMAL, new IntegerFormatter(1,Integer.MAX_VALUE),
+                new IntegerFormatter(1,Integer.MAX_VALUE), "Format: 1 - 2147483647"));
+        details.add(new RadioIdDetail(Protocol.FLEX, IntegerFormat.HEXADECIMAL, new HexFormatter(1,Integer.MAX_VALUE),
+                new HexFormatter(1,Integer.MAX_VALUE), "Format: 1 - 7FFFFFFF"));
+        details.add(new RadioIdDetail(Protocol.POCSAG, IntegerFormat.DECIMAL, new IntegerFormatter(0,0x1FFFFF),
+                new IntegerFormatter(0,0x1FFFFF), "Format: 0 - 2097151"));
+        details.add(new RadioIdDetail(Protocol.POCSAG, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x1FFFFF),
+                new HexFormatter(0,0x1FFFFF), "Format: 0 - 1FFFFF"));
         details.add(new RadioIdDetail(Protocol.NXDN, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
                 new IntegerFormatter(1,0xFFFF),"Format: 1 - 65,535"));
         details.add(new RadioIdDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFF),

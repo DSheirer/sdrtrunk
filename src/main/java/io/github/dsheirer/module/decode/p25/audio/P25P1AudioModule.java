@@ -23,11 +23,14 @@ import io.github.dsheirer.audio.codec.mbe.ImbeAudioModule;
 import io.github.dsheirer.audio.squelch.SquelchState;
 import io.github.dsheirer.audio.squelch.SquelchStateEvent;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.config.AccessCodeFilter;
+import io.github.dsheirer.module.decode.p25.phase1.P25P1NacGate;
+import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.hdu.HDUMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU2Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDUMessage;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.sample.Listener;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,10 +43,22 @@ public class P25P1AudioModule extends ImbeAudioModule
 
     private SquelchStateListener mSquelchStateListener = new SquelchStateListener();
     private List<LDUMessage> mCachedLDUMessages = new ArrayList<>();
+    private P25P1NacGate mNacGate = new P25P1NacGate(null);
 
-    public P25P1AudioModule(UserPreferences userPreferences, AliasList aliasList)
+    public P25P1AudioModule(Settings settings, AliasList aliasList)
     {
-        super(userPreferences, aliasList);
+        super(settings, aliasList);
+    }
+
+    /**
+     * Sets the Network Access Code (NAC) filter for the audio path.  The audio module receives the decoded message
+     * stream in parallel with the decoder state, so the decoder state's NAC filter does not gate audio: without this
+     * filter, voice frames from a co-channel transmitter with a different NAC would be decoded into the call audio.
+     * @param nacFilter to apply, or null to pass all audio.
+     */
+    public void setNacFilter(AccessCodeFilter nacFilter)
+    {
+        mNacGate = new P25P1NacGate(nacFilter);
     }
 
     @Override
@@ -62,6 +77,7 @@ public class P25P1AudioModule extends ImbeAudioModule
     public void reset()
     {
         getIdentifierCollection().clear();
+        mNacGate.reset();
     }
 
     @Override
@@ -78,6 +94,12 @@ public class P25P1AudioModule extends ImbeAudioModule
      */
     public void receive(IMessage message)
     {
+        //NAC filter: drop header and voice frames from co-channel transmitters with a non-matching NAC
+        if(message instanceof P25P1Message && !mNacGate.passes(message))
+        {
+            return;
+        }
+
         if(hasAudioCodec())
         {
             if(mEncryptedCallStateEstablished)
@@ -136,12 +158,14 @@ public class P25P1AudioModule extends ImbeAudioModule
         {
             List<byte[]> frames = ldu.getIMBEFrames();
 
-            //Only error correct the frames in sdrtrunk when the JMBE library (version 3+) can synthesize from them
-            List<CorrectedIMBEFrame> correctedFrames = isCorrectedFrameSupported() ? ldu.getCorrectedIMBEFrames() : null;
+            //Frames are error corrected for the voice quality measure.  A JMBE library (version 3+) also synthesizes
+            //audio from the corrected frames.
+            List<CorrectedIMBEFrame> correctedFrames = ldu.getCorrectedIMBEFrames();
 
             for(int x = 0; x < frames.size(); x++)
             {
-                addAudio(getAudio(frames.get(x), correctedFrames != null ? correctedFrames.get(x) : null));
+                addAudio(getAudio(frames.get(x), correctedFrames.get(x)));
+                addVoiceFrameErrors(correctedFrames.get(x).getErrors()[0]);
             }
         }
         else

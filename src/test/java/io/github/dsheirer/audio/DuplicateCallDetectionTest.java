@@ -27,8 +27,8 @@ import io.github.dsheirer.module.decode.p25.identifier.encryption.APCO25Encrypti
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.p25.reference.Encryption;
-import io.github.dsheirer.preference.duplicate.ICallManagementProvider;
-import io.github.dsheirer.preference.duplicate.TestCallManagementProvider;
+import io.github.dsheirer.settings.duplicate.ICallManagementProvider;
+import io.github.dsheirer.settings.duplicate.TestCallManagementProvider;
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import java.util.concurrent.CountDownLatch;
@@ -83,8 +83,9 @@ public class DuplicateCallDetectionTest
 
         try
         {
-            //Wait up to 100 ms, but the duplicate detector should fire within 25 ms.
-            countDownLatch.await(100, TimeUnit.MILLISECONDS);
+            //The detector runs every 25 ms on the shared scheduled pool: wait for it to flag a segment (it returns as
+            //soon as one is), allowing for a slow CI machine rather than a fixed 100 ms.
+            countDownLatch.await(5, TimeUnit.SECONDS);
         }
         catch(InterruptedException e)
         {
@@ -138,8 +139,9 @@ public class DuplicateCallDetectionTest
 
         try
         {
-            //Wait up to 100 ms, but the duplicate detector should fire within 25 ms.
-            countDownLatch.await(100, TimeUnit.MILLISECONDS);
+            //The detector runs every 25 ms on the shared scheduled pool: wait for it to flag a segment (it returns as
+            //soon as one is), allowing for a slow CI machine rather than a fixed 100 ms.
+            countDownLatch.await(5, TimeUnit.SECONDS);
         }
         catch(InterruptedException e)
         {

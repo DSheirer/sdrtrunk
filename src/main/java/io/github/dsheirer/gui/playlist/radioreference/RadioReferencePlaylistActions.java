@@ -421,7 +421,7 @@ public class RadioReferencePlaylistActions
                 return null;
             }
 
-            RadioReferenceDecoder decoder = new RadioReferenceDecoder(radioReference.getUserPreferences(),
+            RadioReferenceDecoder decoder = new RadioReferenceDecoder(radioReference.getSettings(),
                 service.getTypesMap(), service.getFlavorsMap(), service.getVoicesMap(), service.getTagsMap());
             io.github.dsheirer.rrapi.type.System system = new io.github.dsheirer.rrapi.type.System();
             system.setSystemId(siteRecord.systemId());
@@ -584,7 +584,10 @@ public class RadioReferencePlaylistActions
         String system = source.length > 0 ? source[0] : null;
         String site = source.length > 2 ? source[2] : source.length > 1 ? source[1] : null;
         String name = candidate.alphaTag() != null ? candidate.alphaTag() : candidate.title();
-        Channel channel = RadioReferenceChannelFactory.conventional(mode, candidate.frequencyHz(), system, site, name);
+        //The candidate's location decides the country for the US narrowband correction
+        boolean unitedStates = RadioReferenceNarrowband.isUnitedStatesLocation(candidate.latitude(), candidate.longitude());
+        Channel channel = RadioReferenceChannelFactory.conventional(mode, candidate.frequencyHz(), system, site, name,
+            candidate.tone(), unitedStates);
 
         if(channel == null)
         {

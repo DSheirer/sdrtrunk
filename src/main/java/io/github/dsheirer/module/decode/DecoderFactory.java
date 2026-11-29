@@ -41,9 +41,13 @@ import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.decode.am.AMDecoder;
 import io.github.dsheirer.module.decode.am.AMDecoderState;
 import io.github.dsheirer.module.decode.am.DecodeConfigAM;
+import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.cw.CWDecoder;
+import io.github.dsheirer.module.decode.cw.CWDecoderState;
+import io.github.dsheirer.module.decode.cw.CWMessageFilter;
 import io.github.dsheirer.module.decode.nbfm.DeemphasisMode;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSDecoder;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSDecoderState;
@@ -99,6 +103,9 @@ import io.github.dsheirer.module.decode.nxdn.NXDNTrafficChannelManager;
 import io.github.dsheirer.module.decode.nxdn.audio.NXDNAudioModule;
 import io.github.dsheirer.module.decode.nxdn.layer3.filter.NXDNMessageFilterSet;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
+import io.github.dsheirer.module.decode.pager.PagerDecoder;
+import io.github.dsheirer.module.decode.pager.PagerDecoderState;
+import io.github.dsheirer.module.decode.pager.PagerMessageFilter;
 import io.github.dsheirer.module.decode.p25.audio.P25P1AudioModule;
 import io.github.dsheirer.module.decode.p25.audio.P25P2AudioModule;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -115,12 +122,13 @@ import io.github.dsheirer.module.decode.passport.DecodeConfigPassport;
 import io.github.dsheirer.module.decode.passport.PassportDecoder;
 import io.github.dsheirer.module.decode.passport.PassportDecoderState;
 import io.github.dsheirer.module.decode.passport.PassportMessageFilter;
+import io.github.dsheirer.module.decode.squelch.SquelchDecoderConfig;
 import io.github.dsheirer.module.decode.tait.Tait1200Decoder;
 import io.github.dsheirer.module.decode.tait.Tait1200DecoderState;
 import io.github.dsheirer.module.decode.tait.Tait1200MessageFilter;
 import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
 import io.github.dsheirer.module.demodulate.fm.FMDemodulatorModule;
-import io.github.dsheirer.preference.UserPreferences;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.SourceType;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
 import io.github.dsheirer.source.tuner.channel.rotation.ChannelRotationMonitor;
@@ -146,10 +154,10 @@ public class DecoderFactory
      * @return list of configured decoders
      */
     public static List<Module> getModules(ChannelMapModel channelMapModel, Channel channel, AliasModel aliasModel,
-                                          UserPreferences userPreferences, TrafficChannelManager trafficChannelManager,
+                                          Settings settings, TrafficChannelManager trafficChannelManager,
                                           IChannelDescriptor channelDescriptor)
     {
-        List<Module> modules = getPrimaryModules(channelMapModel, channel, aliasModel, userPreferences,
+        List<Module> modules = getPrimaryModules(channelMapModel, channel, aliasModel, settings,
                 trafficChannelManager, channelDescriptor);
         modules.addAll(getAuxiliaryDecoders(channel.getAuxDecodeConfiguration()));
         return modules;
@@ -161,13 +169,13 @@ public class DecoderFactory
      * @param channelMapModel for channel map lookups
      * @param channel configuration
      * @param aliasModel for alias lookups
-     * @param userPreferences instance
+     * @param settings instance
      * @param trafficChannelManager optional traffic channel manager to use
      * @param channelDescriptor to preload into the decoder state as the current channel.
      * @return list of modules to use for a processing chain
      */
     public static List<Module> getPrimaryModules(ChannelMapModel channelMapModel, Channel channel, AliasModel aliasModel,
-                                                 UserPreferences userPreferences, TrafficChannelManager trafficChannelManager,
+                                                 Settings settings, TrafficChannelManager trafficChannelManager,
                                                  IChannelDescriptor channelDescriptor)
     {
         List<Module> modules = new ArrayList<>();
@@ -186,11 +194,11 @@ public class DecoderFactory
                 processAM(channel, modules, aliasList, decodeConfig);
                 break;
             case DMR:
-                processDMR(channel, userPreferences, modules, aliasList, (DecodeConfigDMR)decodeConfig,
+                processDMR(channel, settings, modules, aliasList, (DecodeConfigDMR)decodeConfig,
                     trafficChannelManager, channelDescriptor);
                 break;
             case EDACS:
-                processEDACS(userPreferences, channel, modules, aliasList, decodeConfig, trafficChannelManager,
+                processEDACS(settings, channel, modules, aliasList, decodeConfig, trafficChannelManager,
                     channelDescriptor);
                 break;
             case LTR:
@@ -201,22 +209,22 @@ public class DecoderFactory
                 break;
             case MPT1327:
                 processMPT1327(channelMapModel, channel, modules, aliasList, channelType,
-                        (DecodeConfigMPT1327) decodeConfig, userPreferences);
+                        (DecodeConfigMPT1327) decodeConfig);
                 break;
             case NBFM:
                 processNBFM(channel, modules, aliasList, decodeConfig);
                 break;
             case NXDN:
-                processNXDN(channel, userPreferences, modules, aliasList, decodeConfig, trafficChannelManager, channelDescriptor);
+                processNXDN(channel, settings, modules, aliasList, decodeConfig, trafficChannelManager, channelDescriptor);
                 break;
             case PASSPORT:
                 processPassport(channel, modules, aliasList, decodeConfig);
                 break;
             case P25_PHASE1:
-                processP25Phase1(channel, userPreferences, modules, aliasList, trafficChannelManager, channelDescriptor);
+                processP25Phase1(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
             case P25_PHASE2:
-                processP25Phase2(channel, userPreferences, modules, aliasList, trafficChannelManager, channelDescriptor);
+                processP25Phase2(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
@@ -256,13 +264,13 @@ public class DecoderFactory
     /**
      * Creates decoder modules for APCO-25 Phase 2 decoder
      * @param channel configuration
-     * @param userPreferences reference
+     * @param settings reference
      * @param modules collection to add to
      * @param aliasList for the channel
      * @param trafficChannelManager from parent, if this is for a traffic channel, otherwise this can be null and it
      * will be created automatically.
      */
-    private static void processP25Phase2(Channel channel, UserPreferences userPreferences, List<Module> modules,
+    private static void processP25Phase2(Channel channel, Settings settings, List<Module> modules,
                                          AliasList aliasList, TrafficChannelManager trafficChannelManager,
                                          IChannelDescriptor channelDescriptor)
     {
@@ -302,8 +310,8 @@ public class DecoderFactory
 
         if(channel.getDecodeConfiguration() instanceof  DecodeConfigP25Phase2 configP25P2)
         {
-            P25P2AudioModule audioModule1 = new P25P2AudioModule(userPreferences, P25P2Message.TIMESLOT_1, aliasList);
-            P25P2AudioModule audioModule2 = new P25P2AudioModule(userPreferences, P25P2Message.TIMESLOT_2, aliasList);
+            P25P2AudioModule audioModule1 = new P25P2AudioModule(settings, P25P2Message.TIMESLOT_1, aliasList);
+            P25P2AudioModule audioModule2 = new P25P2AudioModule(settings, P25P2Message.TIMESLOT_2, aliasList);
             configureJMBEAudioModule(audioModule1, configP25P2);
             configureJMBEAudioModule(audioModule2, configP25P2);
             modules.add(audioModule1);
@@ -316,18 +324,18 @@ public class DecoderFactory
         {
             List<State> activeStates = new ArrayList<>();
             activeStates.add(State.CONTROL);
-            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay(), userPreferences));
+            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
         }
     }
 
     /**
      * Creates decoder modules for APCO-25 Phase 1 decoder
      * @param channel configuration
-     * @param userPreferences reference
+     * @param settings reference
      * @param modules collection to add to
      * @param aliasList for the channel
      */
-    private static void processP25Phase1(Channel channel, UserPreferences userPreferences, List<Module> modules,
+    private static void processP25Phase1(Channel channel, Settings settings, List<Module> modules,
                                          AliasList aliasList, TrafficChannelManager trafficChannelManager,
                                          IChannelDescriptor channelDescriptor)
     {
@@ -362,8 +370,9 @@ public class DecoderFactory
                 mLog.warn("Expected non-null traffic channel manager for channel " + channel.getName());
             }
 
-            P25P1AudioModule audioModule = new P25P1AudioModule(userPreferences, aliasList);
+            P25P1AudioModule audioModule = new P25P1AudioModule(settings, aliasList);
             configureJMBEAudioModule(audioModule, configP25P1);
+            audioModule.setNacFilter(configP25P1.getNacFilter());
             modules.add(audioModule);
 
             //Add a channel rotation monitor when we have multiple control channel frequencies specified
@@ -372,7 +381,7 @@ public class DecoderFactory
             {
                 List<State> activeStates = new ArrayList<>();
                 activeStates.add(State.CONTROL);
-                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay(), userPreferences));
+                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
             }
         }
     }
@@ -406,8 +415,7 @@ public class DecoderFactory
      * @param decodeConfig configuration
      */
     private static void processMPT1327(ChannelMapModel channelMapModel, Channel channel, List<Module> modules,
-                                       AliasList aliasList, ChannelType channelType, DecodeConfigMPT1327 decodeConfig,
-                                       UserPreferences userPreferences)
+                                       AliasList aliasList, ChannelType channelType, DecodeConfigMPT1327 decodeConfig)
     {
         DecodeConfigMPT1327 mptConfig = decodeConfig;
         ChannelMap channelMap = channelMapModel.getChannelMap(mptConfig.getChannelMapName());
@@ -446,7 +454,7 @@ public class DecoderFactory
         {
             List<State> activeStates = new ArrayList<>();
             activeStates.add(State.CONTROL);
-            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay(), userPreferences));
+            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
         }
     }
 
@@ -491,7 +499,7 @@ public class DecoderFactory
 
     /**
      * Creates decoder modules for an EDACS control channel or traffic channel
-     * @param userPreferences instance
+     * @param settings instance
      * @param channel configuration
      * @param modules collection to add to
      * @param aliasList for the channel
@@ -499,7 +507,7 @@ public class DecoderFactory
      * @param trafficChannelManager of the control channel, when this is a traffic channel
      * @param channelDescriptor to preload into the decoder state as the current channel
      */
-    private static void processEDACS(UserPreferences userPreferences, Channel channel, List<Module> modules,
+    private static void processEDACS(Settings settings, Channel channel, List<Module> modules,
                                      AliasList aliasList, DecodeConfiguration decodeConfig,
                                      TrafficChannelManager trafficChannelManager,
                                      IChannelDescriptor channelDescriptor)
@@ -523,7 +531,7 @@ public class DecoderFactory
                     trafficChannelManager instanceof EDACSTrafficChannelManager edacs ? edacs : null);
                 decoderState.setCurrentChannel(channelDescriptor);
                 modules.add(decoderState);
-                modules.add(new EDACSProVoiceAudioModule(userPreferences, aliasList));
+                modules.add(new EDACSProVoiceAudioModule(settings, aliasList));
             }
             else
             {
@@ -553,7 +561,7 @@ public class DecoderFactory
             {
                 List<State> activeStates = new ArrayList<>();
                 activeStates.add(State.CONTROL);
-                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay(), userPreferences));
+                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
             }
         }
     }
@@ -626,7 +634,7 @@ public class DecoderFactory
      * @param aliasList for aliases.
      * @param decodeConfig with details
      */
-    private static void processNXDN(Channel channel, UserPreferences userPreferences, List<Module> modules,
+    private static void processNXDN(Channel channel, Settings settings, List<Module> modules,
                                     AliasList aliasList, DecodeConfiguration decodeConfig,
                                     TrafficChannelManager trafficChannelManager, IChannelDescriptor channelDescriptor)
     {
@@ -638,13 +646,14 @@ public class DecoderFactory
             {
                 List<State> activeStates = new ArrayList<>();
                 activeStates.add(State.CONTROL);
-                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay(), userPreferences));
+                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
             }
 
             modules.add(new NXDNDecoder(configNXDN));
 
-            NXDNAudioModule audioModule = new NXDNAudioModule(userPreferences, aliasList);
+            NXDNAudioModule audioModule = new NXDNAudioModule(settings, aliasList);
             configureJMBEAudioModule(audioModule, configNXDN);
+            audioModule.setRanFilter(configNXDN.getEffectiveRanFilter());
             modules.add(audioModule);
 
             if(channel.getChannelType() == ChannelType.STANDARD)
@@ -708,14 +717,14 @@ public class DecoderFactory
      * changes) and so we reuse the traffic channel manager from the converted channel.
      *
      * @param channel for the DMR decoder
-     * @param userPreferences for access to JMBE audio library
+     * @param settings for access to JMBE audio library
      * @param modules list to add to
      * @param aliasList for the audio module
      * @param decodeConfig for the DMR configuration
      * @param trafficChannelManager optional traffic channel manager to re-use
      * @param channelDescriptor for the channel.
      */
-    private static void processDMR(Channel channel, UserPreferences userPreferences, List<Module> modules,
+    private static void processDMR(Channel channel, Settings settings, List<Module> modules,
                                    AliasList aliasList, DecodeConfigDMR decodeConfig,
                                    TrafficChannelManager trafficChannelManager, IChannelDescriptor channelDescriptor)
     {
@@ -794,10 +803,12 @@ public class DecoderFactory
         modules.add(state1);
         modules.add(state2);
 
-        DMRAudioModule audioModule1 = new DMRAudioModule(userPreferences, aliasList, DMRMessage.TIMESLOT_1);
-        DMRAudioModule audioModule2 = new DMRAudioModule(userPreferences, aliasList, DMRMessage.TIMESLOT_2);
+        DMRAudioModule audioModule1 = new DMRAudioModule(settings, aliasList, DMRMessage.TIMESLOT_1);
+        DMRAudioModule audioModule2 = new DMRAudioModule(settings, aliasList, DMRMessage.TIMESLOT_2);
         configureJMBEAudioModule(audioModule1, decodeConfig);
         configureJMBEAudioModule(audioModule2, decodeConfig);
+        audioModule1.setColorCodeFilter(decodeConfig.getColorCodeFilter());
+        audioModule2.setColorCodeFilter(decodeConfig.getColorCodeFilter());
         modules.add(audioModule1);
         modules.add(audioModule2);
 
@@ -807,7 +818,7 @@ public class DecoderFactory
         {
             List<State> activeStates = new ArrayList<>();
             activeStates.add(State.CONTROL);
-            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay(), userPreferences));
+            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
         }
     }
 
@@ -827,6 +838,10 @@ public class DecoderFactory
             {
                 switch(auxDecoder)
                 {
+                    case CW_ID:
+                        modules.add(new CWDecoder());
+                        modules.add(new CWDecoderState());
+                        break;
                     case DCS:
                         modules.add(new DCSDecoder());
                         modules.add(new DCSDecoderState());
@@ -842,6 +857,10 @@ public class DecoderFactory
                     case LJ_1200:
                         modules.add(new LJ1200Decoder());
                         modules.add(new LJ1200DecoderState());
+                        break;
+                    case PAGER:
+                        modules.add(new PagerDecoder());
+                        modules.add(new PagerDecoderState());
                         break;
                     case TAIT_1200:
                         modules.add(new Tait1200Decoder());
@@ -888,6 +907,9 @@ public class DecoderFactory
 
         switch(decoder)
         {
+            case CW_ID:
+                filters.add(new CWMessageFilter());
+                break;
             case DCS:
                 filters.add(new DCSMessageFilter());
                 break;
@@ -923,6 +945,9 @@ public class DecoderFactory
                 break;
             case P25_PHASE2:
                 filters.add(new P25P2MessageFilterSet());
+                break;
+            case PAGER:
+                filters.add(new PagerMessageFilter());
                 break;
             case PASSPORT:
                 filters.add(new PassportMessageFilter());
@@ -974,6 +999,14 @@ public class DecoderFactory
     }
 
     /**
+     * Copy of an access code filter, or null
+     */
+    private static AccessCodeFilter copyOf(AccessCodeFilter filter)
+    {
+        return filter != null ? filter.copy() : null;
+    }
+
+    /**
      * Creates a copy of the configuration
      */
     public static DecodeConfiguration copy(DecodeConfiguration config)
@@ -993,6 +1026,7 @@ public class DecoderFactory
                 case DMR:
                     DecodeConfigDMR originalDMR = (DecodeConfigDMR)config;
                     DecodeConfigDMR copyDMR = new DecodeConfigDMR();
+                    copyDMR.setColorCodeFilter(copyOf(originalDMR.getColorCodeFilter()));
                     transferJMBESettings(originalDMR, copyDMR);
                     return copyDMR;
                 case LTR_NET:
@@ -1023,6 +1057,22 @@ public class DecoderFactory
                     copyNBFM.setSquelchNoiseOpenThreshold(origNBFM.getSquelchNoiseOpenThreshold());
                     copyNBFM.setSquelchNoiseCloseThreshold(origNBFM.getSquelchNoiseCloseThreshold());
                     copyNBFM.setTalkgroup(origNBFM.getTalkgroup());
+                    copyNBFM.setAudioALC(origNBFM.isAudioALC());
+                    copyNBFM.setDeemphasis(origNBFM.getDeemphasis());
+                    copyNBFM.setCtcssFineResolution(origNBFM.isCtcssFineResolution());
+
+                    List<SquelchDecoderConfig> copySquelchDecoders = new ArrayList<>();
+
+                    if(origNBFM.getSquelchDecoders() != null)
+                    {
+                        for(SquelchDecoderConfig squelchDecoder : origNBFM.getSquelchDecoders())
+                        {
+                            copySquelchDecoders.add(new SquelchDecoderConfig(squelchDecoder.getSquelchType(),
+                                squelchDecoder.getValue()));
+                        }
+                    }
+
+                    copyNBFM.setSquelchDecoders(copySquelchDecoders);
                     return copyNBFM;
                 case NXDN:
                     DecodeConfigNXDN origNXDN = (DecodeConfigNXDN)config;
@@ -1030,6 +1080,7 @@ public class DecoderFactory
                     copyNXDN.setChannelMap(origNXDN.getChannelMap());
                     copyNXDN.setTransmissionMode(origNXDN.getTransmissionMode());
                     copyNXDN.setTrafficChannelPoolSize(origNXDN.getTrafficChannelPoolSize());
+                    copyNXDN.setRanFilter(copyOf(origNXDN.getRanFilter()));
                     transferJMBESettings(origNXDN, copyNXDN);
                     return copyNXDN;
                 case P25_PHASE1:
@@ -1039,6 +1090,7 @@ public class DecoderFactory
                     copyP25P1.setIgnoreEncryptedCalls(originalP25P1.getIgnoreEncryptedCalls());
                     copyP25P1.setModulation(originalP25P1.getModulation());
                     copyP25P1.setTrafficChannelPoolSize(originalP25P1.getTrafficChannelPoolSize());
+                    copyP25P1.setNacFilter(copyOf(originalP25P1.getNacFilter()));
                     transferJMBESettings(originalP25P1, copyP25P1);
                     return copyP25P1;
                 case P25_PHASE2:
