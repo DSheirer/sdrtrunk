@@ -19,6 +19,8 @@
 package io.github.dsheirer.gui.nowplaying;
 
 import com.google.common.eventbus.Subscribe;
+import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.channel.metadata.ChannelAndMetadata;
 import io.github.dsheirer.channel.metadata.ChannelMetadata;
 import io.github.dsheirer.channel.metadata.ChannelMetadataField;
@@ -35,13 +37,13 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.decoder.ChannelStateIdentifier;
 import io.github.dsheirer.identifier.decoder.DecoderLogicalChannelNameIdentifier;
 import io.github.dsheirer.module.ProcessingChain;
-import io.github.dsheirer.settings.SettingsType;
-import io.github.dsheirer.settings.Settings;
-import io.github.dsheirer.settings.identifier.TalkgroupFormatSettings;
 import io.github.dsheirer.sample.Broadcaster;
 import io.github.dsheirer.sample.Listener;
-import io.github.dsheirer.source.tuner.manager.TunerManager;
+import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.settings.SettingsType;
+import io.github.dsheirer.settings.identifier.TalkgroupFormatSettings;
 import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
+import io.github.dsheirer.source.tuner.manager.TunerManager;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -106,6 +108,7 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private final TableColumnMonitor<Row> mTableColumnMonitor;
     private Channel mUserSelectedChannel;
     private final ShowInWaterfallAction mShowInWaterfallAction;
+    private final AliasMuteAction mAliasMuteAction;
 
     /**
      * Constructs an instance.  Construct on the JavaFX application thread.
@@ -113,12 +116,14 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
      * @param iconModel for alias icons
      * @param settings for talkgroup formatting and column settings
      * @param tunerManager for showing a channel in the waterfall, or null
+     * @param aliasModel for muting and unmuting a channel's alias
      */
     public ChannelMetadataView(ChannelProcessingManager channelProcessingManager, IconModel iconModel,
-                               Settings settings, TunerManager tunerManager)
+                               Settings settings, TunerManager tunerManager, AliasModel aliasModel)
     {
         mChannelProcessingManager = channelProcessingManager;
         mShowInWaterfallAction = new ShowInWaterfallAction(channelProcessingManager, tunerManager);
+        mAliasMuteAction = new AliasMuteAction(aliasModel);
         mChannelMetadataModel = mChannelProcessingManager.getChannelMetadataModel();
         mIconModel = iconModel;
         mTalkgroupFormatSettings = settings.getTalkgroupFormatSettings();
@@ -209,6 +214,8 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     @Override
     public void removed(ChannelMetadata channelMetadata)
     {
+        mAliasMuteAction.removed(channelMetadata);
+
         Platform.runLater(() -> {
             Row row = mRowMap.remove(channelMetadata);
 
@@ -222,6 +229,11 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     @Override
     public void updated(ChannelMetadata channelMetadata, ChannelMetadataField channelMetadataField)
     {
+        if(channelMetadataField == ChannelMetadataField.USER_TO)
+        {
+            mAliasMuteAction.callUpdated(channelMetadata);
+        }
+
         Row row = mRowMap.get(channelMetadata);
 
         if(row != null)
@@ -273,6 +285,15 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
                 MenuItem viewChannel = new MenuItem("View/Edit: " + channel.getShortTitle());
                 viewChannel.setOnAction(e -> MyEventBus.getGlobalEventBus().post(new ViewChannelRequest(channel)));
                 contextMenu.getItems().add(viewChannel);
+
+                Alias alias = mAliasMuteAction.getAlias(row.getChannelMetadata(), channel);
+
+                if(alias != null)
+                {
+                    MenuItem muteItem = new MenuItem(AliasMuteAction.getMenuText(alias));
+                    muteItem.setOnAction(e -> AliasMuteAction.setMuted(alias, !AliasMuteAction.isMuted(alias)));
+                    contextMenu.getItems().add(muteItem);
+                }
 
                 if(ShowInWaterfallAction.isSupported(channel))
                 {

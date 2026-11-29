@@ -59,7 +59,7 @@ public class NowPlayingView extends SplitPane
         setOrientation(Orientation.VERTICAL);
 
         mChannelMetadataView = new ChannelMetadataView(playlistManager.getChannelProcessingManager(), iconModel,
-            settings, tunerManager);
+            settings, tunerManager, playlistManager.getAliasModel());
         mChannelDetailView = new ChannelDetailView(playlistManager.getChannelProcessingManager());
         mDecodeEventView = new DecodeEventView(iconModel, settings, playlistManager.getAliasModel());
         mMessageActivityView = new MessageActivityView(settings);
