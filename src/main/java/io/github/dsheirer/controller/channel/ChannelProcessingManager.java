@@ -479,10 +479,15 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
             request.getTrafficChannelManager(), request.getChannelDescriptor());
         processingChain.addModules(modules);
 
-        processingChain.addModule(new SignalLevelMonitor(level -> {
+        processingChain.addModule(new SignalLevelMonitor(mSettings.getTunerSettings()::isChannelSignalLevel, level -> {
             for(ChannelMetadata channelMetadata: processingChain.getChannelState().getChannelMetadata())
             {
                 channelMetadata.setSignalLevel(level);
+            }
+        }, () -> {
+            for(ChannelMetadata channelMetadata: processingChain.getChannelState().getChannelMetadata())
+            {
+                channelMetadata.clearSignalLevel();
             }
         }));
 

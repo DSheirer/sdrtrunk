@@ -34,10 +34,13 @@ public class TunerSettings extends AbstractSettings
 {
     public static final ChannelizerType DEFAULT_CHANNELIZER_TYPE = ChannelizerType.POLYPHASE;
     public static final RspDuoSelectionMode DEFAULT_RSP_DUO_TUNER_MODE = RspDuoSelectionMode.DUAL;
+    public static final boolean DEFAULT_CHANNEL_SIGNAL_LEVEL = false;
     private final static Logger mLog = LoggerFactory.getLogger(TunerSettings.class);
 
     private ChannelizerType mChannelizerType;
     private RspDuoSelectionMode mRspDuoSelectionMode;
+    //Changed on the JavaFX thread and read on the channel sample threads
+    private volatile Boolean mChannelSignalLevel;
 
     /**
      * Constructs a tuner setting with the update listener
@@ -119,6 +122,32 @@ public class TunerSettings extends AbstractSettings
     {
         mRspDuoSelectionMode = mode;
         Setting.TUNER_RSP_DUO_TUNER_MODE.put(mRspDuoSelectionMode.name());
+        notifySettingsUpdated();
+    }
+
+    /**
+     * Indicates if each channel measures its signal level for the Now Playing Signal column.
+     * @return true if enabled.  Default is false, since the measurement adds processing to every channel.
+     */
+    public boolean isChannelSignalLevel()
+    {
+        if(mChannelSignalLevel == null)
+        {
+            mChannelSignalLevel = Setting.TUNER_CHANNEL_SIGNAL_LEVEL.getBoolean(DEFAULT_CHANNEL_SIGNAL_LEVEL);
+        }
+
+        return mChannelSignalLevel;
+    }
+
+    /**
+     * Sets the enabled state for channel signal level measurement.  Running channels pick up the change without a
+     * restart.
+     * @param enabled true to measure the signal level of each channel.
+     */
+    public void setChannelSignalLevel(boolean enabled)
+    {
+        mChannelSignalLevel = enabled;
+        Setting.TUNER_CHANNEL_SIGNAL_LEVEL.putBoolean(enabled);
         notifySettingsUpdated();
     }
 }

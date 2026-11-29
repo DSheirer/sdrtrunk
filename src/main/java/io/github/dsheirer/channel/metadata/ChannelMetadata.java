@@ -112,6 +112,18 @@ public class ChannelMetadata implements Listener<IdentifierUpdateNotification>, 
     }
 
     /**
+     * Clears the channel signal level when the measurement is turned off.
+     */
+    public void clearSignalLevel()
+    {
+        if(mSignalLevel != null)
+        {
+            mSignalLevel = null;
+            broadcastUpdate(ChannelMetadataField.SIGNAL_LEVEL);
+        }
+    }
+
+    /**
      * Creates a textual description of this channel metadata.
      */
     public String getDescription()

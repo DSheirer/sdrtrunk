@@ -180,6 +180,7 @@ public enum Setting
     //Tuners
     TUNER_CHANNELIZER_TYPE(Node.SOURCE, "channelizer.type"),
     TUNER_RSP_DUO_TUNER_MODE(Node.SOURCE, "rsp.duo.tuner.mode"),
+    TUNER_CHANNEL_SIGNAL_LEVEL(Node.SOURCE, "channel.signal.level"),
 
     //Vector (SIMD) calibration
     VECTOR_CALIBRATION(Node.VECTOR_CALIBRATE, "%s"), //Argument: calibration type key

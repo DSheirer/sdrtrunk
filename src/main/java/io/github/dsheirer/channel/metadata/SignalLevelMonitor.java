@@ -18,30 +18,62 @@
  */
 package io.github.dsheirer.channel.metadata;
 
+import com.google.common.eventbus.Subscribe;
+import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
+import io.github.dsheirer.settings.SettingsType;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
+import java.util.function.LongSupplier;
 
 /**
- * Measures the average power of a channel's baseband samples once a second, in dB relative to full scale.
+ * Measures a channel's baseband power once a second, in dBFS, from the average power of the first sample buffer that
+ * arrives after each interval.  Other buffers are not processed.  The measurement only runs while the enabled supplier
+ * returns true.
+ *
+ * The level is measured on the channel's baseband output, after the channelizer, decimation and filter gain, so it's
+ * a relative level that can differ between channelizer types and channel bandwidths for the same RF signal.
  */
 public class SignalLevelMonitor extends Module implements IComplexSamplesListener
 {
     private static final long INTERVAL_MS = 1000;
 
+    private final BooleanSupplier mEnabled;
     private final DoubleConsumer mListener;
-    private double mPowerSum;
-    private long mSampleCount;
-    private long mIntervalStart;
+    private final Runnable mClearListener;
+    private final LongSupplier mClock;
+    private final Listener<ComplexSamples> mSamplesListener = this::process;
+    private final AtomicBoolean mMeasuring = new AtomicBoolean();
+    private final AtomicBoolean mRegistered = new AtomicBoolean();
+    //Claimed by the sample thread for each measurement, and set to 0 from other threads to measure on the next buffer
+    private final AtomicLong mNextMeasurement = new AtomicLong();
+    private volatile boolean mStopped;
 
     /**
-     * @param listener to receive each one-second level in dBFS
+     * @param enabled supplier that is checked for each buffer, so the measurement can be turned on or off at any time
+     * @param listener to receive each level in dBFS
+     * @param clearListener to run when the level is no longer current: the measurement is turned off, or the channel
+     * is reset or stopped
      */
-    public SignalLevelMonitor(DoubleConsumer listener)
+    public SignalLevelMonitor(BooleanSupplier enabled, DoubleConsumer listener, Runnable clearListener)
     {
+        this(enabled, listener, clearListener, System::currentTimeMillis);
+    }
+
+    /**
+     * Constructs an instance with a clock in milliseconds, for testing.
+     */
+    SignalLevelMonitor(BooleanSupplier enabled, DoubleConsumer listener, Runnable clearListener, LongSupplier clock)
+    {
+        mEnabled = enabled;
         mListener = listener;
+        mClearListener = clearListener;
+        mClock = clock;
     }
 
     /**
@@ -55,50 +87,113 @@ public class SignalLevelMonitor extends Module implements IComplexSamplesListene
     @Override
     public Listener<ComplexSamples> getComplexSamplesListener()
     {
-        return this::process;
+        return mSamplesListener;
     }
 
     private void process(ComplexSamples samples)
     {
+        if(mStopped)
+        {
+            return;
+        }
+
+        if(!mEnabled.getAsBoolean())
+        {
+            clearIfMeasuring();
+            return;
+        }
+
+        long now = mClock.getAsLong();
+        long next = mNextMeasurement.get();
+
+        //A reset from another thread between the get and the set fails the set, and the next buffer is measured
+        if(now < next || !mNextMeasurement.compareAndSet(next, now + INTERVAL_MS))
+        {
+            return;
+        }
+
         float[] i = samples.i();
         float[] q = samples.q();
 
+        if(i.length == 0)
+        {
+            mNextMeasurement.set(0);
+            return;
+        }
+
+        double powerSum = 0;
+
         for(int x = 0; x < i.length; x++)
         {
-            mPowerSum += i[x] * i[x] + q[x] * q[x];
+            powerSum += i[x] * i[x] + q[x] * q[x];
         }
 
-        mSampleCount += i.length;
-        long now = System.currentTimeMillis();
+        mMeasuring.set(true);
+        mListener.accept(toDb(powerSum / i.length));
 
-        if(mIntervalStart == 0)
+        //The setting can be turned off, or the monitor stopped, while this buffer was measured, after they cleared the
+        //level.  The level just sent is then cleared again so it doesn't stay on the channel.
+        if(mStopped || !mEnabled.getAsBoolean())
         {
-            mIntervalStart = now;
+            mMeasuring.set(false);
+            mClearListener.run();
         }
-        else if(now - mIntervalStart >= INTERVAL_MS && mSampleCount > 0)
+    }
+
+    /**
+     * Clears the level if one was sent since the last clear.  Reads before writing, since this runs for every buffer
+     * while the measurement is off.
+     */
+    private void clearIfMeasuring()
+    {
+        if(mMeasuring.get() && mMeasuring.compareAndSet(true, false))
         {
-            mListener.accept(toDb(mPowerSum / mSampleCount));
-            mPowerSum = 0;
-            mSampleCount = 0;
-            mIntervalStart = now;
+            mNextMeasurement.set(0);
+            mClearListener.run();
+        }
+    }
+
+    /**
+     * Clears the level as soon as the setting is turned off, since no buffers may arrive to notice the change.
+     */
+    @Subscribe
+    public void settingsUpdated(SettingsType settingsType)
+    {
+        if(settingsType == SettingsType.TUNER && !mEnabled.getAsBoolean())
+        {
+            clearIfMeasuring();
         }
     }
 
     @Override
     public void reset()
     {
-        mPowerSum = 0;
-        mSampleCount = 0;
-        mIntervalStart = 0;
+        clearIfMeasuring();
+        mNextMeasurement.set(0);
     }
 
     @Override
     public void start()
     {
+        mStopped = false;
+
+        if(mRegistered.compareAndSet(false, true))
+        {
+            MyEventBus.getGlobalEventBus().register(this);
+        }
     }
 
     @Override
     public void stop()
     {
+        mStopped = true;
+
+        //A chain can stop modules that it didn't start, and the event bus throws on unregistering an unknown listener
+        if(mRegistered.compareAndSet(true, false))
+        {
+            MyEventBus.getGlobalEventBus().unregister(this);
+        }
+
+        clearIfMeasuring();
     }
 }
