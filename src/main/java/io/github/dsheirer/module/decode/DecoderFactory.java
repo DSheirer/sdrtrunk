@@ -136,7 +136,6 @@ import org.slf4j.LoggerFactory;
 public class DecoderFactory
 {
     private final static Logger mLog = LoggerFactory.getLogger(DecoderFactory.class);
-    private static final double FM_CHANNEL_BANDWIDTH = 12500.0;
     private static final boolean AUDIO_FILTER_ENABLE = true;
 
     /**
@@ -206,7 +205,7 @@ public class DecoderFactory
                 processNXDN(channel, settings, modules, aliasList, decodeConfig, trafficChannelManager, channelDescriptor);
                 break;
             case PASSPORT:
-                processPassport(channel, modules, aliasList, decodeConfig);
+                processPassport(channel, modules, aliasList, (DecodeConfigPassport) decodeConfig);
                 break;
             case P25_PHASE1:
                 processP25Phase1(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
@@ -381,7 +380,7 @@ public class DecoderFactory
      * @param aliasList for the channel
      * @param decodeConfig for the channel
      */
-    private static void processPassport(Channel channel, List<Module> modules, AliasList aliasList, DecodeConfiguration decodeConfig) {
+    private static void processPassport(Channel channel, List<Module> modules, AliasList aliasList, DecodeConfigPassport decodeConfig) {
         modules.add(new PassportDecoder(decodeConfig));
         modules.add(new PassportDecoderState());
         List<AbstractAudioFilter> filterList = new ArrayList<>();
@@ -389,7 +388,7 @@ public class DecoderFactory
         modules.add(new AudioModule(aliasList, filterList));
         if(channel.getSourceConfiguration().getSourceType() == SourceType.TUNER)
         {
-            modules.add(new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH));
+            modules.add(new FMDemodulatorModule(decodeConfig.getChannelBandwidth()));
         }
     }
 
@@ -422,7 +421,7 @@ public class DecoderFactory
         SourceType sourceType = channel.getSourceConfiguration().getSourceType();
         if(sourceType == SourceType.TUNER || sourceType == SourceType.TUNER_MULTIPLE_FREQUENCIES)
         {
-            modules.add(new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH));
+            modules.add(new FMDemodulatorModule(decodeConfig.getChannelBandwidth()));
         }
 
         if(channelType == ChannelType.STANDARD)
@@ -461,7 +460,7 @@ public class DecoderFactory
         modules.add(new AudioModule(aliasList, filterList));
         if(channel.getSourceConfiguration().getSourceType() == SourceType.TUNER)
         {
-            modules.add(new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH));
+            modules.add(new FMDemodulatorModule(decodeConfig.getChannelBandwidth()));
         }
     }
 
@@ -481,7 +480,7 @@ public class DecoderFactory
         modules.add(new AudioModule(aliasList, filterList));
         if(channel.getSourceConfiguration().getSourceType() == SourceType.TUNER)
         {
-            modules.add(new FMDemodulatorModule(FM_CHANNEL_BANDWIDTH));
+            modules.add(new FMDemodulatorModule(decodeConfig.getChannelBandwidth()));
         }
     }
 
@@ -947,11 +946,13 @@ public class DecoderFactory
                     DecodeConfigLTRNet originalLTRNet = (DecodeConfigLTRNet)config;
                     DecodeConfigLTRNet copyLTRNet = new DecodeConfigLTRNet();
                     copyLTRNet.setMessageDirection(originalLTRNet.getMessageDirection());
+                    copyLTRNet.setBandwidth(originalLTRNet.getBandwidth());
                     return copyLTRNet;
                 case LTR:
                     DecodeConfigLTRStandard originalLTRStandard = (DecodeConfigLTRStandard)config;
                     DecodeConfigLTRStandard copyLTRStandard = new DecodeConfigLTRStandard();
                     copyLTRStandard.setMessageDirection(originalLTRStandard.getMessageDirection());
+                    copyLTRStandard.setBandwidth(originalLTRStandard.getBandwidth());
                     return copyLTRStandard;
                 case MPT1327:
                     DecodeConfigMPT1327 originalMPT = (DecodeConfigMPT1327)config;
@@ -960,6 +961,7 @@ public class DecoderFactory
                     copyMPT.setChannelMapName(originalMPT.getChannelMapName());
                     copyMPT.setSync(originalMPT.getSync());
                     copyMPT.setTrafficChannelPoolSize(originalMPT.getTrafficChannelPoolSize());
+                    copyMPT.setBandwidth(originalMPT.getBandwidth());
                     return copyMPT;
                 case NBFM:
                     DecodeConfigNBFM origNBFM = (DecodeConfigNBFM)config;
@@ -1005,7 +1007,9 @@ public class DecoderFactory
                     }
                     return copyP25P2;
                 case PASSPORT:
-                    return new DecodeConfigPassport();
+                    DecodeConfigPassport copyPassport = new DecodeConfigPassport();
+                    copyPassport.setBandwidth(((DecodeConfigPassport)config).getBandwidth());
+                    return copyPassport;
                 default:
                     throw new IllegalArgumentException("Unrecognized decoder configuration type:" + config.getDecoderType());
             }

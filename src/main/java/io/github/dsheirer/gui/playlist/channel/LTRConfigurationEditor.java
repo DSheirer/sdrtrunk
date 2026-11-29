@@ -65,6 +65,7 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
     private TitledPane mRecordPane;
     private TitledPane mSourcePane;
     private SegmentedButton mDirectionButton;
+    private FMChannelBandwidthButton mBandwidthButton;
     private SourceConfigurationEditor mSourceConfigurationEditor;
     private AuxDecoderConfigurationEditor mAuxDecoderConfigurationEditor;
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
@@ -117,6 +118,8 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
                 //again when the pane is expanded.  This state is detected by a null selected toggle.
                 if(newValue)
                 {
+                    getBandwidthButton().reselect();
+
                     if(getDirectionButton().getToggleGroup().getSelectedToggle() == null)
                     {
                         if(getItem().getDecodeConfiguration() instanceof DecodeConfigLTRStandard)
@@ -145,6 +148,7 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
             GridPane gridPane = new GridPane();
             gridPane.setPadding(new Insets(10,10,10,10));
             gridPane.setHgap(10);
+            gridPane.setVgap(10);
 
             Label directionLabel = new Label("Direction");
             AccessibilityUtil.labelGroup(directionLabel, getDirectionButton());
@@ -158,6 +162,15 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
             Label instructions = new Label("OSW: repeater output signaling (default).  ISW: repeater input signaling");
             GridPane.setConstraints(instructions, 2, 0);
             gridPane.getChildren().addAll(instructions);
+
+            Label bandwidthLabel = new Label("Channel Bandwidth");
+            AccessibilityUtil.labelGroup(bandwidthLabel, getBandwidthButton());
+            GridPane.setHalignment(bandwidthLabel, HPos.LEFT);
+            GridPane.setConstraints(bandwidthLabel, 0, 1);
+            gridPane.getChildren().add(bandwidthLabel);
+
+            GridPane.setConstraints(getBandwidthButton(), 1, 1);
+            gridPane.getChildren().add(getBandwidthButton());
 
             mDecoderPane.setContent(gridPane);
         }
@@ -275,6 +288,16 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
         return mDirectionButton;
     }
 
+    private FMChannelBandwidthButton getBandwidthButton()
+    {
+        if(mBandwidthButton == null)
+        {
+            mBandwidthButton = new FMChannelBandwidthButton(modifiedProperty());
+        }
+
+        return mBandwidthButton;
+    }
+
     private RecordConfigurationEditor getRecordConfigurationEditor()
     {
         if(mRecordConfigurationEditor == null)
@@ -296,6 +319,8 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
         if(config instanceof DecodeConfigLTRStandard)
         {
             getDirectionButton().setDisable(false);
+            getBandwidthButton().setDisable(false);
+            getBandwidthButton().setBandwidth(((DecodeConfigLTRStandard)config).getBandwidth());
             DecodeConfigLTRStandard decodeConfig = (DecodeConfigLTRStandard)config;
             MessageDirection direction = decodeConfig.getMessageDirection();
 
@@ -312,6 +337,8 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
         else
         {
             getDirectionButton().setDisable(true);
+            getBandwidthButton().setDisable(true);
+            getBandwidthButton().setBandwidth(null);
 
             for(Toggle toggle: getDirectionButton().getToggleGroup().getToggles())
             {
@@ -342,6 +369,7 @@ public class LTRConfigurationEditor extends ChannelConfigurationEditor
         }
 
         config.setMessageDirection(messageDirection);
+        config.setBandwidth(getBandwidthButton().getBandwidth());
         getItem().setDecodeConfiguration(config);
     }
 
