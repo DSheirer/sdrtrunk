@@ -18,6 +18,10 @@
  */
 package io.github.dsheirer.dsp.fft;
 
+import static jdk.incubator.vector.VectorOperators.ADD;
+import static jdk.incubator.vector.VectorOperators.MUL;
+import static jdk.incubator.vector.VectorOperators.SUB;
+
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
 
@@ -32,6 +36,12 @@ import jdk.incubator.vector.VectorSpecies;
  * exp(-j2pi nk/N) kernel and is unscaled.  Twiddle factors are calculated in double precision.
  *
  * Instances keep no per-transform state and allocate nothing per transform: the caller provides the work strips.
+ *
+ * The arithmetic is lanewise(ADD, SUB or MUL, vector) rather than add(), sub() and mul().  Those are final methods of
+ * FloatVector, so their call into the width's implementation is one call site, and one type profile, shared by every
+ * vector width in the JVM.  Once another width has run, a kernel that the JIT compiles without a profile of its own
+ * can inline both widths there and box every vector.  lanewise() is implemented by each width's class, so these call
+ * sites only see this width.  Scalars are broadcast to vectors once, before the loop.
  */
 class ColumnFFT256
 {
@@ -246,8 +256,8 @@ class ColumnFFT256
             FloatVector aq = FloatVector.fromArray(SPECIES, xq, offset + n);
             FloatVector bi = FloatVector.fromArray(SPECIES, wi, wOffset + n);
             FloatVector bq = FloatVector.fromArray(SPECIES, wq, wOffset + n);
-            ai.mul(bi).sub(aq.mul(bq)).intoArray(xi, offset + n);
-            ai.mul(bq).add(aq.mul(bi)).intoArray(xq, offset + n);
+            ai.lanewise(MUL, bi).lanewise(SUB, aq.lanewise(MUL, bq)).intoArray(xi, offset + n);
+            ai.lanewise(MUL, bq).lanewise(ADD, aq.lanewise(MUL, bi)).intoArray(xq, offset + n);
         }
     }
 
@@ -327,18 +337,20 @@ class ColumnFFT256
     {
         int i1 = in + is;
         int o1 = out + os;
+        FloatVector w1iv = FloatVector.broadcast(SPECIES, w1i);
+        FloatVector w1qv = FloatVector.broadcast(SPECIES, w1q);
         for(int c = 0; c < width; c += LANES)
         {
             FloatVector a0i = FloatVector.fromArray(SPECIES, xi, in + c);
             FloatVector a0q = FloatVector.fromArray(SPECIES, xq, in + c);
             FloatVector a1i = FloatVector.fromArray(SPECIES, xi, i1 + c);
             FloatVector a1q = FloatVector.fromArray(SPECIES, xq, i1 + c);
-            a0i.add(a1i).intoArray(yi, out + c);
-            a0q.add(a1q).intoArray(yq, out + c);
-            FloatVector di = a0i.sub(a1i);
-            FloatVector dq = a0q.sub(a1q);
-            di.mul(w1i).sub(dq.mul(w1q)).intoArray(yi, o1 + c);
-            di.mul(w1q).add(dq.mul(w1i)).intoArray(yq, o1 + c);
+            a0i.lanewise(ADD, a1i).intoArray(yi, out + c);
+            a0q.lanewise(ADD, a1q).intoArray(yq, out + c);
+            FloatVector di = a0i.lanewise(SUB, a1i);
+            FloatVector dq = a0q.lanewise(SUB, a1q);
+            di.lanewise(MUL, w1iv).lanewise(SUB, dq.lanewise(MUL, w1qv)).intoArray(yi, o1 + c);
+            di.lanewise(MUL, w1qv).lanewise(ADD, dq.lanewise(MUL, w1iv)).intoArray(yq, o1 + c);
         }
 
     }
@@ -352,6 +364,12 @@ class ColumnFFT256
         int i2 = i1 + is;
         int o1 = out + os;
         int o2 = o1 + os;
+        FloatVector w1iv = FloatVector.broadcast(SPECIES, w1i);
+        FloatVector w1qv = FloatVector.broadcast(SPECIES, w1q);
+        FloatVector w2iv = FloatVector.broadcast(SPECIES, w2i);
+        FloatVector w2qv = FloatVector.broadcast(SPECIES, w2q);
+        FloatVector s3 = FloatVector.broadcast(SPECIES, S3);
+        FloatVector c3 = FloatVector.broadcast(SPECIES, C3);
         for(int c = 0; c < width; c += LANES)
         {
             FloatVector a0i = FloatVector.fromArray(SPECIES, xi, in + c);
@@ -360,22 +378,22 @@ class ColumnFFT256
             FloatVector a1q = FloatVector.fromArray(SPECIES, xq, i1 + c);
             FloatVector a2i = FloatVector.fromArray(SPECIES, xi, i2 + c);
             FloatVector a2q = FloatVector.fromArray(SPECIES, xq, i2 + c);
-            FloatVector t1i = a1i.add(a2i);
-            FloatVector t1q = a1q.add(a2q);
-            FloatVector t2i = a1i.sub(a2i).mul(S3);
-            FloatVector t2q = a1q.sub(a2q).mul(S3);
-            a0i.add(t1i).intoArray(yi, out + c);
-            a0q.add(t1q).intoArray(yq, out + c);
-            FloatVector bi = t1i.mul(C3).add(a0i);
-            FloatVector bq = t1q.mul(C3).add(a0q);
-            FloatVector x1i = bi.add(t2q);
-            FloatVector x1q = bq.sub(t2i);
-            FloatVector x2i = bi.sub(t2q);
-            FloatVector x2q = bq.add(t2i);
-            x1i.mul(w1i).sub(x1q.mul(w1q)).intoArray(yi, o1 + c);
-            x1i.mul(w1q).add(x1q.mul(w1i)).intoArray(yq, o1 + c);
-            x2i.mul(w2i).sub(x2q.mul(w2q)).intoArray(yi, o2 + c);
-            x2i.mul(w2q).add(x2q.mul(w2i)).intoArray(yq, o2 + c);
+            FloatVector t1i = a1i.lanewise(ADD, a2i);
+            FloatVector t1q = a1q.lanewise(ADD, a2q);
+            FloatVector t2i = a1i.lanewise(SUB, a2i).lanewise(MUL, s3);
+            FloatVector t2q = a1q.lanewise(SUB, a2q).lanewise(MUL, s3);
+            a0i.lanewise(ADD, t1i).intoArray(yi, out + c);
+            a0q.lanewise(ADD, t1q).intoArray(yq, out + c);
+            FloatVector bi = t1i.lanewise(MUL, c3).lanewise(ADD, a0i);
+            FloatVector bq = t1q.lanewise(MUL, c3).lanewise(ADD, a0q);
+            FloatVector x1i = bi.lanewise(ADD, t2q);
+            FloatVector x1q = bq.lanewise(SUB, t2i);
+            FloatVector x2i = bi.lanewise(SUB, t2q);
+            FloatVector x2q = bq.lanewise(ADD, t2i);
+            x1i.lanewise(MUL, w1iv).lanewise(SUB, x1q.lanewise(MUL, w1qv)).intoArray(yi, o1 + c);
+            x1i.lanewise(MUL, w1qv).lanewise(ADD, x1q.lanewise(MUL, w1iv)).intoArray(yq, o1 + c);
+            x2i.lanewise(MUL, w2iv).lanewise(SUB, x2q.lanewise(MUL, w2qv)).intoArray(yi, o2 + c);
+            x2i.lanewise(MUL, w2qv).lanewise(ADD, x2q.lanewise(MUL, w2iv)).intoArray(yq, o2 + c);
         }
 
     }
@@ -401,22 +419,22 @@ class ColumnFFT256
             FloatVector a2q = FloatVector.fromArray(SPECIES, xq, i2 + c);
             FloatVector a3i = FloatVector.fromArray(SPECIES, xi, i3 + c);
             FloatVector a3q = FloatVector.fromArray(SPECIES, xq, i3 + c);
-            FloatVector t0i = a0i.add(a2i);
-            FloatVector t0q = a0q.add(a2q);
-            FloatVector t1i = a0i.sub(a2i);
-            FloatVector t1q = a0q.sub(a2q);
-            FloatVector t2i = a1i.add(a3i);
-            FloatVector t2q = a1q.add(a3q);
-            FloatVector t3i = a1q.sub(a3q);
-            FloatVector t3q = a3i.sub(a1i);
-            t0i.add(t2i).intoArray(yi, out + c);
-            t0q.add(t2q).intoArray(yq, out + c);
-            t1i.add(t3i).intoArray(yi, o1 + c);
-            t1q.add(t3q).intoArray(yq, o1 + c);
-            t0i.sub(t2i).intoArray(yi, o2 + c);
-            t0q.sub(t2q).intoArray(yq, o2 + c);
-            t1i.sub(t3i).intoArray(yi, o3 + c);
-            t1q.sub(t3q).intoArray(yq, o3 + c);
+            FloatVector t0i = a0i.lanewise(ADD, a2i);
+            FloatVector t0q = a0q.lanewise(ADD, a2q);
+            FloatVector t1i = a0i.lanewise(SUB, a2i);
+            FloatVector t1q = a0q.lanewise(SUB, a2q);
+            FloatVector t2i = a1i.lanewise(ADD, a3i);
+            FloatVector t2q = a1q.lanewise(ADD, a3q);
+            FloatVector t3i = a1q.lanewise(SUB, a3q);
+            FloatVector t3q = a3i.lanewise(SUB, a1i);
+            t0i.lanewise(ADD, t2i).intoArray(yi, out + c);
+            t0q.lanewise(ADD, t2q).intoArray(yq, out + c);
+            t1i.lanewise(ADD, t3i).intoArray(yi, o1 + c);
+            t1q.lanewise(ADD, t3q).intoArray(yq, o1 + c);
+            t0i.lanewise(SUB, t2i).intoArray(yi, o2 + c);
+            t0q.lanewise(SUB, t2q).intoArray(yq, o2 + c);
+            t1i.lanewise(SUB, t3i).intoArray(yi, o3 + c);
+            t1q.lanewise(SUB, t3q).intoArray(yq, o3 + c);
         }
 
     }
@@ -432,6 +450,12 @@ class ColumnFFT256
         int o1 = out + os;
         int o2 = o1 + os;
         int o3 = o2 + os;
+        FloatVector w1iv = FloatVector.broadcast(SPECIES, w1i);
+        FloatVector w1qv = FloatVector.broadcast(SPECIES, w1q);
+        FloatVector w2iv = FloatVector.broadcast(SPECIES, w2i);
+        FloatVector w2qv = FloatVector.broadcast(SPECIES, w2q);
+        FloatVector w3iv = FloatVector.broadcast(SPECIES, w3i);
+        FloatVector w3qv = FloatVector.broadcast(SPECIES, w3q);
         for(int c = 0; c < width; c += LANES)
         {
             FloatVector a0i = FloatVector.fromArray(SPECIES, xi, in + c);
@@ -442,28 +466,28 @@ class ColumnFFT256
             FloatVector a2q = FloatVector.fromArray(SPECIES, xq, i2 + c);
             FloatVector a3i = FloatVector.fromArray(SPECIES, xi, i3 + c);
             FloatVector a3q = FloatVector.fromArray(SPECIES, xq, i3 + c);
-            FloatVector t0i = a0i.add(a2i);
-            FloatVector t0q = a0q.add(a2q);
-            FloatVector t1i = a0i.sub(a2i);
-            FloatVector t1q = a0q.sub(a2q);
-            FloatVector t2i = a1i.add(a3i);
-            FloatVector t2q = a1q.add(a3q);
-            FloatVector t3i = a1q.sub(a3q);
-            FloatVector t3q = a3i.sub(a1i);
-            t0i.add(t2i).intoArray(yi, out + c);
-            t0q.add(t2q).intoArray(yq, out + c);
-            FloatVector x1i = t1i.add(t3i);
-            FloatVector x1q = t1q.add(t3q);
-            FloatVector x2i = t0i.sub(t2i);
-            FloatVector x2q = t0q.sub(t2q);
-            FloatVector x3i = t1i.sub(t3i);
-            FloatVector x3q = t1q.sub(t3q);
-            x1i.mul(w1i).sub(x1q.mul(w1q)).intoArray(yi, o1 + c);
-            x1i.mul(w1q).add(x1q.mul(w1i)).intoArray(yq, o1 + c);
-            x2i.mul(w2i).sub(x2q.mul(w2q)).intoArray(yi, o2 + c);
-            x2i.mul(w2q).add(x2q.mul(w2i)).intoArray(yq, o2 + c);
-            x3i.mul(w3i).sub(x3q.mul(w3q)).intoArray(yi, o3 + c);
-            x3i.mul(w3q).add(x3q.mul(w3i)).intoArray(yq, o3 + c);
+            FloatVector t0i = a0i.lanewise(ADD, a2i);
+            FloatVector t0q = a0q.lanewise(ADD, a2q);
+            FloatVector t1i = a0i.lanewise(SUB, a2i);
+            FloatVector t1q = a0q.lanewise(SUB, a2q);
+            FloatVector t2i = a1i.lanewise(ADD, a3i);
+            FloatVector t2q = a1q.lanewise(ADD, a3q);
+            FloatVector t3i = a1q.lanewise(SUB, a3q);
+            FloatVector t3q = a3i.lanewise(SUB, a1i);
+            t0i.lanewise(ADD, t2i).intoArray(yi, out + c);
+            t0q.lanewise(ADD, t2q).intoArray(yq, out + c);
+            FloatVector x1i = t1i.lanewise(ADD, t3i);
+            FloatVector x1q = t1q.lanewise(ADD, t3q);
+            FloatVector x2i = t0i.lanewise(SUB, t2i);
+            FloatVector x2q = t0q.lanewise(SUB, t2q);
+            FloatVector x3i = t1i.lanewise(SUB, t3i);
+            FloatVector x3q = t1q.lanewise(SUB, t3q);
+            x1i.lanewise(MUL, w1iv).lanewise(SUB, x1q.lanewise(MUL, w1qv)).intoArray(yi, o1 + c);
+            x1i.lanewise(MUL, w1qv).lanewise(ADD, x1q.lanewise(MUL, w1iv)).intoArray(yq, o1 + c);
+            x2i.lanewise(MUL, w2iv).lanewise(SUB, x2q.lanewise(MUL, w2qv)).intoArray(yi, o2 + c);
+            x2i.lanewise(MUL, w2qv).lanewise(ADD, x2q.lanewise(MUL, w2iv)).intoArray(yq, o2 + c);
+            x3i.lanewise(MUL, w3iv).lanewise(SUB, x3q.lanewise(MUL, w3qv)).intoArray(yi, o3 + c);
+            x3i.lanewise(MUL, w3qv).lanewise(ADD, x3q.lanewise(MUL, w3iv)).intoArray(yq, o3 + c);
         }
 
     }
@@ -482,6 +506,19 @@ class ColumnFFT256
         int o2 = o1 + os;
         int o3 = o2 + os;
         int o4 = o3 + os;
+        FloatVector w1iv = FloatVector.broadcast(SPECIES, w1i);
+        FloatVector w1qv = FloatVector.broadcast(SPECIES, w1q);
+        FloatVector w2iv = FloatVector.broadcast(SPECIES, w2i);
+        FloatVector w2qv = FloatVector.broadcast(SPECIES, w2q);
+        FloatVector w3iv = FloatVector.broadcast(SPECIES, w3i);
+        FloatVector w3qv = FloatVector.broadcast(SPECIES, w3q);
+        FloatVector w4iv = FloatVector.broadcast(SPECIES, w4i);
+        FloatVector w4qv = FloatVector.broadcast(SPECIES, w4q);
+        FloatVector c51 = FloatVector.broadcast(SPECIES, C51);
+        FloatVector c52 = FloatVector.broadcast(SPECIES, C52);
+        FloatVector s51 = FloatVector.broadcast(SPECIES, S51);
+        FloatVector s52 = FloatVector.broadcast(SPECIES, S52);
+        FloatVector minusS51 = FloatVector.broadcast(SPECIES, -S51);
         for(int c = 0; c < width; c += LANES)
         {
             FloatVector a0i = FloatVector.fromArray(SPECIES, xi, in + c);
@@ -494,40 +531,40 @@ class ColumnFFT256
             FloatVector a3q = FloatVector.fromArray(SPECIES, xq, i3 + c);
             FloatVector a4i = FloatVector.fromArray(SPECIES, xi, i4 + c);
             FloatVector a4q = FloatVector.fromArray(SPECIES, xq, i4 + c);
-            FloatVector t1i = a1i.add(a4i);
-            FloatVector t1q = a1q.add(a4q);
-            FloatVector t2i = a2i.add(a3i);
-            FloatVector t2q = a2q.add(a3q);
-            FloatVector t3i = a1i.sub(a4i);
-            FloatVector t3q = a1q.sub(a4q);
-            FloatVector t4i = a2i.sub(a3i);
-            FloatVector t4q = a2q.sub(a3q);
-            a0i.add(t1i).add(t2i).intoArray(yi, out + c);
-            a0q.add(t1q).add(t2q).intoArray(yq, out + c);
-            FloatVector b1i = t2i.mul(C52).add(t1i.mul(C51).add(a0i));
-            FloatVector b1q = t2q.mul(C52).add(t1q.mul(C51).add(a0q));
-            FloatVector b2i = t2i.mul(C51).add(t1i.mul(C52).add(a0i));
-            FloatVector b2q = t2q.mul(C51).add(t1q.mul(C52).add(a0q));
-            FloatVector d1i = t4i.mul(S52).add(t3i.mul(S51));
-            FloatVector d1q = t4q.mul(S52).add(t3q.mul(S51));
-            FloatVector d2i = t4i.mul(-S51).add(t3i.mul(S52));
-            FloatVector d2q = t4q.mul(-S51).add(t3q.mul(S52));
-            FloatVector x1i = b1i.add(d1q);
-            FloatVector x1q = b1q.sub(d1i);
-            FloatVector x4i = b1i.sub(d1q);
-            FloatVector x4q = b1q.add(d1i);
-            FloatVector x2i = b2i.add(d2q);
-            FloatVector x2q = b2q.sub(d2i);
-            FloatVector x3i = b2i.sub(d2q);
-            FloatVector x3q = b2q.add(d2i);
-            x1i.mul(w1i).sub(x1q.mul(w1q)).intoArray(yi, o1 + c);
-            x1i.mul(w1q).add(x1q.mul(w1i)).intoArray(yq, o1 + c);
-            x2i.mul(w2i).sub(x2q.mul(w2q)).intoArray(yi, o2 + c);
-            x2i.mul(w2q).add(x2q.mul(w2i)).intoArray(yq, o2 + c);
-            x3i.mul(w3i).sub(x3q.mul(w3q)).intoArray(yi, o3 + c);
-            x3i.mul(w3q).add(x3q.mul(w3i)).intoArray(yq, o3 + c);
-            x4i.mul(w4i).sub(x4q.mul(w4q)).intoArray(yi, o4 + c);
-            x4i.mul(w4q).add(x4q.mul(w4i)).intoArray(yq, o4 + c);
+            FloatVector t1i = a1i.lanewise(ADD, a4i);
+            FloatVector t1q = a1q.lanewise(ADD, a4q);
+            FloatVector t2i = a2i.lanewise(ADD, a3i);
+            FloatVector t2q = a2q.lanewise(ADD, a3q);
+            FloatVector t3i = a1i.lanewise(SUB, a4i);
+            FloatVector t3q = a1q.lanewise(SUB, a4q);
+            FloatVector t4i = a2i.lanewise(SUB, a3i);
+            FloatVector t4q = a2q.lanewise(SUB, a3q);
+            a0i.lanewise(ADD, t1i).lanewise(ADD, t2i).intoArray(yi, out + c);
+            a0q.lanewise(ADD, t1q).lanewise(ADD, t2q).intoArray(yq, out + c);
+            FloatVector b1i = t2i.lanewise(MUL, c52).lanewise(ADD, t1i.lanewise(MUL, c51).lanewise(ADD, a0i));
+            FloatVector b1q = t2q.lanewise(MUL, c52).lanewise(ADD, t1q.lanewise(MUL, c51).lanewise(ADD, a0q));
+            FloatVector b2i = t2i.lanewise(MUL, c51).lanewise(ADD, t1i.lanewise(MUL, c52).lanewise(ADD, a0i));
+            FloatVector b2q = t2q.lanewise(MUL, c51).lanewise(ADD, t1q.lanewise(MUL, c52).lanewise(ADD, a0q));
+            FloatVector d1i = t4i.lanewise(MUL, s52).lanewise(ADD, t3i.lanewise(MUL, s51));
+            FloatVector d1q = t4q.lanewise(MUL, s52).lanewise(ADD, t3q.lanewise(MUL, s51));
+            FloatVector d2i = t4i.lanewise(MUL, minusS51).lanewise(ADD, t3i.lanewise(MUL, s52));
+            FloatVector d2q = t4q.lanewise(MUL, minusS51).lanewise(ADD, t3q.lanewise(MUL, s52));
+            FloatVector x1i = b1i.lanewise(ADD, d1q);
+            FloatVector x1q = b1q.lanewise(SUB, d1i);
+            FloatVector x4i = b1i.lanewise(SUB, d1q);
+            FloatVector x4q = b1q.lanewise(ADD, d1i);
+            FloatVector x2i = b2i.lanewise(ADD, d2q);
+            FloatVector x2q = b2q.lanewise(SUB, d2i);
+            FloatVector x3i = b2i.lanewise(SUB, d2q);
+            FloatVector x3q = b2q.lanewise(ADD, d2i);
+            x1i.lanewise(MUL, w1iv).lanewise(SUB, x1q.lanewise(MUL, w1qv)).intoArray(yi, o1 + c);
+            x1i.lanewise(MUL, w1qv).lanewise(ADD, x1q.lanewise(MUL, w1iv)).intoArray(yq, o1 + c);
+            x2i.lanewise(MUL, w2iv).lanewise(SUB, x2q.lanewise(MUL, w2qv)).intoArray(yi, o2 + c);
+            x2i.lanewise(MUL, w2qv).lanewise(ADD, x2q.lanewise(MUL, w2iv)).intoArray(yq, o2 + c);
+            x3i.lanewise(MUL, w3iv).lanewise(SUB, x3q.lanewise(MUL, w3qv)).intoArray(yi, o3 + c);
+            x3i.lanewise(MUL, w3qv).lanewise(ADD, x3q.lanewise(MUL, w3iv)).intoArray(yq, o3 + c);
+            x4i.lanewise(MUL, w4iv).lanewise(SUB, x4q.lanewise(MUL, w4qv)).intoArray(yi, o4 + c);
+            x4i.lanewise(MUL, w4qv).lanewise(ADD, x4q.lanewise(MUL, w4iv)).intoArray(yq, o4 + c);
         }
 
     }
