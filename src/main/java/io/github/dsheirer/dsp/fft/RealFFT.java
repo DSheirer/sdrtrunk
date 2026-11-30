@@ -51,7 +51,7 @@ public class RealFFT
     private final float[] mOdd;
     private final FloatFFT_1D mJTransforms;
     /**
-     * Vector width in bits (128, 256 or 512) when the complex FFT is the vector four-step FFT, which also uses the
+     * Vector width in bits (64, 128, 256 or 512) when the complex FFT is the vector four-step FFT, which also uses the
      * vector data moves and split step of the same width, or 0.  Below the four-step size the complex FFT is the scalar
      * mixed radix FFT, and the few vector iterations per call would only be slow to compile.
      */
@@ -115,6 +115,10 @@ public class RealFFT
         else if(mFFT instanceof VectorComplexFFT128 && half >= VectorComplexFFT128.MINIMUM_FOUR_STEP_SIZE)
         {
             mVectorWidth = 128;
+        }
+        else if(mFFT instanceof VectorComplexFFT64 && half >= VectorComplexFFT64.MINIMUM_FOUR_STEP_SIZE)
+        {
+            mVectorWidth = 64;
         }
         else
         {
@@ -192,6 +196,14 @@ public class RealFFT
             return;
         }
 
+        if(mVectorWidth == 64)
+        {
+            VectorMoves64.deinterleave(samples, 0, even, odd, 0, half);
+            forward(even, odd);
+            VectorMoves64.interleave(even, odd, 0, 1.0f, samples, 0, half);
+            return;
+        }
+
         for(int n = 0; n < half; n++)
         {
             even[n] = samples[2 * n];
@@ -238,6 +250,10 @@ public class RealFFT
         else if(mVectorWidth == 128)
         {
             k = VectorMoves128.realSplit(even, odd, cos, sin, half);
+        }
+        else if(mVectorWidth == 64)
+        {
+            k = VectorMoves64.realSplit(even, odd, cos, sin, half);
         }
 
         for(; k <= half / 2; k++)

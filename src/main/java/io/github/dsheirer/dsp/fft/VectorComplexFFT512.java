@@ -38,9 +38,9 @@ import jdk.incubator.vector.FloatVector;
  * The inverse is the forward transform with the inphase and quadrature parts swapped on the way in and out.
  *
  * 512-bit vectors (FloatVector.SPECIES_512).  VectorComplexFFT, ColumnFFT and VectorMoves have a copy for each of
- * 128, 256 and 512-bit vectors, and calibration selects the fastest width for the CPU (ComplexFFTCalibration).
+ * 64, 128, 256 and 512-bit vectors, and calibration selects the fastest width for the CPU (ComplexFFTCalibration).
  * The vector species has to be a constant for the vector operations to compile to SIMD instructions, so each width
- * is its own class.  Keep the copies the same apart from the width.
+ * is its own class.  Keep the copies the same apart from the width (and isVectorSupported() of the 64-bit copy).
  */
 public class VectorComplexFFT512 extends ComplexFFT
 {
@@ -103,8 +103,8 @@ public class VectorComplexFFT512 extends ComplexFFT
     /**
      * Indicates if the CPU runs 512-bit vectors natively: its preferred vector is at least 512 bits.  A vector wider
      * than the CPU's is emulated and many times slower.  The factory and the calibration use the scalar FFT where no
-     * width is supported, including 64-bit vectors (as on 32-bit ARM), where the vector FFT has little to gain over
-     * the mixed radix FFT and the 32-bit ARM JVM (JDK 27) crashes or miscalculates in the compiled butterflies.
+     * width is supported, including where the preferred vector is 64 bits (as on 32-bit ARM, see
+     * VectorComplexFFT64.isVectorSupported()).
      */
     public static boolean isVectorSupported()
     {

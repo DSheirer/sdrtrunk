@@ -53,6 +53,8 @@ public class ComplexFFTTest
     {
         SCALAR(Implementation.SCALAR),
         SCALAR_JTRANSFORMS(Implementation.SCALAR),
+        VECTOR_64(Implementation.VECTOR_SIMD_64),
+        VECTOR_64_FOUR_STEP(Implementation.VECTOR_SIMD_64),
         VECTOR_128(Implementation.VECTOR_SIMD_128),
         VECTOR_128_FOUR_STEP(Implementation.VECTOR_SIMD_128),
         VECTOR_256(Implementation.VECTOR_SIMD_256),
@@ -74,6 +76,8 @@ public class ComplexFFTTest
                 case SCALAR -> ComplexFFTFactory.getComplexFFT(Implementation.SCALAR, size);
                 case SCALAR_JTRANSFORMS -> ComplexFFTFactory.getComplexFFT(Implementation.SCALAR, size,
                     ComplexFFTFactory.Scalar.JTRANSFORMS);
+                case VECTOR_64 -> new VectorComplexFFT64(size);
+                case VECTOR_64_FOUR_STEP -> new VectorComplexFFT64(size, true);
                 case VECTOR_128 -> new VectorComplexFFT128(size);
                 case VECTOR_128_FOUR_STEP -> new VectorComplexFFT128(size, true);
                 case VECTOR_256 -> new VectorComplexFFT256(size);
@@ -103,6 +107,7 @@ public class ComplexFFTTest
         {
             return switch(mImplementation)
             {
+                case VECTOR_SIMD_64 -> VectorComplexFFT64.isVectorSupported();
                 case VECTOR_SIMD_128 -> VectorComplexFFT128.isVectorSupported();
                 case VECTOR_SIMD_256 -> VectorComplexFFT256.isVectorSupported();
                 case VECTOR_SIMD_512 -> VectorComplexFFT512.isVectorSupported();
@@ -514,6 +519,22 @@ public class ComplexFFTTest
         assumeTrue(VectorComplexFFT128.isVectorSupported());
         Random random = new Random(9);
 
+        checkColumnFFT(2, length -> {
+            ColumnFFT64 fft = new ColumnFFT64(length);
+            return new ColumnTransform()
+            {
+                @Override public void transform(float[] i, float[] q, int width, float[][] work)
+                {
+                    fft.transform(i, q, width, work);
+                }
+
+                @Override public void multiply(float[] xi, float[] xq, int offset, float[] wi, float[] wq, int wOffset,
+                                               int length)
+                {
+                    fft.multiply(xi, xq, offset, wi, wq, wOffset, length);
+                }
+            };
+        }, random);
         checkColumnFFT(4, length -> {
             ColumnFFT128 fft = new ColumnFFT128(length);
             return new ColumnTransform()
@@ -657,6 +678,7 @@ public class ComplexFFTTest
     {
         return switch(fft)
         {
+            case VectorComplexFFT64 vector -> vector.isFourStep();
             case VectorComplexFFT128 vector -> vector.isFourStep();
             case VectorComplexFFT256 vector -> vector.isFourStep();
             case VectorComplexFFT512 vector -> vector.isFourStep();
@@ -784,6 +806,8 @@ public class ComplexFFTTest
         assertThrows(IllegalArgumentException.class,
             () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_PREFERRED, 14));
         assertThrows(IllegalArgumentException.class,
+            () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_64, 14));
+        assertThrows(IllegalArgumentException.class,
             () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_128, 14));
         assertThrows(IllegalArgumentException.class,
             () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_256, 14));
@@ -799,8 +823,7 @@ public class ComplexFFTTest
     void factoryCreatesImplementations()
     {
         //Scalar keeps each user's previous FFT: the mixed radix FFT, or JTransforms at power of two sizes
-        for(Implementation scalar : new Implementation[]{Implementation.UNCALIBRATED, Implementation.SCALAR,
-            Implementation.VECTOR_SIMD_64})
+        for(Implementation scalar : new Implementation[]{Implementation.UNCALIBRATED, Implementation.SCALAR})
         {
             assertInstanceOf(MixedRadixComplexFFT.class, ComplexFFTFactory.getComplexFFT(scalar, 96));
             assertInstanceOf(MixedRadixComplexFFT.class, ComplexFFTFactory.getComplexFFT(scalar, 64));
@@ -811,10 +834,13 @@ public class ComplexFFTTest
         }
 
         //Each vector width where the CPU runs it natively, and otherwise the same scalar FFTs.  Preferred is the widest
-        //that the CPU runs natively.
+        //that the CPU runs natively, which is never 64 bits: the 64-bit FFT also needs 128-bit vectors.
+        boolean has64 = VectorComplexFFT64.isVectorSupported();
         boolean has128 = VectorComplexFFT128.isVectorSupported();
         boolean has256 = VectorComplexFFT256.isVectorSupported();
         boolean has512 = VectorComplexFFT512.isVectorSupported();
+        assertTrue(has128 || !has64);
+        assertFactory(Implementation.VECTOR_SIMD_64, has64 ? VectorComplexFFT64.class : null);
         assertFactory(Implementation.VECTOR_SIMD_128, has128 ? VectorComplexFFT128.class : null);
         assertFactory(Implementation.VECTOR_SIMD_256, has256 ? VectorComplexFFT256.class : null);
         assertFactory(Implementation.VECTOR_SIMD_512, has512 ? VectorComplexFFT512.class : null);

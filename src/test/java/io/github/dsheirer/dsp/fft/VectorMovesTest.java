@@ -25,18 +25,19 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * The vector data moves (VectorMoves128 ... VectorMoves512) match the scalar loops bit for bit, including the partial
+ * The vector data moves (VectorMoves64 ... VectorMoves512) match the scalar loops bit for bit, including the partial
  * vectors and blocks at the ends.  Every width runs wherever the 128-bit vector FFT is supported: a width wider than
  * the CPU's is emulated, which is slow but exact.
  */
 public class VectorMovesTest
 {
-    private static final int[] WIDTHS = {128, 256, 512};
+    private static final int[] WIDTHS = {64, 128, 256, 512};
 
     private static void deinterleave(int width, float[] samples, int offset, float[] i, float[] q, int base, int count)
     {
         switch(width)
         {
+            case 64 -> VectorMoves64.deinterleave(samples, offset, i, q, base, count);
             case 128 -> VectorMoves128.deinterleave(samples, offset, i, q, base, count);
             case 256 -> VectorMoves256.deinterleave(samples, offset, i, q, base, count);
             case 512 -> VectorMoves512.deinterleave(samples, offset, i, q, base, count);
@@ -49,6 +50,7 @@ public class VectorMovesTest
     {
         switch(width)
         {
+            case 64 -> VectorMoves64.interleave(i, q, base, gain, samples, offset, count);
             case 128 -> VectorMoves128.interleave(i, q, base, gain, samples, offset, count);
             case 256 -> VectorMoves256.interleave(i, q, base, gain, samples, offset, count);
             case 512 -> VectorMoves512.interleave(i, q, base, gain, samples, offset, count);
@@ -61,6 +63,7 @@ public class VectorMovesTest
     {
         switch(width)
         {
+            case 64 -> VectorMoves64.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
             case 128 -> VectorMoves128.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
             case 256 -> VectorMoves256.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
             case 512 -> VectorMoves512.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
@@ -145,7 +148,7 @@ public class VectorMovesTest
 
     private static void checkTranspose(int width, Random random)
     {
-        for(int rows : new int[]{1, 3, 4, 5, 8, 12, 16, 17, 33, 64, 96})
+        for(int rows : new int[]{1, 2, 3, 4, 5, 8, 12, 16, 17, 33, 64, 96})
         {
             for(int columns : new int[]{1, 4, 7, 8, 9, 15, 16, 33, 100})
             {

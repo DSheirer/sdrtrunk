@@ -83,8 +83,8 @@ public class ComplexFFTFactory
      * Creates the complex FFT implementation.
      *
      * Calibration creates its candidates with this method so that it measures exactly what the application uses.
-     * @param implementation to create.  VECTOR_SIMD_128, VECTOR_SIMD_256 and VECTOR_SIMD_512 create the vector FFT of
-     * that width (VectorComplexFFT128 ... VectorComplexFFT512) on a CPU that runs that width natively
+     * @param implementation to create.  VECTOR_SIMD_64, VECTOR_SIMD_128, VECTOR_SIMD_256 and VECTOR_SIMD_512 create
+     * the vector FFT of that width (VectorComplexFFT64 ... VectorComplexFFT512) on a CPU that runs that width natively
      * (isVectorSupported()), and VECTOR_SIMD_PREFERRED creates the widest that the CPU runs natively.  Any other
      * implementation, including UNCALIBRATED, and a width that the CPU doesn't run natively create the scalar FFT.
      * @param size of the transform in complex samples, with no prime factors other than 2, 3 and 5
@@ -113,6 +113,11 @@ public class ComplexFFTFactory
         if(implementation == Implementation.VECTOR_SIMD_128 && VectorComplexFFT128.isVectorSupported())
         {
             return new VectorComplexFFT128(size);
+        }
+
+        if(implementation == Implementation.VECTOR_SIMD_64 && VectorComplexFFT64.isVectorSupported())
+        {
+            return new VectorComplexFFT64(size);
         }
 
         return getScalarFFT(size, scalar);
