@@ -224,7 +224,7 @@
     -fx-text-fill: #ffffff;
 }
 
-.table-row-cell:filled:hover, .tree-table-row-cell:filled:hover, .list-cell:filled:hover, .tree-cell:filled:hover
+.tree-table-row-cell:filled:hover, .list-cell:filled:hover, .tree-cell:filled:hover
 {
     -fx-background-color: #3a3d3f;
 }
@@ -467,4 +467,10 @@
 .default-color7.chart-symbol, .default-color7.chart-line-symbol
 {
     -fx-background-color: #ffffff;
+}
+
+/* Main window menu icons (jiconfont IconNode text glyphs default to black) */
+.main-menu-icon
+{
+    -fx-fill: #ececec;
 }

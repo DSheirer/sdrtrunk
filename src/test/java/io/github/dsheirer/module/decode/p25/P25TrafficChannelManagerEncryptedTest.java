@@ -35,6 +35,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
 import io.github.dsheirer.module.decode.p25.phase2.DecodeConfigP25Phase2;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacOpcode;
 import io.github.dsheirer.module.decode.DecoderFactory;
+import io.github.dsheirer.module.decode.p25.reference.DataServiceOptions;
 import io.github.dsheirer.module.decode.p25.reference.ServiceOptions;
 import io.github.dsheirer.module.decode.p25.reference.VoiceServiceOptions;
 import io.github.dsheirer.source.config.SourceConfigTuner;
@@ -50,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the ignore encrypted calls option of the P25 traffic channel manager.
+ * Verifies the ignore encrypted calls option of the P25 traffic channel manager, and the Phase 1 grant event details.
  */
 public class P25TrafficChannelManagerEncryptedTest
 {
@@ -257,6 +258,26 @@ public class P25TrafficChannelManagerEncryptedTest
         Harness h = new Harness(phase2(false));
         p2Grant(h, tdma(5, 1), VoiceServiceOptions.createEncrypted(), TALKGROUP_A, 1, 1000);
         assertEquals(List.of(BASE + 5 * SPACING), h.mStartedFrequencies);
+    }
+
+    @Test
+    void phase1DataGrantDetailsIncludeServiceOptions()
+    {
+        Harness h = new Harness(phase1(false));
+        DataServiceOptions so = new DataServiceOptions(5);
+        h.mManager.processP1ControlDirectedChannelGrant(fdma(10), so, ic(TALKGROUP_A, 1),
+                Opcode.OSP_GROUP_DATA_CHANNEL_GRANT, 1000, "test");
+        assertEquals(List.of(BASE + 10 * SPACING), h.mStartedFrequencies);
+        assertEquals("PHASE 1 DATA CHANNEL GRANT " + so, h.lastDetails());
+    }
+
+    @Test
+    void phase1VoiceGrantDetailsIncludeServiceOptions()
+    {
+        Harness h = new Harness(phase1(false));
+        ServiceOptions so = VoiceServiceOptions.createUnencrypted();
+        p1Grant(h, fdma(10), so, TALKGROUP_A, 1, 1000);
+        assertEquals("PHASE 1 CHANNEL GRANT " + so, h.lastDetails());
     }
 
     private static Set<IDecodeEvent> distinctEvents(Harness h, int timeslot)

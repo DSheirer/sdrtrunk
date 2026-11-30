@@ -43,6 +43,7 @@ import io.github.dsheirer.alias.id.radio.NXDNTypeDRadio;
 import io.github.dsheirer.alias.id.radio.NXDNTypeDRadioRange;
 import io.github.dsheirer.alias.id.radio.P25FullyQualifiedRadio;
 import io.github.dsheirer.alias.id.radio.Radio;
+import io.github.dsheirer.alias.id.radio.RadioFormat;
 import io.github.dsheirer.alias.id.radio.RadioFormatter;
 import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
@@ -68,9 +69,9 @@ import io.github.dsheirer.gui.playlist.alias.identifier.IdentifierEditor;
 import io.github.dsheirer.gui.playlist.alias.identifier.IdentifierEditorFactory;
 import io.github.dsheirer.icon.Icon;
 import io.github.dsheirer.playlist.PlaylistManager;
-import io.github.dsheirer.preference.PreferenceType;
-import io.github.dsheirer.preference.UserPreferences;
-import io.github.dsheirer.preference.identifier.IntegerFormat;
+import io.github.dsheirer.settings.SettingsType;
+import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.settings.identifier.IntegerFormat;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.HashMap;
 import java.util.List;
@@ -131,7 +132,7 @@ public class AliasItemEditor extends Editor<Alias>
     private static final Logger mLog = LoggerFactory.getLogger(AliasItemEditor.class);
 
     private PlaylistManager mPlaylistManager;
-    private UserPreferences mUserPreferences;
+    private Settings mSettings;
     private EditorModificationListener mEditorModificationListener = new EditorModificationListener();
     private IdentifierEditorModificationListener mIdentifierEditorModificationListener = new IdentifierEditorModificationListener();
     private ActionEditorModificationListener mActionEditorModificationListener = new ActionEditorModificationListener();
@@ -176,10 +177,10 @@ public class AliasItemEditor extends Editor<Alias>
     private ActionEditor mActionEditor;
 
 
-    public AliasItemEditor(PlaylistManager playlistManager, UserPreferences userPreferences)
+    public AliasItemEditor(PlaylistManager playlistManager, Settings settings)
     {
         mPlaylistManager = playlistManager;
-        mUserPreferences = userPreferences;
+        mSettings = settings;
 
         //Listen for changes to the stream configurations and refresh the stream lists
         mPlaylistManager.getBroadcastModel().getConfiguredBroadcasts()
@@ -208,9 +209,9 @@ public class AliasItemEditor extends Editor<Alias>
 
 
     @Subscribe
-    public void preferenceUpdated(PreferenceType preferenceType)
+    public void settingsUpdated(SettingsType settingsType)
     {
-        if(preferenceType == PreferenceType.TALKGROUP_FORMAT)
+        if(settingsType == SettingsType.TALKGROUP_FORMAT)
         {
             //When the talkgroup format changes, refresh any alias identifiers in the identifier list so that the
             //display string is correctly formatted.
@@ -538,7 +539,7 @@ public class AliasItemEditor extends Editor<Alias>
 
             if(editor == null)
             {
-                editor = ActionEditorFactory.getEditor(aliasAction.getType(), mUserPreferences);
+                editor = ActionEditorFactory.getEditor(aliasAction.getType(), mSettings);
                 mActionEditorMap.put(aliasAction.getType(), editor);
             }
         }
@@ -649,7 +650,7 @@ public class AliasItemEditor extends Editor<Alias>
 
             if(editor == null)
             {
-                editor = IdentifierEditorFactory.getEditor(aliasID.getType(), mUserPreferences);
+                editor = IdentifierEditorFactory.getEditor(aliasID.getType(), mSettings);
                 mIdentifierEditorMap.put(aliasID.getType(), editor);
             }
         }
@@ -754,6 +755,10 @@ public class AliasItemEditor extends Editor<Alias>
             dmrMenu.getItems().add(new AddRadioIdRangeItem(Protocol.DMR));
             dmrMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
 
+            Menu flexMenu = new ProtocolMenu(Protocol.FLEX);
+            flexMenu.getItems().add(new AddRadioIdItem(Protocol.FLEX));
+            flexMenu.getItems().add(new AddRadioIdRangeItem(Protocol.FLEX));
+
             Menu fleetsyncMenu = new ProtocolMenu(Protocol.FLEETSYNC);
             fleetsyncMenu.getItems().add(new AddTalkgroupItem(Protocol.FLEETSYNC));
             fleetsyncMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.FLEETSYNC));
@@ -763,8 +768,8 @@ public class AliasItemEditor extends Editor<Alias>
             ltrMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.LTR));
 
             Menu mdcMenu = new ProtocolMenu(Protocol.MDC1200);
-            mdcMenu.getItems().add(new AddTalkgroupItem(Protocol.MDC1200));
-            mdcMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.MDC1200));
+            mdcMenu.getItems().add(new AddRadioIdItem(Protocol.MDC1200));
+            mdcMenu.getItems().add(new AddRadioIdRangeItem(Protocol.MDC1200));
 
             Menu mptMenu = new ProtocolMenu(Protocol.MPT1327);
             mptMenu.getItems().add(new AddTalkgroupItem(Protocol.MPT1327));
@@ -800,14 +805,19 @@ public class AliasItemEditor extends Editor<Alias>
             passportMenu.getItems().add(new AddRadioIdItem(Protocol.PASSPORT));
             passportMenu.getItems().add(new AddRadioIdRangeItem(Protocol.PASSPORT));
 
+            Menu pocsagMenu = new ProtocolMenu(Protocol.POCSAG);
+            pocsagMenu.getItems().add(new AddRadioIdItem(Protocol.POCSAG));
+            pocsagMenu.getItems().add(new AddRadioIdRangeItem(Protocol.POCSAG));
+
             Menu taitMenu = new ProtocolMenu(Protocol.TAIT1200);
             taitMenu.setDisable(true);  //tbd
 
             Menu lojackMenu = new ProtocolMenu(Protocol.LOJACK);
             lojackMenu.getItems().add(new AddLojackItem());
 
-            mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, fleetsyncMenu, ltrMenu, mdcMenu, mptMenu,
-                motoMenu, nbfmMenu, nxdnMenu, passportMenu, taitMenu, new SeparatorMenuItem(), lojackMenu);
+            mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, fleetsyncMenu, flexMenu, ltrMenu, mdcMenu,
+                mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, new SeparatorMenuItem(),
+                lojackMenu);
         }
 
         return mAddIdentifierButton;
@@ -1100,7 +1110,7 @@ public class AliasItemEditor extends Editor<Alias>
             GridPane.setConstraints(getColorPicker(), 7, row);
             mTextFieldPane.getChildren().add(getColorPicker());
 
-            Label groupLabel = new Label("Group");
+            Label groupLabel = new Label("Category");
             groupLabel.setLabelFor(getGroupField());
             GridPane.setHalignment(groupLabel, HPos.RIGHT);
             GridPane.setConstraints(groupLabel, 0, ++row);
@@ -1421,7 +1431,7 @@ public class AliasItemEditor extends Editor<Alias>
 
         public AddRadioIdItem(Protocol protocol)
         {
-            super("Radio ID");
+            super(RadioFormat.getIdentifierLabel(protocol));
             mProtocol = protocol;
             setOnAction(event -> {
                 Radio radioId = new Radio();
@@ -1481,7 +1491,7 @@ public class AliasItemEditor extends Editor<Alias>
 
         public AddRadioIdRangeItem(Protocol protocol)
         {
-            super("Radio ID Range");
+            super(RadioFormat.getIdentifierLabel(protocol) + " Range");
             mProtocol = protocol;
             setOnAction(event -> {
                 RadioRange radioRange = new RadioRange();
@@ -1699,7 +1709,7 @@ public class AliasItemEditor extends Editor<Alias>
                 {
                     Talkgroup talkgroup = (Talkgroup)item;
                     Protocol protocol = talkgroup.getProtocol();
-                    IntegerFormat integerFormat = mUserPreferences.getTalkgroupFormatPreference()
+                    IntegerFormat integerFormat = mSettings.getTalkgroupFormatSettings()
                         .getTalkgroupFormat(protocol);
                     String formatted = TalkgroupFormatter.format(protocol, talkgroup.getValue(), integerFormat);
                     StringBuilder sb = new StringBuilder();
@@ -1723,7 +1733,7 @@ public class AliasItemEditor extends Editor<Alias>
                 {
                     TalkgroupRange talkgroupRange = (TalkgroupRange)item;
                     Protocol protocol = talkgroupRange.getProtocol();
-                    IntegerFormat integerFormat = mUserPreferences.getTalkgroupFormatPreference()
+                    IntegerFormat integerFormat = mSettings.getTalkgroupFormatSettings()
                         .getTalkgroupFormat(protocol);
                     String formattedMin = TalkgroupFormatter.format(protocol, talkgroupRange.getMinTalkgroup(), integerFormat);
                     String formattedMax = TalkgroupFormatter.format(protocol, talkgroupRange.getMaxTalkgroup(), integerFormat);
@@ -1764,7 +1774,7 @@ public class AliasItemEditor extends Editor<Alias>
                 {
                     Radio radio = (Radio)item;
                     Protocol protocol = radio.getProtocol();
-                    IntegerFormat integerFormat = mUserPreferences.getTalkgroupFormatPreference()
+                    IntegerFormat integerFormat = mSettings.getTalkgroupFormatSettings()
                         .getTalkgroupFormat(protocol);
                     String formatted = RadioFormatter.format(protocol, radio.getValue(), integerFormat);
                     StringBuilder sb = new StringBuilder();
@@ -1786,7 +1796,7 @@ public class AliasItemEditor extends Editor<Alias>
                 {
                     RadioRange radioRange = (RadioRange)item;
                     Protocol protocol = radioRange.getProtocol();
-                    IntegerFormat integerFormat = mUserPreferences.getTalkgroupFormatPreference()
+                    IntegerFormat integerFormat = mSettings.getTalkgroupFormatSettings()
                         .getTalkgroupFormat(protocol);
                     String formattedMin = TalkgroupFormatter.format(protocol, radioRange.getMinRadio(), integerFormat);
                     String formattedMax = TalkgroupFormatter.format(protocol, radioRange.getMaxRadio(), integerFormat);
