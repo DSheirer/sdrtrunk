@@ -17,7 +17,7 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.moto;
+package io.github.dsheirer.module.decode.moto.type;
 
 /**
  * De-emphasis applied to analog voice on a Motorola Type II traffic channel.

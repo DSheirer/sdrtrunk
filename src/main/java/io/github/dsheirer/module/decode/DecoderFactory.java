@@ -80,8 +80,8 @@ import io.github.dsheirer.module.decode.ltrstandard.LTRStandardMessageFilter;
 import io.github.dsheirer.module.decode.mdc1200.MDCDecoder;
 import io.github.dsheirer.module.decode.mdc1200.MDCDecoderState;
 import io.github.dsheirer.module.decode.mdc1200.MDCMessageFilter;
-import io.github.dsheirer.module.decode.moto.AnalogDeemphasis;
-import io.github.dsheirer.module.decode.moto.BandplanType;
+import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIAnalogAudioFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
@@ -224,8 +224,7 @@ public class DecoderFactory
                 processP25Phase2(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
             case MOTOROLA_TYPE_II:
-                processMotorolaTypeII(channel, settings, modules, aliasList,
-                    (DecodeConfigMotorolaTypeII) decodeConfig, trafficChannelManager, channelDescriptor);
+                processMotorolaTypeII(channel, modules, aliasList, (DecodeConfigMotorolaTypeII)decodeConfig);
                 break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
@@ -237,13 +236,14 @@ public class DecoderFactory
     }
 
     /**
-     * Creates decoder modules for Motorola Type II trunking (Smartnet/SmartZone).
+     * Creates decoder modules for a Motorola Type II (SmartNet/SmartZone) control channel or analog traffic channel
+     * @param channel configuration
+     * @param modules collection to add to
+     * @param aliasList for the channel
+     * @param decodeConfig for the channel
      */
-    private static void processMotorolaTypeII(Channel channel, Settings settings,
-                                               List<Module> modules, AliasList aliasList,
-                                               DecodeConfigMotorolaTypeII decodeConfig,
-                                               TrafficChannelManager trafficChannelManager,
-                                               IChannelDescriptor channelDescriptor)
+    private static void processMotorolaTypeII(Channel channel, List<Module> modules, AliasList aliasList,
+                                              DecodeConfigMotorolaTypeII decodeConfig)
     {
         if(channel.isTrafficChannel())
         {
@@ -257,15 +257,26 @@ public class DecoderFactory
             {
                 filterList.add(new MotorolaTypeIIAnalogAudioFilter(decodeConfig.getAnalogDeemphasis()));
             }
+
             modules.add(new AudioModule(aliasList, 0, 60000, filterList));
         }
         else
         {
+            //The control channel carries no audio
             modules.add(new MotorolaTypeIIDecoder(decodeConfig));
-            MotorolaTypeIITrafficChannelManager tcm = new MotorolaTypeIITrafficChannelManager(channel, decodeConfig);
-            modules.add(tcm);
-            modules.add(new MotorolaTypeIIDecoderState(channel, tcm));
-            // No AudioModule on control channel - CC is data-only, audio belongs on traffic channels
+            MotorolaTypeIITrafficChannelManager trafficChannelManager =
+                new MotorolaTypeIITrafficChannelManager(channel, decodeConfig);
+            modules.add(trafficChannelManager);
+            modules.add(new MotorolaTypeIIDecoderState(decodeConfig, trafficChannelManager));
+
+            //Add a channel rotation monitor when we have multiple control channel frequencies specified
+            if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
+                sctmf.hasMultipleFrequencies())
+            {
+                List<State> activeStates = new ArrayList<>();
+                activeStates.add(State.CONTROL);
+                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
+            }
         }
     }
 

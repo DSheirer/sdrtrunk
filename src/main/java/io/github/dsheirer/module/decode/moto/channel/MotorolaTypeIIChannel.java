@@ -23,19 +23,28 @@ import io.github.dsheirer.channel.IChannelDescriptor;
 import io.github.dsheirer.module.decode.moto.Bandplan;
 import io.github.dsheirer.protocol.Protocol;
 
-import java.util.Objects;
-
+/**
+ * Motorola Type II channel
+ */
 public class MotorolaTypeIIChannel implements IChannelDescriptor
 {
     private final int mChannelNumber;
     private final Bandplan mBandplan;
 
+    /**
+     * Constructs an instance
+     * @param channelNumber of the channel
+     * @param bandplan for the frequency of the channel
+     */
     public MotorolaTypeIIChannel(int channelNumber, Bandplan bandplan)
     {
         mChannelNumber = channelNumber;
         mBandplan = bandplan;
     }
 
+    /**
+     * Channel number
+     */
     public int getChannelNumber()
     {
         return mChannelNumber;
@@ -44,25 +53,13 @@ public class MotorolaTypeIIChannel implements IChannelDescriptor
     @Override
     public long getDownlinkFrequency()
     {
-        if(mBandplan == null)
-        {
-            return 0;
-        }
-
-        double freqMHz = mBandplan.getDownlinkFrequency(mChannelNumber);
-        return freqMHz > 0 ? (long)(freqMHz * 1e6) : 0;
+        return mBandplan.getDownlinkFrequency(mChannelNumber);
     }
 
     @Override
     public long getUplinkFrequency()
     {
-        if(mBandplan == null)
-        {
-            return 0;
-        }
-
-        double freqMHz = mBandplan.getUplinkFrequency(mChannelNumber);
-        return freqMHz > 0 ? (long)(freqMHz * 1e6) : 0;
+        return mBandplan.getUplinkFrequency(mChannelNumber);
     }
 
     @Override
@@ -86,24 +83,13 @@ public class MotorolaTypeIIChannel implements IChannelDescriptor
     @Override
     public boolean equals(Object o)
     {
-        if(this == o)
-        {
-            return true;
-        }
-
-        if(o == null || getClass() != o.getClass())
-        {
-            return false;
-        }
-
-        MotorolaTypeIIChannel that = (MotorolaTypeIIChannel)o;
-        return mChannelNumber == that.mChannelNumber;
+        return this == o || (o instanceof MotorolaTypeIIChannel other && mChannelNumber == other.mChannelNumber);
     }
 
     @Override
     public int hashCode()
     {
-        return Objects.hash(mChannelNumber);
+        return Integer.hashCode(mChannelNumber);
     }
 
     @Override

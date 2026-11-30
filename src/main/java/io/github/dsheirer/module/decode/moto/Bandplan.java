@@ -19,268 +19,200 @@
 
 package io.github.dsheirer.module.decode.moto;
 
+import io.github.dsheirer.module.decode.moto.type.BandplanType;
+
 /**
- * Calculates frequencies from channel numbers for Motorola Type II trunking systems.
- * Reference: OP25 tk_smartnet.py bandplan calculations.
+ * Motorola Type II band plan: the channel numbers that are channels and the frequency of each.
+ *
+ * The command field of an outbound signalling word is a channel number when its value is a channel of the band plan,
+ * and is a command when it is not, so the band plan decides how the control channel is parsed.
+ *
+ * The channel ranges and frequencies are from OP25 tk_smartnet.py (boatbod/op25).
  */
 public class Bandplan
 {
-    private final BandplanType mBandplanType;
-    
-    // OBT (Other Band Trunking) custom parameters
-    private final double mObtBaseFrequency;
-    private final double mObtSpacing;
-    private final int mObtOffset;
-    
-    // Standard bandplan constants
-    private static final double BASE_800_DOMESTIC = 851.0125;
-    private static final double BASE_800_REBAND_TRANSITION = 851.0250;
-    private static final double BASE_800_SPLINTER = 851.0000;
-    private static final double BASE_800_SPLINTER_UPPER = 866.0125;
-    private static final double BASE_900 = 935.0125;
-    
-    private static final double SPACING_800 = 0.025;
-    private static final double SPACING_900 = 0.0125;
-    
-    private static final double TX_OFFSET_800 = -45.0;
-    private static final double TX_OFFSET_900 = -39.0;
-    
-    // Channel boundaries
-    private static final int CHAN_800_REBAND_BOUNDARY = 0x1B7;
-    private static final int CHAN_800_REBAND_TRANSITION_END = 0x22F;
-    private static final int CHAN_800_DOMESTIC_MAX = 0x2CF;
-    private static final int CHAN_800_SPLINTER_BOUNDARY = 0x257;
-    
-    // Upper channel ranges (all 800 MHz plans)
-    private static final int CHAN_800_UPPER_1_START = 0x2D0;
-    private static final int CHAN_800_UPPER_1_END = 0x2F7;
-    private static final int CHAN_800_UPPER_2_START = 0x32F;
-    private static final int CHAN_800_UPPER_2_END = 0x33F;
-    private static final int CHAN_800_UPPER_3_START = 0x3C1;
-    private static final int CHAN_800_UPPER_3_END = 0x3FE;
-    private static final int CHAN_800_UPPER_SPECIAL = 0x3BE;
-    
-    private static final double BASE_800_UPPER_1 = 866.0000;
-    private static final double BASE_800_UPPER_2 = 867.0000;
-    private static final double BASE_800_UPPER_3 = 867.4250;
-    private static final double BASE_800_UPPER_SPECIAL = 868.9750;
-    
+    private static final long SPACING_800 = 25_000;
+    private static final long SPACING_900 = 12_500;
+    private static final long UPLINK_OFFSET_800 = -45_000_000;
+    private static final long UPLINK_OFFSET_900 = -39_000_000;
+    private static final int MAXIMUM_CHANNEL_800_INTERNATIONAL = 0x2F7;
+    private static final int MAXIMUM_CHANNEL_900 = 0x1DE;
+
     /**
-     * Constructor for standard bandplans (not OBT).
+     * Highest channel number of an other band trunking (OBT) system, exclusive.
      */
-    public Bandplan(BandplanType bandplanType)
-    {
-        this(bandplanType, 0.0, 0.0, 0);
-    }
-    
+    private static final int MAXIMUM_CHANNEL_OBT = 760;
+    private static final double HERTZ_PER_MEGAHERTZ = 1.0E6;
+
+    private final BandplanType mBandplanType;
+    private final long mObtBaseFrequency;
+    private final long mObtSpacing;
+    private final int mObtOffset;
+
     /**
-     * Constructor for OBT (Other Band Trunking) with custom parameters.
+     * Constructs an instance
+     * @param config with the band plan type and the other band trunking (OBT) values
+     */
+    public Bandplan(DecodeConfigMotorolaTypeII config)
+    {
+        this(config.getBandplanType(), config.getObtBaseFrequency(), config.getObtSpacing(), config.getObtOffset());
+    }
+
+    /**
+     * Constructs an instance
+     * @param bandplanType of the system
+     * @param obtBaseFrequency in MHz of the channel number that is the offset, for other band trunking (OBT)
+     * @param obtSpacing in MHz between channels, for OBT
+     * @param obtOffset or lowest channel number, for OBT
      */
     public Bandplan(BandplanType bandplanType, double obtBaseFrequency, double obtSpacing, int obtOffset)
     {
         mBandplanType = bandplanType;
-        mObtBaseFrequency = obtBaseFrequency;
-        mObtSpacing = obtSpacing;
+        mObtBaseFrequency = Math.round(obtBaseFrequency * HERTZ_PER_MEGAHERTZ);
+        mObtSpacing = Math.round(obtSpacing * HERTZ_PER_MEGAHERTZ);
         mObtOffset = obtOffset;
     }
-    
+
     /**
-     * Calculate downlink (receive) frequency from channel number.
-     * @param channel Channel number (10-bit value, 0-1023)
-     * @return Frequency in MHz, or -1.0 if channel is invalid
+     * Band plan type
      */
-    public double getDownlinkFrequency(int channel)
-    {
-        switch(mBandplanType)
-        {
-            case EIGHT_HUNDRED_REBANDED:
-                return get800RebandedFrequency(channel);
-            case EIGHT_HUNDRED_DOMESTIC:
-                return get800DomesticFrequency(channel);
-            case EIGHT_HUNDRED_DOMESTIC_SPLINTER:
-                return get800SplinterFrequency(channel);
-            case EIGHT_HUNDRED_INTERNATIONAL:
-                return get800InternationalFrequency(channel);
-            case EIGHT_HUNDRED_INTERNATIONAL_SPLINTER:
-                return get800InternationalSplinterFrequency(channel);
-            case NINE_HUNDRED:
-                return get900Frequency(channel);
-            case OBT:
-                return getObtFrequency(channel);
-            default:
-                return -1.0;
-        }
-    }
-    
-    /**
-     * Calculate uplink (transmit) frequency from channel number.
-     * @param channel Channel number
-     * @return Frequency in MHz, or -1.0 if channel is invalid
-     */
-    public double getUplinkFrequency(int channel)
-    {
-        double downlink = getDownlinkFrequency(channel);
-        if(downlink < 0)
-        {
-            return -1.0;
-        }
-        
-        double txOffset = getTxOffset(downlink);
-        return downlink + txOffset;
-    }
-    
-    /**
-     * Check if a channel number is valid for this bandplan.
-     */
-    public boolean isChannelValid(int channel)
-    {
-        return getDownlinkFrequency(channel) > 0;
-    }
-    
-    private double get800RebandedFrequency(int channel)
-    {
-        // Rebanded: channels 0x000-0x1B7 use standard formula
-        if(channel <= CHAN_800_REBAND_BOUNDARY)
-        {
-            return BASE_800_DOMESTIC + (SPACING_800 * channel);
-        }
-        // Channels 0x1B8-0x22F use rebanded formula
-        else if(channel <= CHAN_800_REBAND_TRANSITION_END)
-        {
-            return BASE_800_REBAND_TRANSITION + (SPACING_800 * (channel - CHAN_800_REBAND_BOUNDARY - 1));
-        }
-        // Upper channels use same formula as domestic
-        else
-        {
-            return get800UpperFrequency(channel);
-        }
-    }
-    
-    private double get800DomesticFrequency(int channel)
-    {
-        if(channel <= CHAN_800_DOMESTIC_MAX)
-        {
-            return BASE_800_DOMESTIC + (SPACING_800 * channel);
-        }
-        else
-        {
-            return get800UpperFrequency(channel);
-        }
-    }
-    
-    private double get800SplinterFrequency(int channel)
-    {
-        if(channel <= CHAN_800_SPLINTER_BOUNDARY)
-        {
-            return BASE_800_SPLINTER + (SPACING_800 * channel);
-        }
-        else if(channel <= CHAN_800_DOMESTIC_MAX)
-        {
-            return BASE_800_SPLINTER_UPPER + (SPACING_800 * (channel - CHAN_800_SPLINTER_BOUNDARY - 1));
-        }
-        else
-        {
-            return get800UpperFrequency(channel);
-        }
-    }
-    
-    private double get800InternationalFrequency(int channel)
-    {
-        // International uses same formula as domestic for lower channels
-        // but different upper channel mapping (not fully documented)
-        // For now, use domestic formula
-        return get800DomesticFrequency(channel);
-    }
-    
-    private double get800InternationalSplinterFrequency(int channel)
-    {
-        // International splinter uses same formula as splinter for lower channels
-        return get800SplinterFrequency(channel);
-    }
-    
-    private double get800UpperFrequency(int channel)
-    {
-        // Upper channel ranges (same for all 800 MHz plans)
-        if(channel >= CHAN_800_UPPER_1_START && channel <= CHAN_800_UPPER_1_END)
-        {
-            return BASE_800_UPPER_1 + (SPACING_800 * (channel - CHAN_800_UPPER_1_START));
-        }
-        else if(channel >= CHAN_800_UPPER_2_START && channel <= CHAN_800_UPPER_2_END)
-        {
-            return BASE_800_UPPER_2 + (SPACING_800 * (channel - CHAN_800_UPPER_2_START));
-        }
-        else if(channel >= CHAN_800_UPPER_3_START && channel <= CHAN_800_UPPER_3_END)
-        {
-            return BASE_800_UPPER_3 + (SPACING_800 * (channel - CHAN_800_UPPER_3_START));
-        }
-        else if(channel == CHAN_800_UPPER_SPECIAL)
-        {
-            return BASE_800_UPPER_SPECIAL;
-        }
-        
-        return -1.0;
-    }
-    
-    private double get900Frequency(int channel)
-    {
-        // 900 MHz: simple linear formula
-        return BASE_900 + (SPACING_900 * channel);
-    }
-    
-    private double getObtFrequency(int channel)
-    {
-        // OBT: user-configurable base/spacing/offset
-        if(mObtSpacing <= 0)
-        {
-            return -1.0;
-        }
-        
-        return mObtBaseFrequency + (mObtSpacing * (channel - mObtOffset));
-    }
-    
-    private double getTxOffset(double downlinkFrequency)
-    {
-        // Auto-compute TX offset based on frequency range
-        if(downlinkFrequency >= 851.0 && downlinkFrequency <= 869.0)
-        {
-            return TX_OFFSET_800;
-        }
-        else if(downlinkFrequency >= 935.0 && downlinkFrequency <= 941.0)
-        {
-            return TX_OFFSET_900;
-        }
-        else if(downlinkFrequency >= 136.0 && downlinkFrequency <= 174.0)
-        {
-            // VHF: simplex (no offset)
-            return 0.0;
-        }
-        else if(downlinkFrequency >= 380.0 && downlinkFrequency <= 406.0)
-        {
-            // 380-406 MHz: +10 MHz
-            return 10.0;
-        }
-        else if(downlinkFrequency >= 406.0 && downlinkFrequency <= 420.0)
-        {
-            // 406-420 MHz: +9 MHz
-            return 9.0;
-        }
-        else if(downlinkFrequency >= 450.0 && downlinkFrequency <= 470.0)
-        {
-            // 450-470 MHz: +5 MHz
-            return 5.0;
-        }
-        else if(downlinkFrequency >= 470.0 && downlinkFrequency <= 512.0)
-        {
-            // 470-512 MHz: +3 MHz
-            return 3.0;
-        }
-        
-        // Default: no offset
-        return 0.0;
-    }
-    
     public BandplanType getBandplanType()
     {
         return mBandplanType;
+    }
+
+    /**
+     * Indicates if the value is a channel number of this band plan.
+     * @param channel number, or the command field of an outbound signalling word
+     */
+    public boolean isChannel(int channel)
+    {
+        return getDownlinkFrequency(channel) > 0;
+    }
+
+    /**
+     * Downlink (repeater transmit) frequency of a channel.
+     * @param channel number
+     * @return frequency in Hertz, or 0 when the value is not a channel number of this band plan
+     */
+    public long getDownlinkFrequency(int channel)
+    {
+        if(channel < 0)
+        {
+            return 0;
+        }
+
+        switch(mBandplanType)
+        {
+            case EIGHT_HUNDRED_REBANDED:
+                if(channel <= 0x1B7)
+                {
+                    return 851_012_500 + SPACING_800 * channel;
+                }
+                else if(channel <= 0x22F)
+                {
+                    return 851_025_000 + SPACING_800 * (channel - 0x1B8);
+                }
+                return getUpper800Frequency(channel);
+            case EIGHT_HUNDRED_DOMESTIC:
+                if(channel <= 0x2CF)
+                {
+                    return 851_012_500 + SPACING_800 * channel;
+                }
+                return getUpper800Frequency(channel);
+            case EIGHT_HUNDRED_DOMESTIC_SPLINTER:
+                if(channel <= 0x257)
+                {
+                    return 851_000_000 + SPACING_800 * channel;
+                }
+                else if(channel <= 0x2CF)
+                {
+                    return 866_012_500 + SPACING_800 * (channel - 0x258);
+                }
+                return getUpper800Frequency(channel);
+            case EIGHT_HUNDRED_INTERNATIONAL:
+                return channel <= MAXIMUM_CHANNEL_800_INTERNATIONAL ? 851_012_500 + SPACING_800 * channel : 0;
+            case EIGHT_HUNDRED_INTERNATIONAL_SPLINTER:
+                return channel <= MAXIMUM_CHANNEL_800_INTERNATIONAL ? 851_000_000 + SPACING_800 * channel : 0;
+            case NINE_HUNDRED:
+                return channel <= MAXIMUM_CHANNEL_900 ? 935_012_500 + SPACING_900 * channel : 0;
+            case OBT:
+                if(mObtSpacing > 0 && mObtOffset <= channel && channel < MAXIMUM_CHANNEL_OBT)
+                {
+                    return mObtBaseFrequency + mObtSpacing * (channel - mObtOffset);
+                }
+                return 0;
+            default:
+                return 0;
+        }
+    }
+
+    /**
+     * Frequency of a channel above the lower channel range, which is the same for the 800 MHz domestic band plans.
+     * @param channel number
+     * @return frequency in Hertz, or 0
+     */
+    private static long getUpper800Frequency(int channel)
+    {
+        if(0x2D0 <= channel && channel <= 0x2F7)
+        {
+            return 866_000_000 + SPACING_800 * (channel - 0x2D0);
+        }
+        else if(0x32F <= channel && channel <= 0x33F)
+        {
+            return 867_000_000 + SPACING_800 * (channel - 0x32F);
+        }
+        else if(0x3C1 <= channel && channel <= 0x3FE)
+        {
+            return 867_425_000 + SPACING_800 * (channel - 0x3C1);
+        }
+        else if(channel == 0x3BE)
+        {
+            return 868_975_000;
+        }
+
+        return 0;
+    }
+
+    /**
+     * Uplink (repeater receive) frequency of a channel.
+     * @param channel number
+     * @return frequency in Hertz, or 0 when it is not known
+     */
+    public long getUplinkFrequency(int channel)
+    {
+        long downlink = getDownlinkFrequency(channel);
+
+        if(downlink == 0)
+        {
+            return 0;
+        }
+
+        switch(mBandplanType)
+        {
+            case NINE_HUNDRED:
+                return downlink + UPLINK_OFFSET_900;
+            case OBT:
+                //The usual offsets of the United States and Canada band plans.  VHF has no standard offset.
+                if(380_000_000 <= downlink && downlink < 406_000_000)
+                {
+                    return downlink + 10_000_000;
+                }
+                else if(406_000_000 <= downlink && downlink < 420_000_000)
+                {
+                    return downlink + 9_000_000;
+                }
+                else if(450_000_000 <= downlink && downlink < 470_000_000)
+                {
+                    return downlink + 5_000_000;
+                }
+                else if(470_000_000 <= downlink && downlink < 512_000_000)
+                {
+                    return downlink + 3_000_000;
+                }
+                return 0;
+            default:
+                return downlink + UPLINK_OFFSET_800;
+        }
     }
 }

@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.decode.moto;
 
+import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nbfm.NBFMDecoderState;
 import io.github.dsheirer.protocol.Protocol;
@@ -33,9 +34,29 @@ import io.github.dsheirer.protocol.Protocol;
  */
 public class MotorolaTypeIITrafficDecoderState extends NBFMDecoderState
 {
+    /**
+     * Constructs an instance
+     * @param channelName of the traffic channel
+     * @param decodeConfig for the NBFM decoder
+     */
     public MotorolaTypeIITrafficDecoderState(String channelName, DecodeConfigNBFM decodeConfig)
     {
-        super(channelName, decodeConfig, false, Protocol.MOTOROLA_TYPE_II);
+        super(channelName, decodeConfig);
+    }
+
+    /**
+     * The talkgroup of the call is the one from the grant.  The NBFM configuration has none.
+     */
+    @Override
+    protected Identifier getTalkgroupIdentifier()
+    {
+        return null;
+    }
+
+    @Override
+    protected Protocol getProtocol()
+    {
+        return Protocol.MOTOROLA_TYPE_II;
     }
 
     /**

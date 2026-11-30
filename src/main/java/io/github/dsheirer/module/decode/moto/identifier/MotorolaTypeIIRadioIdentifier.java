@@ -23,8 +23,16 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
+/**
+ * Motorola Type II radio identifier
+ */
 public class MotorolaTypeIIRadioIdentifier extends RadioIdentifier
 {
+    /**
+     * Constructs an instance
+     * @param value of the radio ID
+     * @param role of the radio
+     */
     public MotorolaTypeIIRadioIdentifier(int value, Role role)
     {
         super(value, role);

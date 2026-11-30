@@ -17,530 +17,491 @@
  * ****************************************************************************
  */
 
-// Reference: OP25 tk_smartnet.py lines 806-1764 (boatbod/op25)
 package io.github.dsheirer.module.decode.moto.message;
 
 import io.github.dsheirer.module.decode.moto.Bandplan;
-import io.github.dsheirer.module.decode.moto.message.OswQueue.OswEntry;
+import io.github.dsheirer.module.decode.moto.type.CallType;
 
-import java.util.ArrayList;
-import java.util.List;
-
+/**
+ * Message factory for creating Motorola Type II control channel messages from a queue of outbound signalling words
+ * (OSW).
+ *
+ * A message is one, two or three words and nothing in a word gives the length of its message.  The factory identifies
+ * the message from the command, the group flag and the address pattern of the first word and of the words that follow
+ * it.  A word with a command that is a channel number of the band plan assigns that channel.
+ *
+ * The control channel sends a one word idle message when it has nothing else to send, and can send it in the middle
+ * of another message.  The factory removes an idle word that separates the words of a message.
+ *
+ * The order of the tests is from OP25 tk_smartnet.py (boatbod/op25).
+ */
 public class MotorolaTypeIIMessageFactory
 {
-    private static final int CMD_IDLE = 0x2F8;
-    private static final int CMD_GROUP_BUSY = 0x300;
-    private static final int CMD_PRIVATE_BUSY = 0x302;
-    private static final int CMD_EMERGENCY_BUSY = 0x303;
-    private static final int CMD_ANALOG_GRANT = 0x308;
-    private static final int CMD_DIGITAL_GRANT = 0x321;
-    private static final int CMD_SYSTEM_INFO = 0x320;
-    private static final int CMD_INTERCONNECT_REJECT = 0x324;
-    private static final int CMD_SEND_AFFILIATION = 0x32A;
-    private static final int CMD_SYSTEM_ID = 0x32B;
-    private static final int CMD_ROAMING = 0x32C;
-    private static final int CMD_BSI = 0x3A0;
-    private static final int CMD_NETWORK_STATUS = 0x3BF;
-    private static final int CMD_SYSTEM_STATUS = 0x3C0;
+    /**
+     * Words that the queue must hold before the first is processed: a three word message with two idle words inside
+     * it.
+     */
+    public static final int WORDS_REQUIRED = 5;
 
-    private static final int CMD2_DYNAMIC_REGROUP = 0x30A;
-    private static final int CMD2_SYSTEM_ID_CC = 0x30B;
-    private static final int CMD2_STATUS_ACK = 0x30D;
-    private static final int CMD2_AFFILIATION = 0x310;
-    private static final int CMD2_MESSAGE = 0x311;
-    private static final int CMD2_PRIVATE_CALL_RING_ENC = 0x315;
-    private static final int CMD2_PRIVATE_CALL_RING_CLR = 0x317;
-    private static final int CMD2_PRIVATE_CALL_RING_ACK = 0x318;
-    private static final int CMD2_CALL_ALERT = 0x319;
-    private static final int CMD2_CALL_ALERT_ACK = 0x31A;
-    private static final int CMD2_OMNILINK_TRESPASS = 0x31B;
-    private static final int CMD2_DATE_TIME = 0x322;
-    private static final int CMD2_EMERGENCY_PTT = 0x32E;
-    private static final int CMD2_PATCH = 0x340;
+    private static final int COMMAND_IDLE = 0x2F8;
+    private static final int COMMAND_GROUP_BUSY_QUEUED = 0x300;
+    private static final int COMMAND_PRIVATE_CALL_BUSY_QUEUED = 0x302;
+    private static final int COMMAND_EMERGENCY_BUSY_QUEUED = 0x303;
+    private static final int COMMAND_ANALOG = 0x308;
+    private static final int COMMAND_DYNAMIC_REGROUP = 0x30A;
+    private static final int COMMAND_EXTENDED_FUNCTION = 0x30B;
+    private static final int COMMAND_STATUS = 0x30D;
+    private static final int COMMAND_AFFILIATION = 0x310;
+    private static final int COMMAND_PREDEFINED_MESSAGE = 0x311;
+    private static final int COMMAND_CALL_ALERT = 0x319;
+    private static final int COMMAND_CALL_ALERT_ACKNOWLEDGE = 0x31A;
+    private static final int COMMAND_OMNILINK_TRESPASS = 0x31B;
+    private static final int COMMAND_SYSTEM_INFORMATION = 0x320;
+    private static final int COMMAND_DIGITAL = 0x321;
+    private static final int COMMAND_DATE_TIME = 0x322;
+    private static final int COMMAND_INTERCONNECT_REJECT = 0x324;
+    private static final int COMMAND_SEND_AFFILIATION_REQUEST = 0x32A;
+    private static final int COMMAND_SYSTEM_ID = 0x32B;
+    private static final int COMMAND_ROAMING = 0x32C;
+    private static final int COMMAND_EMERGENCY_PTT = 0x32E;
+    private static final int COMMAND_PATCH = 0x340;
+    private static final int COMMAND_DIAGNOSTIC = 0x3A0;
+    private static final int COMMAND_NETWORK_STATUS = 0x3BF;
+    private static final int COMMAND_SYSTEM_STATUS = 0x3C0;
 
-    private static final int ADDR_CC_BROADCAST_MASK = 0xFF00;
-    private static final int ADDR_CC_BROADCAST_VALUE = 0x1F00;
-    private static final int ADDR_ADJACENT_MASK = 0xFC00;
-    private static final int ADDR_ADJACENT_VALUE = 0x6000;
-    private static final int ADDR_ALT_CC_MASK = 0xFC00;
-    private static final int ADDR_ALT_CC_VALUE = 0x2800;
+    /**
+     * Command value that matches no command, for the missed word marker
+     */
+    private static final int COMMAND_NONE = -1;
 
-    private static final int ADDR_RADIO_CHECK = 0x261B;
-    private static final int ADDR_DEAFFILIATION = 0x261C;
-    private static final int ADDR_STATUS_ACK_MIN = 0x26E0;
-    private static final int ADDR_STATUS_ACK_MAX = 0x26E7;
-    private static final int ADDR_EMERGENCY_ACK = 0x26E8;
-    private static final int ADDR_PATCH_CANCEL = 0x2021;
+    /**
+     * Address patterns
+     */
+    private static final int CONTROL_CHANNEL_BROADCAST_MASK = 0xFF00;
+    private static final int CONTROL_CHANNEL_BROADCAST = 0x1F00;
+    private static final int EXTENDED_FUNCTION_MASK = 0xFC00;
+    private static final int EXTENDED_FUNCTION_CONTROL_CHANNEL = 0x2800;
+    private static final int EXTENDED_FUNCTION_ALTERNATE_CONTROL_CHANNEL = 0x6000;
+    private static final int EXTENDED_FUNCTION_CHANNEL_MASK = 0x3FF;
 
-    public static List<MotorolaTypeIIMessage> process(OswQueue queue, Bandplan bandplan)
+    /**
+     * Creates the next message from the queue.  The words of the message, and any idle words, are removed from the
+     * queue.  A first word that starts no known message is removed and discarded.
+     * @param queue of words
+     * @param bandplan to identify a command that is a channel number
+     * @param timestamp for the message
+     * @return message, or null when the queue holds too few words or the words removed are not a message
+     */
+    public static MotorolaTypeIIMessage create(OswQueue queue, Bandplan bandplan, long timestamp)
     {
-        List<MotorolaTypeIIMessage> messages = new ArrayList<>();
+        //A message is not assembled across a missed word, and no message starts with one
+        queue.removeLeadingMissed();
 
-        if(!queue.isFull() || queue.hasReset())
+        if(queue.size() < WORDS_REQUIRED)
         {
-            if(queue.hasReset())
+            return null;
+        }
+
+        OutboundSignallingWord first = queue.remove();
+        int command = first.getCommand();
+
+        if(bandplan.isChannel(command))
+        {
+            if(first.isGroup())
             {
-                queue.clearToReset();
+                return new GroupUpdate(timestamp, first);
             }
-            return messages;
-        }
-
-        OswEntry osw0 = queue.getOldest();   // index 0 - first OSW of multi-OSW message
-        OswEntry osw1 = queue.getSecond();   // index 1 - second OSW
-        OswEntry osw2 = queue.getThird();    // index 2 - third OSW (for 3-OSW messages)
-
-        if(isIdle(osw0))
-        {
-            queue.removeOldest();
-            if(isIdle(osw1))
+            else if((first.getAddress() & CONTROL_CHANNEL_BROADCAST_MASK) == CONTROL_CHANNEL_BROADCAST)
             {
-                queue.removeOldest();
+                return new ControlChannelBroadcast(timestamp, first);
             }
-            return messages;
+
+            return null;
         }
 
-        // Check for 3-OSW system info first (osw0=0x308, osw1=0x320, osw2=0x30B)
-        if(osw0.command == CMD_ANALOG_GRANT && osw1.command == CMD_SYSTEM_INFO &&
-           osw2.command == CMD2_SYSTEM_ID_CC)
+        switch(command)
         {
-            return processThreeOswSystem(queue, osw0, osw1, osw2);
-        }
-
-        // 3-OSW CONTROL CHANNEL: osw0=0x308, osw1=0x30B (0x28xx grp), osw2=channel (0x1Fxx addr)
-        // OP25 lines 1127-1131
-        if(osw0.command == CMD_ANALOG_GRANT &&
-           osw1.command == CMD2_SYSTEM_ID_CC && osw1.isGroup &&
-           osw2.isChannel && !osw2.isGroup &&
-           (osw2.address & ADDR_CC_BROADCAST_MASK) == ADDR_CC_BROADCAST_VALUE &&
-           (osw1.address & ADDR_ALT_CC_MASK) == ADDR_ALT_CC_VALUE &&
-           (osw1.address & 0x3FF) == osw2.command)
-        {
-            return processThreeOswControlChannel(queue, osw0, osw1, osw2);
-        }
-
-        // Check for 2-OSW analog grant or sub-command (cmd 0x308)
-        // OP25: when osw0.cmd == 0x308, ALWAYS dispatch to processAnalogGrant
-        // which checks for channel (grant) OR non-channel sub-commands (PATCH, AFFILIATION, etc.)
-        if(osw0.command == CMD_ANALOG_GRANT && osw0.address != 0)
-        {
-            return processAnalogGrant(queue, osw0, osw1);
-        }
-        
-        if(osw1.command == CMD_ANALOG_GRANT && osw1.address != 0)
-        {
-            return processAnalogGrant(queue, osw1, osw2);
-        }
-
-        // Check for 2-OSW digital grant or sub-command (cmd 0x321)
-        if(osw0.command == CMD_DIGITAL_GRANT && osw0.address != 0)
-        {
-            return processDigitalGrant(queue, osw0, osw1);
-        }
-        
-        if(osw1.command == CMD_DIGITAL_GRANT && osw1.address != 0)
-        {
-            return processDigitalGrant(queue, osw1, osw2);
-        }
-
-        // Handle IDLE interleaving: if osw1 is IDLE between osw0 and osw2
-        if(isIdle(osw1) && (osw0.command == CMD_ANALOG_GRANT || osw0.command == CMD_DIGITAL_GRANT))
-        {
-            // Remove osw0 and osw1 (IDLE), put osw0 back at front
-            queue.removeOldest();  // remove osw0
-            queue.removeOldest();  // remove osw1 (IDLE)
-            queue.pushFront(osw0); // put osw0 back
-            return messages;
-        }
-
-        // No multi-OSW pattern matched - process osw0 as one-OSW message
-        return processOneOsw(queue, osw0);
-    }
-
-    private static List<MotorolaTypeIIMessage> processThreeOswSystem(OswQueue queue, OswEntry osw0,
-                                                                       OswEntry osw1, OswEntry osw2)
-    {
-        List<MotorolaTypeIIMessage> messages = new ArrayList<>();
-
-        if((osw2.address & ADDR_ADJACENT_MASK) == ADDR_ADJACENT_VALUE)
-        {
-            messages.add(createMessage(MotorolaTypeIIMessageType.ADJACENT_SITE, osw0.address,
-                osw2.isGroup, osw0.command, osw2.address));
-        }
-        else
-        {
-            messages.add(createMessage(MotorolaTypeIIMessageType.SYSTEM_INFO, osw0.address,
-                true, osw0.command, osw2.address));
-        }
-
-        queue.removeOldest();
-        queue.removeOldest();
-        queue.removeOldest();
-        return messages;
-    }
-
-    private static List<MotorolaTypeIIMessage> processThreeOswControlChannel(OswQueue queue, OswEntry osw0,
-                                                                                OswEntry osw1, OswEntry osw2)
-    {
-        List<MotorolaTypeIIMessage> messages = new ArrayList<>();
-
-        // osw0.address = system ID, osw2.command = channel number (CC frequency)
-        messages.add(createMessage(MotorolaTypeIIMessageType.CONTROL_CHANNEL, osw0.address,
-            false, osw0.command, osw2.command));
-
-        queue.removeOldest();
-        queue.removeOldest();
-        queue.removeOldest();
-        return messages;
-    }
-
-    private static List<MotorolaTypeIIMessage> processAnalogGrant(OswQueue queue, OswEntry oldest, OswEntry newer)
-    {
-        List<MotorolaTypeIIMessage> messages = new ArrayList<>();
-
-        // 2-OSW CONTROL CHANNEL: oldest=0x308, newer=channel with 0x1Fxx addr (CC broadcast pattern)
-        // OP25 lines 985-993
-        if(newer.isChannel && (newer.address & ADDR_CC_BROADCAST_MASK) == ADDR_CC_BROADCAST_VALUE)
-        {
-            messages.add(createMessage(MotorolaTypeIIMessageType.CONTROL_CHANNEL, oldest.address,
-                false, oldest.command, newer.channelNumber));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        // OP25: 0x308 OSW (oldest) has source RID in address; channel cmd OSW (newer) has talkgroup in address
-        if(newer.isChannel && oldest.isGroup && oldest.address != 0 && newer.address != 0)
-        {
-            messages.add(createGrantMessage(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT,
-                newer.address, true, newer.command, newer.channelNumber, oldest.address));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        if(!newer.isGroup && newer.isChannel && oldest.address != 0 && newer.address != 0)
-        {
-            // Private call: 0x308 OSW has destination RID, channel cmd OSW has source RID
-            messages.add(createGrantMessage(MotorolaTypeIIMessageType.ANALOG_PRIVATE_CALL,
-                oldest.address, false, newer.command, newer.channelNumber, newer.address));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        if(!newer.isGroup && (oldest.address & ADDR_CC_BROADCAST_MASK) == ADDR_CC_BROADCAST_VALUE)
-        {
-            messages.add(createMessage(MotorolaTypeIIMessageType.SYSTEM_ID_CC, newer.address,
-                false, newer.command, newer.isChannel ? newer.channelNumber : 0));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        if(isIdle(newer))
-        {
-            queue.removeOldest();
-            queue.removeOldest();
-            queue.add(oldest);
-            return messages;
-        }
-
-        MotorolaTypeIIMessageType subType = mapAnalogSubCommand(oldest, newer);
-
-        if(subType != null)
-        {
-            messages.add(createMessage(subType, oldest.address, oldest.isGroup, oldest.command, newer.address));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        return messages;
-    }
-
-    private static List<MotorolaTypeIIMessage> processDigitalGrant(OswQueue queue, OswEntry oldest, OswEntry newer)
-    {
-        List<MotorolaTypeIIMessage> messages = new ArrayList<>();
-
-        // OP25: 0x321 OSW (oldest) has source RID in address; channel cmd OSW (newer) has talkgroup in address
-        if(newer.isChannel && oldest.isGroup && newer.isGroup && oldest.address != 0)
-        {
-            messages.add(createGrantMessage(MotorolaTypeIIMessageType.DIGITAL_GROUP_GRANT,
-                newer.address, true, newer.command, newer.channelNumber, oldest.address));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        if(!newer.isGroup && newer.isChannel && oldest.address != 0 && newer.address != 0)
-        {
-            // Private call: 0x321 OSW has destination RID, channel cmd OSW has source RID
-            messages.add(createGrantMessage(MotorolaTypeIIMessageType.DIGITAL_PRIVATE_CALL,
-                oldest.address, false, newer.command, newer.channelNumber, newer.address));
-            queue.removeOldest();
-            queue.removeOldest();
-            return messages;
-        }
-
-        if(isIdle(newer))
-        {
-            queue.removeOldest();
-            queue.removeOldest();
-            queue.add(oldest);
-            return messages;
-        }
-
-        if(!oldest.isGroup && !newer.isGroup)
-        {
-            MotorolaTypeIIMessageType ringType = mapDigitalSubCommand(newer.command);
-            if(ringType != null)
-            {
-                messages.add(createMessage(ringType, oldest.address, false, oldest.command, newer.address));
-                queue.removeOldest();
-                queue.removeOldest();
-                return messages;
-            }
-        }
-
-        return messages;
-    }
-
-    private static MotorolaTypeIIMessageType mapAnalogSubCommand(OswEntry oldest, OswEntry newer)
-    {
-        switch(newer.command)
-        {
-            case CMD2_DYNAMIC_REGROUP:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.DYNAMIC_REGROUP;
-                }
-                return null;
-            case CMD2_SYSTEM_ID_CC:
-                return mapSystemIdCC(oldest, newer);
-            case CMD2_STATUS_ACK:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.STATUS_ACK;
-                }
-                return null;
-            case CMD2_AFFILIATION:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.AFFILIATION;
-                }
-                return null;
-            case CMD2_MESSAGE:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.MESSAGE;
-                }
-                return null;
-            case CMD2_PRIVATE_CALL_RING_ENC:
-            case CMD2_PRIVATE_CALL_RING_CLR:
-            case CMD2_PRIVATE_CALL_RING_ACK:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.PRIVATE_CALL_RING;
-                }
-                return null;
-            case CMD2_CALL_ALERT:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.CALL_ALERT;
-                }
-                return null;
-            case CMD2_CALL_ALERT_ACK:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.CALL_ALERT_ACK;
-                }
-                return null;
-            case CMD2_OMNILINK_TRESPASS:
-                if(!oldest.isGroup && !newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.OMNILINK_TRESPASS;
-                }
-                return null;
-            case CMD2_DATE_TIME:
-                if(oldest.isGroup && newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.DATE_TIME;
-                }
-                return null;
-            case CMD2_EMERGENCY_PTT:
-                if(oldest.isGroup && newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.EMERGENCY_PTT;
-                }
-                return null;
-            case CMD2_PATCH:
-                if(oldest.isGroup && newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.PATCH;
-                }
-                return null;
-            case CMD_GROUP_BUSY:
-                if(newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.GROUP_BUSY_QUEUED;
-                }
-                return null;
-            case CMD_PRIVATE_BUSY:
-                if(!newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.PRIVATE_CALL_BUSY;
-                }
-                return null;
-            case CMD_EMERGENCY_BUSY:
-                if(newer.isGroup)
-                {
-                    return MotorolaTypeIIMessageType.EMERGENCY_BUSY_QUEUED;
-                }
-                return null;
+            case COMMAND_GROUP_BUSY_QUEUED:
+                return first.isGroup() ? new GroupBusyQueued(timestamp, first) : null;
+            case COMMAND_EMERGENCY_BUSY_QUEUED:
+                return first.isGroup() ? new EmergencyBusyQueued(timestamp, first) : null;
+            case COMMAND_ANALOG:
+                return createAnalog(queue, bandplan, first, timestamp);
+            case COMMAND_DIGITAL:
+                return createDigital(queue, bandplan, first, timestamp);
+            case COMMAND_INTERCONNECT_REJECT:
+                return first.isGroup() ? null : new InterconnectReject(timestamp, first);
+            case COMMAND_SEND_AFFILIATION_REQUEST:
+                return first.isGroup() ? new SendAffiliationRequest(timestamp, first) : null;
+            case COMMAND_SYSTEM_ID:
+                return first.isGroup() ? null : new SystemId(timestamp, first);
+            case COMMAND_ROAMING:
+                return first.isGroup() ? null : new Roaming(timestamp, first);
+            case COMMAND_DIAGNOSTIC:
+                return first.isGroup() ? new Diagnostic(timestamp, first) : null;
+            case COMMAND_NETWORK_STATUS:
+                return new NetworkStatus(timestamp, first);
+            case COMMAND_SYSTEM_STATUS:
+                return new SystemStatus(timestamp, first);
             default:
+                if(AutomaticMultipleSiteSelect.COMMAND_MINIMUM <= command &&
+                    command <= AutomaticMultipleSiteSelect.COMMAND_MAXIMUM)
+                {
+                    return new AutomaticMultipleSiteSelect(timestamp, first);
+                }
+
+                //Idle, or a word that starts no known message
                 return null;
         }
     }
 
-    private static MotorolaTypeIIMessageType mapSystemIdCC(OswEntry oldest, OswEntry newer)
+    /**
+     * Creates a message that starts with the analog command (0x308).  The second word identifies the message.
+     * @param queue of words that follow the first word
+     * @param bandplan to identify a command that is a channel number
+     * @param first word, which has been removed from the queue
+     * @param timestamp for the message
+     * @return message or null
+     */
+    private static MotorolaTypeIIMessage createAnalog(OswQueue queue, Bandplan bandplan, OutboundSignallingWord first,
+                                                      long timestamp)
     {
-        if((newer.address & ADDR_ALT_CC_MASK) == ADDR_ALT_CC_VALUE && newer.isGroup)
-        {
-            return MotorolaTypeIIMessageType.SYSTEM_ID_CC;
-        }
+        OutboundSignallingWord second = queue.remove();
+        boolean individuals = !first.isGroup() && !second.isGroup();
+        boolean groups = first.isGroup() && second.isGroup();
 
-        if((newer.address & ADDR_ADJACENT_MASK) == ADDR_ADJACENT_VALUE)
+        if(isChannel(second, bandplan))
         {
-            return MotorolaTypeIIMessageType.ADJACENT_SITE;
-        }
-
-        if(!oldest.isGroup && !newer.isGroup)
-        {
-            if(newer.address == ADDR_RADIO_CHECK)
+            if(!second.isGroup() && (second.getAddress() & CONTROL_CHANNEL_BROADCAST_MASK) == CONTROL_CHANNEL_BROADCAST)
             {
-                return MotorolaTypeIIMessageType.RADIO_CHECK;
+                return new ControlChannel(timestamp, first, second);
             }
-            if(newer.address == ADDR_DEAFFILIATION)
+            else if(second.getAddress() != 0)
             {
-                return MotorolaTypeIIMessageType.DEAFFILIATION;
-            }
-            if(newer.address >= ADDR_STATUS_ACK_MIN && newer.address <= ADDR_STATUS_ACK_MAX)
-            {
-                return MotorolaTypeIIMessageType.STATUS_ACK;
+                if(first.getAddress() != 0)
+                {
+                    return second.isGroup() ? new AnalogGroupGrant(timestamp, first, second) :
+                        new AnalogPrivateCall(timestamp, first, second);
+                }
+                else if(!second.isGroup())
+                {
+                    return new InterconnectCall(timestamp, first, second);
+                }
             }
         }
 
-        if(oldest.isGroup && newer.isGroup)
+        switch(getCommand(second))
         {
-            if(newer.address == ADDR_PATCH_CANCEL)
-            {
-                return MotorolaTypeIIMessageType.PATCH;
-            }
+            case COMMAND_IDLE:
+                //This is an idle message of two words, unless the word that follows continues a message.  Then the
+                //idle word was inside that message and the first word is processed again with the word that follows.
+                if(isAnalogContinuation(getCommand(queue.peek())))
+                {
+                    queue.addFirst(first);
+                }
+                return null;
+            case COMMAND_GROUP_BUSY_QUEUED:
+                if(second.isGroup())
+                {
+                    return new GroupBusyQueued(timestamp, first, second);
+                }
+                break;
+            case COMMAND_PRIVATE_CALL_BUSY_QUEUED:
+                if(!second.isGroup())
+                {
+                    return new PrivateCallBusyQueued(timestamp, first, second);
+                }
+                break;
+            case COMMAND_EMERGENCY_BUSY_QUEUED:
+                if(second.isGroup())
+                {
+                    return new EmergencyBusyQueued(timestamp, first, second);
+                }
+                break;
+            case COMMAND_ANALOG:
+                //When an idle word follows, the first word is an idle message of two words with the second word, the
+                //start of another message, between them.
+                if(getCommand(queue.peek()) == COMMAND_IDLE)
+                {
+                    queue.remove();
+                    queue.addFirst(second);
+                    return null;
+                }
+                break;
+            case COMMAND_DYNAMIC_REGROUP:
+                if(individuals)
+                {
+                    return new DynamicRegroup(timestamp, first, second);
+                }
+                break;
+            case COMMAND_EXTENDED_FUNCTION:
+                return createExtendedFunction(queue, bandplan, first, second, timestamp);
+            case COMMAND_STATUS:
+                if(individuals)
+                {
+                    return new Status(timestamp, first, second);
+                }
+                break;
+            case COMMAND_AFFILIATION:
+                if(individuals)
+                {
+                    return new Affiliation(timestamp, first, second);
+                }
+                break;
+            case COMMAND_PREDEFINED_MESSAGE:
+                if(individuals)
+                {
+                    return new PredefinedMessage(timestamp, first, second);
+                }
+                break;
+            case PrivateCallRing.COMMAND_ENCRYPTED:
+            case PrivateCallRing.COMMAND_CLEAR:
+            case PrivateCallRing.COMMAND_ACKNOWLEDGE:
+                if(individuals)
+                {
+                    return new PrivateCallRing(timestamp, first, second);
+                }
+                break;
+            case COMMAND_CALL_ALERT:
+                if(individuals)
+                {
+                    return new CallAlert(timestamp, first, second);
+                }
+                break;
+            case COMMAND_CALL_ALERT_ACKNOWLEDGE:
+                if(individuals)
+                {
+                    return new CallAlertAcknowledge(timestamp, first, second);
+                }
+                break;
+            case COMMAND_OMNILINK_TRESPASS:
+                if(individuals)
+                {
+                    return new OmniLinkTrespass(timestamp, first, second);
+                }
+                break;
+            case COMMAND_SYSTEM_INFORMATION:
+                return createSystemInformation(queue, first, second, timestamp);
+            case COMMAND_DATE_TIME:
+                if(groups)
+                {
+                    return new DateTime(timestamp, first, second);
+                }
+                break;
+            case COMMAND_EMERGENCY_PTT:
+                if(groups)
+                {
+                    return new EmergencyPushToTalk(timestamp, first, second);
+                }
+                break;
+            case COMMAND_PATCH:
+                if(groups && isPatchGroup(first.getAddress()))
+                {
+                    return new Patch(timestamp, first, second);
+                }
+                break;
+            default:
+                break;
         }
 
-        return MotorolaTypeIIMessageType.SYSTEM_ID_CC;
+        //The first word starts no known message.  The second word may start one.
+        queue.addFirst(second);
+        return null;
     }
 
-    private static MotorolaTypeIIMessageType mapDigitalSubCommand(int command)
+    /**
+     * Creates a message that starts with the analog command (0x308) and has the extended function command (0x30B) in
+     * the second word.
+     * @param queue of words that follow the second word
+     * @param bandplan to identify a command that is a channel number
+     * @param first word, which has been removed from the queue
+     * @param second word, which has been removed from the queue
+     * @param timestamp for the message
+     * @return message
+     */
+    private static MotorolaTypeIIMessage createExtendedFunction(OswQueue queue, Bandplan bandplan,
+                                                                OutboundSignallingWord first,
+                                                                OutboundSignallingWord second, long timestamp)
+    {
+        removeIdle(queue);
+        OutboundSignallingWord third = queue.peek();
+        int function = second.getAddress();
+        boolean controlChannel = second.isGroup() && (function & EXTENDED_FUNCTION_MASK) == EXTENDED_FUNCTION_CONTROL_CHANNEL;
+
+        if(controlChannel && isChannel(third, bandplan) && !third.isGroup() &&
+            (third.getAddress() & CONTROL_CHANNEL_BROADCAST_MASK) == CONTROL_CHANNEL_BROADCAST &&
+            (function & EXTENDED_FUNCTION_CHANNEL_MASK) == third.getCommand())
+        {
+            return new ControlChannel(timestamp, first, second, queue.remove());
+        }
+        else if(controlChannel)
+        {
+            return new ControlChannel(timestamp, first, second);
+        }
+        else if((function & EXTENDED_FUNCTION_MASK) == EXTENDED_FUNCTION_ALTERNATE_CONTROL_CHANNEL)
+        {
+            return new AlternateControlChannel(timestamp, first, second);
+        }
+        else if(second.isGroup())
+        {
+            if(function == PatchCancel.OPCODE && isPatchGroup(first.getAddress()))
+            {
+                return new PatchCancel(timestamp, first, second);
+            }
+        }
+        else if(function == RadioCheck.OPCODE)
+        {
+            return new RadioCheck(timestamp, first, second);
+        }
+        else if(function == Deaffiliation.OPCODE)
+        {
+            return new Deaffiliation(timestamp, first, second);
+        }
+        else if(StatusAcknowledge.OPCODE_MINIMUM <= function && function <= StatusAcknowledge.OPCODE_MAXIMUM)
+        {
+            return new StatusAcknowledge(timestamp, first, second);
+        }
+
+        return new ExtendedFunction(timestamp, first, second);
+    }
+
+    /**
+     * Creates a system information message, which starts with the analog command (0x308) and has the system
+     * information command (0x320) in the second word.
+     * @param queue of words that follow the second word
+     * @param first word, which has been removed from the queue
+     * @param second word, which has been removed from the queue
+     * @param timestamp for the message
+     * @return message, or null when the third word is not the third word of the message
+     */
+    private static MotorolaTypeIIMessage createSystemInformation(OswQueue queue, OutboundSignallingWord first,
+                                                                 OutboundSignallingWord second, long timestamp)
+    {
+        removeIdle(queue);
+        OutboundSignallingWord third = queue.peek();
+
+        if(getCommand(third) == COMMAND_EXTENDED_FUNCTION &&
+            (third.getAddress() & EXTENDED_FUNCTION_MASK) == EXTENDED_FUNCTION_ALTERNATE_CONTROL_CHANNEL)
+        {
+            return new SystemInformation(timestamp, first, second, queue.remove());
+        }
+
+        return null;
+    }
+
+    /**
+     * Creates a message that starts with the digital command (0x321).  The second word identifies the message.
+     * @param queue of words that follow the first word
+     * @param bandplan to identify a command that is a channel number
+     * @param first word, which has been removed from the queue
+     * @param timestamp for the message
+     * @return message or null
+     */
+    private static MotorolaTypeIIMessage createDigital(OswQueue queue, Bandplan bandplan, OutboundSignallingWord first,
+                                                       long timestamp)
+    {
+        OutboundSignallingWord second = queue.remove();
+
+        if(isChannel(second, bandplan) && second.getAddress() != 0)
+        {
+            if(second.isGroup() && first.isGroup())
+            {
+                return new DigitalGroupGrant(timestamp, first, second);
+            }
+            else if(!second.isGroup() && first.getAddress() != 0)
+            {
+                return new DigitalPrivateCall(timestamp, first, second);
+            }
+        }
+
+        switch(getCommand(second))
+        {
+            case COMMAND_IDLE:
+                //As for an analog message: an idle message of two words, or an idle word inside a ring message
+                int next = getCommand(queue.peek());
+
+                if(next == PrivateCallRing.COMMAND_CLEAR || next == PrivateCallRing.COMMAND_ACKNOWLEDGE)
+                {
+                    queue.addFirst(first);
+                }
+                return null;
+            case PrivateCallRing.COMMAND_ENCRYPTED:
+            case PrivateCallRing.COMMAND_CLEAR:
+                if(!first.isGroup() && !second.isGroup())
+                {
+                    return new PrivateCallRing(timestamp, first, second);
+                }
+                break;
+            default:
+                break;
+        }
+
+        queue.addFirst(second);
+        return null;
+    }
+
+    /**
+     * Removes an idle word from the front of the queue: one that was sent between the last two words of a three word
+     * message.
+     */
+    private static void removeIdle(OswQueue queue)
+    {
+        OutboundSignallingWord word = queue.peek();
+
+        if(getCommand(word) == COMMAND_IDLE && !word.isGroup())
+        {
+            queue.remove();
+        }
+    }
+
+    /**
+     * Command of a word, or a value that matches no command for the missed word marker.
+     */
+    private static int getCommand(OutboundSignallingWord word)
+    {
+        return word.isValid() ? word.getCommand() : COMMAND_NONE;
+    }
+
+    /**
+     * Indicates if the command of the word is a channel number.
+     */
+    private static boolean isChannel(OutboundSignallingWord word, Bandplan bandplan)
+    {
+        return word.isValid() && bandplan.isChannel(word.getCommand());
+    }
+
+    /**
+     * Indicates if the talkgroup address has the status bits of a patch or multiselect group.
+     */
+    private static boolean isPatchGroup(int address)
+    {
+        CallType callType = CallType.fromAddress(address);
+        return callType.isPatch() || callType.isMultiselect();
+    }
+
+    /**
+     * Indicates if the command is one that continues a message that started with the analog command (0x308).
+     */
+    private static boolean isAnalogContinuation(int command)
     {
         switch(command)
         {
-            case CMD2_PRIVATE_CALL_RING_ENC:
-            case CMD2_PRIVATE_CALL_RING_CLR:
-            case CMD2_PRIVATE_CALL_RING_ACK:
-                return MotorolaTypeIIMessageType.PRIVATE_CALL_RING;
+            case COMMAND_DYNAMIC_REGROUP:
+            case COMMAND_EXTENDED_FUNCTION:
+            case COMMAND_STATUS:
+            case COMMAND_AFFILIATION:
+            case COMMAND_PREDEFINED_MESSAGE:
+            case PrivateCallRing.COMMAND_CLEAR:
+            case PrivateCallRing.COMMAND_ACKNOWLEDGE:
+            case COMMAND_CALL_ALERT:
+            case COMMAND_CALL_ALERT_ACKNOWLEDGE:
+            case COMMAND_SYSTEM_INFORMATION:
+            case COMMAND_DATE_TIME:
+            case COMMAND_EMERGENCY_PTT:
+            case COMMAND_PATCH:
+                return true;
             default:
-                return null;
+                return false;
         }
-    }
-
-    private static List<MotorolaTypeIIMessage> processOneOsw(OswQueue queue, OswEntry osw)
-    {
-        List<MotorolaTypeIIMessage> messages = new ArrayList<>();
-        MotorolaTypeIIMessageType type = null;
-
-        // One-OSW voice update (OP25: osw2_ch_rx and osw2_grp)
-        // Talkgroup is in address, channel is in command field
-        if(osw.isChannel && osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.GROUP_UPDATE;
-        }
-        // One-OSW control channel broadcast (OP25: osw2_ch_rx and not osw2_grp and addr mask 0x1F00)
-        else if(osw.isChannel && !osw.isGroup && (osw.address & ADDR_CC_BROADCAST_MASK) == ADDR_CC_BROADCAST_VALUE)
-        {
-            type = MotorolaTypeIIMessageType.CC_BROADCAST;
-        }
-        else if(osw.command == CMD_SYSTEM_ID && !osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.SYSTEM_ID;
-        }
-        // AMSS - OP25 does NOT check group flag
-        else if(osw.command >= 0x360 && osw.command <= 0x39F)
-        {
-            type = MotorolaTypeIIMessageType.AMSS;
-        }
-        // NETWORK_STATUS and SYSTEM_STATUS - OP25 does NOT check group flag (line 1692)
-        else if(osw.command == CMD_NETWORK_STATUS || osw.command == CMD_SYSTEM_STATUS)
-        {
-            type = (osw.command == CMD_SYSTEM_STATUS) ? MotorolaTypeIIMessageType.SYSTEM_STATUS : MotorolaTypeIIMessageType.NETWORK_STATUS;
-        }
-        else if(osw.command == CMD_GROUP_BUSY && osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.GROUP_BUSY;
-        }
-        else if(osw.command == CMD_EMERGENCY_BUSY && osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.EMERGENCY_BUSY;
-        }
-        else if(osw.command == CMD_SEND_AFFILIATION)
-        {
-            type = MotorolaTypeIIMessageType.SEND_AFFILIATION;
-        }
-        else if(osw.command == CMD_ROAMING && !osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.ROAMING;
-        }
-        else if(osw.command == CMD_INTERCONNECT_REJECT && !osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.INTERCONNECT_REJECT;
-        }
-        else if(osw.command == CMD_BSI && osw.isGroup)
-        {
-            type = MotorolaTypeIIMessageType.BSI_DIAGNOSTIC;
-        }
-
-        if(type != null)
-        {
-            // For GROUP_UPDATE, talkgroup is in address, channel is in command field (osw.channelNumber)
-            // For CC_BROADCAST, channel is in command field
-            int channelNumber = osw.isChannel ? osw.channelNumber : 0;
-            messages.add(createMessage(type, osw.address, osw.isGroup, osw.command, channelNumber));
-            queue.removeOldest();
-        }
-        else
-        {
-            // No type matched - advance queue to prevent getting stuck
-            queue.removeOldest();
-        }
-
-        return messages;
-    }
-
-    private static boolean isIdle(OswEntry entry)
-    {
-        return entry.command == CMD_IDLE && !entry.isGroup;
-    }
-
-    private static MotorolaTypeIIMessage createMessage(MotorolaTypeIIMessageType type, int address,
-                                                        boolean isGroup, int command, int channelNumber)
-    {
-        return new MotorolaTypeIIMessage(address, isGroup, command, channelNumber, null, true, type);
-    }
-
-    private static MotorolaTypeIIMessage createGrantMessage(MotorolaTypeIIMessageType type, int talkgroupAddress,
-                                                              boolean isGroup, int command, int channelNumber,
-                                                              int sourceAddress)
-    {
-        return new MotorolaTypeIIMessage(talkgroupAddress, isGroup, command, channelNumber, sourceAddress, null, true, type);
     }
 }

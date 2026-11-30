@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.moto;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
 import org.junit.jupiter.api.Test;
 
 /**

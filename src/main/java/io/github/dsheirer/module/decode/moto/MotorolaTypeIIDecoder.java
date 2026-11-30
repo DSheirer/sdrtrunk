@@ -19,61 +19,98 @@
 
 package io.github.dsheirer.module.decode.moto;
 
-import io.github.dsheirer.channel.state.DecoderStateEvent;
-import io.github.dsheirer.channel.state.IDecoderStateEventProvider;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.fm.FmDemodulatorFactory;
 import io.github.dsheirer.dsp.fm.IDemodulator;
-import io.github.dsheirer.module.decode.Decoder;
+import io.github.dsheirer.dsp.symbol.BinaryToByteBufferAssembler;
+import io.github.dsheirer.dsp.window.WindowType;
 import io.github.dsheirer.module.decode.DecoderType;
-import io.github.dsheirer.module.decode.moto.osw.OswExtractor;
+import io.github.dsheirer.module.decode.FeedbackDecoder;
 import io.github.dsheirer.sample.Listener;
+import io.github.dsheirer.sample.buffer.IByteBufferProvider;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 /**
- * Motorola Type II trunking control channel decoder.
- * Demodulates complex I/Q samples to FM audio, resamples to 18 kHz (5 samples/symbol
- * at 3,600 baud), and extracts OSW messages.
+ * Motorola Type II (SmartNet/SmartZone) control channel decoder for the 3600 baud FSK control channel.
+ *
+ * Decimates, filters and FM demodulates the channel, then resamples the demodulated samples to 18 kHz, or 5 samples
+ * per symbol, for the symbol processor to slice into symbols.
+ *
+ * As a FeedbackDecoder, this decoder measures the carrier offset from the symbols of each valid word and reports it
+ * for automatic tuner PPM correction, and sends the symbols to the symbol view.  As an IByteBufferProvider it provides
+ * the symbols for demodulated bit stream recording.
  */
-public class MotorolaTypeIIDecoder extends Decoder implements IComplexSamplesListener, Listener<ComplexSamples>,
-        ISourceEventListener, IDecoderStateEventProvider
+public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBufferProvider, IComplexSamplesListener,
+    ISourceEventListener, Listener<ComplexSamples>
 {
-    private final static Logger mLog = LoggerFactory.getLogger(MotorolaTypeIIDecoder.class);
+    protected static final int SAMPLES_PER_SYMBOL = 5;
+    private static final double SYMBOL_RATE = 3600.0;
+    private static final double RESAMPLED_RATE = SYMBOL_RATE * SAMPLES_PER_SYMBOL;
+    private static final double MAXIMUM_DECIMATED_RATE = 96000.0;
+    private static final int CHANNEL_FILTER_PASS = 12500;
+    private static final int CHANNEL_FILTER_STOP = 14000;
+    private static final int CHANNEL_FILTER_ATTENUATION = 60;
+    private static final int BYTE_BUFFER_SIZE = 512;
 
-    private static final double TARGET_SAMPLE_RATE = 18000.0;
-    private static final int BASEBAND_PASS = 12500;
-    private static final int BASEBAND_STOP = 14000;
+    /**
+     * Settled symbols of each polarity that a carrier offset measurement requires.
+     */
+    private static final int MINIMUM_SYMBOL_COUNT = 8;
 
-    private IDemodulator mFMDemodulator;
-    private OswExtractor mOswExtractor;
-    private IRealFilter mIBasebandFilter;
-    private IRealFilter mQBasebandFilter;
-    private IRealDecimationFilter mIDecimationFilter;
-    private IRealDecimationFilter mQDecimationFilter;
-    private Listener<DecoderStateEvent> mDecoderStateEventListener;
-    private final SourceEventProcessor mSourceEventProcessor = new SourceEventProcessor();
-    private final DecodeConfigMotorolaTypeII mDecodeConfig;
+    /**
+     * Symbols collected without a valid word before the collected symbols are discarded as noise.  This is longer
+     * than a word (84 symbols).
+     */
+    private static final int MAXIMUM_SYMBOL_COUNT = 256;
+    private static final float MEASUREMENT_GAIN = 0.1f;
+    private static final float DEVIATION_GAIN = 0.01f;
 
+    /**
+     * The symbol view shows a 4-level constellation at +/- PI/4 and +/- 3PI/4.  The two FSK levels are sent to it as
+     * the outer symbols.
+     */
+    private static final float SYMBOL_VIEW_DEVIATION = (float)(Math.PI * 3.0 / 4.0);
+    private static final float SYMBOL_VIEW_MAXIMUM = (float)Math.PI;
+
+    private final IDemodulator mDemodulator = FmDemodulatorFactory.getFmDemodulator();
+    private final BinaryToByteBufferAssembler mByteBufferAssembler = new BinaryToByteBufferAssembler(BYTE_BUFFER_SIZE);
+    private final MotorolaTypeIISymbolProcessor mSymbolProcessor;
+    private IRealDecimationFilter mDecimationFilterI;
+    private IRealDecimationFilter mDecimationFilterQ;
+    private IRealFilter mBasebandFilterI;
+    private IRealFilter mBasebandFilterQ;
+    private double mDecimatedSampleRate;
     private float[] mResampleBuffer = new float[0];
-    private double mResamplePhase = 0;
+    private double mResamplePointer;
+    private float mResamplePrevious;
+    private boolean mResampleStarted;
+    private float mPositiveSum;
+    private float mNegativeSum;
+    private int mPositiveCount;
+    private int mNegativeCount;
+    private int mSymbolCount;
+    private boolean mPreviousPositive;
+    private boolean mPreviousPositive2;
     private float mPreviousSample;
-    private boolean mResampleReady = false;
-    private double mCurrentDecimatedRate;
+    private float mSymbolCenter;
+    private float mSymbolDeviation;
+    private boolean mSymbolCenterMeasured;
 
-    public MotorolaTypeIIDecoder(DecodeConfigMotorolaTypeII decodeConfig)
+    /**
+     * Constructs an instance
+     * @param config with the band plan of the system
+     */
+    public MotorolaTypeIIDecoder(DecodeConfigMotorolaTypeII config)
     {
-        mDecodeConfig = decodeConfig;
-        mFMDemodulator = FmDemodulatorFactory.getFmDemodulator();
-        Bandplan bandplan = new Bandplan(decodeConfig.getBandplanType());
-        mOswExtractor = new OswExtractor(bandplan);
+        mSymbolProcessor = new MotorolaTypeIISymbolProcessor(this, getMessageListener(), new Bandplan(config));
     }
 
     @Override
@@ -83,21 +120,193 @@ public class MotorolaTypeIIDecoder extends Decoder implements IComplexSamplesLis
     }
 
     @Override
-    public void setDecoderStateListener(Listener<DecoderStateEvent> listener)
+    public String getProtocolDescription()
     {
-        mDecoderStateEventListener = listener;
+        return "Motorola Type II";
+    }
+
+    /**
+     * Sets the sample rate of the complex samples.
+     * @param sampleRate in Hertz
+     */
+    public void setSampleRate(double sampleRate)
+    {
+        int decimation = 1;
+
+        while((sampleRate / decimation) >= MAXIMUM_DECIMATED_RATE)
+        {
+            decimation *= 2;
+        }
+
+        mDecimationFilterI = DecimationFilterFactory.getRealDecimationFilter(decimation);
+        mDecimationFilterQ = DecimationFilterFactory.getRealDecimationFilter(decimation);
+        mDecimatedSampleRate = sampleRate / decimation;
+
+        //The demodulated sample values are radians per sample at the decimated rate.  Resampling does not change them.
+        setDecimatedSampleRate(mDecimatedSampleRate);
+
+        float[] taps = FilterFactory.getLowPass(mDecimatedSampleRate, CHANNEL_FILTER_PASS, CHANNEL_FILTER_STOP,
+            CHANNEL_FILTER_ATTENUATION, WindowType.HAMMING, true);
+        mBasebandFilterI = FilterFactory.getRealFilter(taps);
+        mBasebandFilterQ = FilterFactory.getRealFilter(taps);
+        mResamplePointer = 0;
+        mResampleStarted = false;
+        resetCarrierOffsetMeasurement();
+        mSymbolProcessor.reset();
     }
 
     @Override
-    public void removeDecoderStateListener()
+    public void receive(ComplexSamples samples)
     {
-        mDecoderStateEventListener = null;
+        if(mDecimationFilterI == null)
+        {
+            return;
+        }
+
+        float[] i = mDecimationFilterI.decimateReal(samples.i());
+        float[] q = mDecimationFilterQ.decimateReal(samples.q());
+        i = mBasebandFilterI.filter(i);
+        q = mBasebandFilterQ.filter(q);
+        mSymbolProcessor.process(resample(mDemodulator.demodulate(i, q)));
     }
 
-    @Override
-    public Listener<SourceEvent> getSourceEventListener()
+    /**
+     * Resamples the demodulated samples from the decimated sample rate to 18 kHz by linear interpolation.
+     * @param samples at the decimated sample rate
+     * @return samples at 18 kHz
+     */
+    private float[] resample(float[] samples)
     {
-        return mSourceEventProcessor;
+        double step = RESAMPLED_RATE / mDecimatedSampleRate;
+        int capacity = (int)(samples.length * step) + 2;
+
+        if(mResampleBuffer.length < capacity)
+        {
+            mResampleBuffer = new float[capacity];
+        }
+
+        int count = 0;
+
+        for(float sample : samples)
+        {
+            mResamplePointer += step;
+
+            while(mResamplePointer >= 1.0)
+            {
+                mResamplePointer -= 1.0;
+
+                if(mResampleStarted && count < mResampleBuffer.length)
+                {
+                    //The output sample lies this fraction of an input sample before the current input sample
+                    float back = (float)(mResamplePointer / step);
+                    mResampleBuffer[count++] = sample + (mResamplePrevious - sample) * back;
+                }
+                else
+                {
+                    mResampleStarted = true;
+                }
+            }
+
+            mResamplePrevious = sample;
+        }
+
+        return Arrays.copyOf(mResampleBuffer, count);
+    }
+
+    /**
+     * Processes a symbol from the sample phase that is producing words: adds it to the demodulated bit stream, to the
+     * carrier offset measurement and sends it to the symbol view.
+     *
+     * The carrier offset is measured from settled symbols only: a symbol with the same polarity as the symbols either
+     * side of it.  The level of a symbol next to a transition depends on its neighbors, and the bias that adds to the
+     * measurement changes with the message content.
+     * @param positive true if the symbol is a positive frequency deviation, which is a one bit
+     * @param sample demodulated sample value of the symbol
+     */
+    protected void symbol(boolean positive, float sample)
+    {
+        mByteBufferAssembler.process(positive);
+
+        if(++mSymbolCount > MAXIMUM_SYMBOL_COUNT)
+        {
+            resetSymbolMeasurement();
+        }
+
+        if(mSymbolCount > 2 && positive == mPreviousPositive && positive == mPreviousPositive2)
+        {
+            if(positive)
+            {
+                mPositiveSum += mPreviousSample;
+                mPositiveCount++;
+            }
+            else
+            {
+                mNegativeSum += mPreviousSample;
+                mNegativeCount++;
+            }
+        }
+
+        mPreviousPositive2 = mPreviousPositive;
+        mPreviousPositive = positive;
+        mPreviousSample = sample;
+
+        //Scale the symbol to the symbol view from the mean deviation of the symbols
+        float deviation = sample - mSymbolCenter;
+        mSymbolDeviation += (Math.abs(deviation) - mSymbolDeviation) * DEVIATION_GAIN;
+
+        if(mSymbolDeviation > 0)
+        {
+            broadcast(Math.clamp(deviation / mSymbolDeviation * SYMBOL_VIEW_DEVIATION, -SYMBOL_VIEW_MAXIMUM,
+                SYMBOL_VIEW_MAXIMUM));
+        }
+    }
+
+    /**
+     * Indicates that a valid word was decoded from the symbols processed since the previous word.  The carrier offset
+     * is the midpoint between the mean positive and mean negative settled symbol, which does not depend on the mix of
+     * ones and zeros in the word.  It is reported, as the phase locked loop error of other decoders is, for automatic
+     * tuner PPM correction.
+     */
+    protected void wordDecoded()
+    {
+        if(mPositiveCount >= MINIMUM_SYMBOL_COUNT && mNegativeCount >= MINIMUM_SYMBOL_COUNT)
+        {
+            float center = (mPositiveSum / mPositiveCount + mNegativeSum / mNegativeCount) / 2.0f;
+
+            //The first measurement is used as is and later measurements are averaged in, to reduce the noise of a
+            //measurement from one word.
+            mSymbolCenter = mSymbolCenterMeasured ? mSymbolCenter + (center - mSymbolCenter) * MEASUREMENT_GAIN : center;
+            mSymbolCenterMeasured = true;
+
+            //The correction that removes the offset has the opposite sign to the offset
+            processPLLError(-mSymbolCenter);
+        }
+
+        resetSymbolMeasurement();
+    }
+
+    /**
+     * Discards the symbols collected for the next carrier offset measurement.
+     */
+    private void resetSymbolMeasurement()
+    {
+        mPositiveSum = 0;
+        mNegativeSum = 0;
+        mPositiveCount = 0;
+        mNegativeCount = 0;
+        mSymbolCount = 0;
+    }
+
+    /**
+     * Discards the measured carrier offset, which no longer applies when the sample rate or the frequency of the
+     * source changes.
+     */
+    private void resetCarrierOffsetMeasurement()
+    {
+        resetSymbolMeasurement();
+        mSymbolCenter = 0;
+        mSymbolDeviation = 0;
+        mSymbolCenterMeasured = false;
     }
 
     @Override
@@ -107,94 +316,41 @@ public class MotorolaTypeIIDecoder extends Decoder implements IComplexSamplesLis
     }
 
     @Override
-    public void receive(ComplexSamples samples)
+    public Listener<SourceEvent> getSourceEventListener()
     {
-        if(mIDecimationFilter == null)
-        {
-            return;
-        }
-
-        float[] decimatedI = mIDecimationFilter.decimateReal(samples.i());
-        float[] decimatedQ = mQDecimationFilter.decimateReal(samples.q());
-
-        float[] filteredI = mIBasebandFilter.filter(decimatedI);
-        float[] filteredQ = mQBasebandFilter.filter(decimatedQ);
-
-        float[] demodulated = mFMDemodulator.demodulate(filteredI, filteredQ);
-
-        float[] resampled = resample(demodulated, mCurrentDecimatedRate, TARGET_SAMPLE_RATE);
-
-        mOswExtractor.process(resampled, getMessageListener());
+        return this::process;
     }
 
-    private void setSampleRate(double sampleRate)
+    private void process(SourceEvent sourceEvent)
     {
-        int decimation = 1;
-        while((sampleRate / decimation) >= 96000)
+        switch(sourceEvent.getEvent())
         {
-            decimation *= 2;
-        }
-
-        mIDecimationFilter = DecimationFilterFactory.getRealDecimationFilter(decimation);
-        mQDecimationFilter = DecimationFilterFactory.getRealDecimationFilter(decimation);
-
-        mCurrentDecimatedRate = sampleRate / decimation;
-
-        float[] coefficients = FilterFactory.getLowPass(mCurrentDecimatedRate, BASEBAND_PASS, BASEBAND_STOP, 60,
-                io.github.dsheirer.dsp.window.WindowType.HAMMING, true);
-
-        mIBasebandFilter = FilterFactory.getRealFilter(coefficients);
-        mQBasebandFilter = FilterFactory.getRealFilter(coefficients);
-
-        mLog.info("Motorola Type II decoder sample rate: " + mCurrentDecimatedRate +
-                " (decimation: " + decimation + ") -> resample to " + TARGET_SAMPLE_RATE + " Hz");
-
-        mOswExtractor.setSampleRate(TARGET_SAMPLE_RATE);
-    }
-
-    public class SourceEventProcessor implements Listener<SourceEvent>
-    {
-        @Override
-        public void receive(SourceEvent sourceEvent)
-        {
-            if(sourceEvent.getEvent() == SourceEvent.Event.NOTIFICATION_SAMPLE_RATE_CHANGE)
-            {
-                mResamplePhase = 0;
-                mResampleReady = false;
+            case NOTIFICATION_FREQUENCY_CHANGE:
+                resetCarrierOffsetMeasurement();
+                break;
+            case NOTIFICATION_SAMPLE_RATE_CHANGE:
                 setSampleRate(sourceEvent.getValue().doubleValue());
-            }
+                break;
+            default:
+                break;
         }
     }
 
-    private float[] resample(float[] input, double inputRate, double outputRate)
+    @Override
+    public void setBufferListener(Listener<ByteBuffer> listener)
     {
-        double step = outputRate / inputRate;
-        int estimateLen = (int)(input.length * step) + 2;
-        if(mResampleBuffer.length < estimateLen)
-            mResampleBuffer = new float[estimateLen];
+        mByteBufferAssembler.setBufferListener(listener);
+    }
 
-        //Linear interpolation between the previous and current input samples.
-        int outIdx = 0;
-        for(int i = 0; i < input.length; i++)
-        {
-            mResamplePhase += step;
-            while(mResamplePhase >= 1.0)
-            {
-                mResamplePhase -= 1.0;
-                if(mResampleReady && outIdx < mResampleBuffer.length)
-                {
-                    //The output sample lies this fraction of an input sample before the current input sample.
-                    float back = (float)(mResamplePhase / step);
-                    mResampleBuffer[outIdx++] = input[i] + (mPreviousSample - input[i]) * back;
-                }
-                else
-                    mResampleReady = true;
-            }
-            mPreviousSample = input[i];
-        }
+    @Override
+    public void removeBufferListener(Listener<ByteBuffer> listener)
+    {
+        mByteBufferAssembler.removeBufferListener(listener);
+    }
 
-        float[] result = new float[outIdx];
-        System.arraycopy(mResampleBuffer, 0, result, 0, outIdx);
-        return result;
+    @Override
+    public boolean hasBufferListeners()
+    {
+        return mByteBufferAssembler.hasBufferListeners();
     }
 }

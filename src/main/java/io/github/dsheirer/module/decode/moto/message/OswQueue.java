@@ -19,262 +19,74 @@
 
 package io.github.dsheirer.module.decode.moto.message;
 
-import io.github.dsheirer.module.decode.moto.Bandplan;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
 /**
- * 6-entry OSW queue for multi-OSW message assembly.
- * Messages can be 1, 2, or 3 OSWs long with IDLE OSWs interleaved.
- * Reference: OP25 tk_smartnet.py lines 806-1764
+ * Queue of outbound signalling words (OSW) that the message factory assembles messages from.  The oldest word is first.
  */
 public class OswQueue
 {
-    public static final int QUEUE_SIZE = 6;
-    public static final int QUEUE_RESET_ADDRESS = 0xFFE;
+    private final Deque<OutboundSignallingWord> mWords = new ArrayDeque<>();
 
-    private final Bandplan mBandplan;
-
-    public OswQueue(Bandplan bandplan)
+    /**
+     * Adds the word to the end of the queue.
+     * @param word received, or the missed word marker
+     */
+    public void add(OutboundSignallingWord word)
     {
-        mBandplan = bandplan;
+        mWords.addLast(word);
     }
 
     /**
-     * Represents a single OSW entry in the queue.
+     * Returns a word to the front of the queue.
+     * @param word that was removed and not used
      */
-    public static class OswEntry
+    public void addFirst(OutboundSignallingWord word)
     {
-        public final int address;
-        public final boolean isGroup;
-        public final int command;
-        public final long timestamp;
-        public final boolean isReset;
-        public final boolean isChannel;
-        public final int channelNumber;
+        mWords.addFirst(word);
+    }
 
-        public OswEntry(int address, boolean isGroup, int command, long timestamp, Bandplan bandplan)
+    /**
+     * Removes and returns the oldest word.
+     */
+    public OutboundSignallingWord remove()
+    {
+        return mWords.removeFirst();
+    }
+
+    /**
+     * Returns the oldest word without removing it.
+     */
+    public OutboundSignallingWord peek()
+    {
+        return mWords.peekFirst();
+    }
+
+    /**
+     * Removes missed word markers from the front of the queue.
+     */
+    public void removeLeadingMissed()
+    {
+        while(mWords.peekFirst() == OutboundSignallingWord.MISSED)
         {
-            this.address = address;
-            this.isGroup = isGroup;
-            this.command = command;
-            this.timestamp = timestamp;
-            this.isReset = false;
-            
-            // Check if command field contains a valid channel number
-            if(bandplan != null && command >= 0 && command <= 0x3FF)
-            {
-                double freq = bandplan.getDownlinkFrequency(command);
-                this.isChannel = (freq > 0);
-                this.channelNumber = this.isChannel ? command : 0;
-            }
-            else
-            {
-                this.isChannel = false;
-                this.channelNumber = 0;
-            }
-        }
-
-        private OswEntry()
-        {
-            this.address = QUEUE_RESET_ADDRESS;
-            this.isGroup = false;
-            this.command = 0;
-            this.timestamp = System.currentTimeMillis();
-            this.isReset = true;
-            this.isChannel = false;
-            this.channelNumber = 0;
-        }
-
-        public static OswEntry createReset()
-        {
-            return new OswEntry();
-        }
-    }
-
-    private final Deque<OswEntry> mQueue = new ArrayDeque<>(QUEUE_SIZE);
-
-    /**
-     * Add an OSW entry to the queue. If the queue is full, the oldest entry is removed.
-     */
-    public void add(OswEntry entry)
-    {
-        if(mQueue.size() >= QUEUE_SIZE)
-        {
-            mQueue.removeFirst();
-        }
-        mQueue.addLast(entry);
-    }
-
-    /**
-     * Add an OSW to the queue with the given parameters.
-     */
-    public void add(int address, boolean isGroup, int command, long timestamp)
-    {
-        add(new OswEntry(address, isGroup, command, timestamp, mBandplan));
-    }
-
-    /**
-     * Insert a QUEUE_RESET marker.
-     */
-    public void addReset()
-    {
-        add(OswEntry.createReset());
-    }
-
-    /**
-     * Push an entry to the front of the queue (for IDLE reordering).
-     */
-    public void pushFront(OswEntry entry)
-    {
-        if(mQueue.size() >= QUEUE_SIZE)
-        {
-            mQueue.removeLast();
-        }
-        ((ArrayDeque<OswEntry>)mQueue).addFirst(entry);
-    }
-
-    /**
-     * Check if the queue is full (has QUEUE_SIZE entries).
-     */
-    public boolean isFull()
-    {
-        return mQueue.size() >= QUEUE_SIZE;
-    }
-
-    /**
-     * Check if the queue is empty.
-     */
-    public boolean isEmpty()
-    {
-        return mQueue.isEmpty();
-    }
-
-    /**
-     * Get entry at index (0 = oldest, 5 = newest).
-     */
-    public OswEntry get(int index)
-    {
-        int i = 0;
-        for(OswEntry entry : mQueue)
-        {
-            if(i == index) return entry;
-            i++;
-        }
-        return null;
-    }
-
-    /**
-     * Get the newest entry (last added to queue).
-     */
-    public OswEntry getNewest()
-    {
-        return mQueue.peekLast();
-    }
-
-    /**
-     * Get the second entry (index 1) - the OSW after the oldest.
-     * For 2-OSW messages, this is the second OSW of the pair.
-     */
-    public OswEntry getSecond()
-    {
-        return get(1);
-    }
-
-    /**
-     * Get the third entry (index 2) - for 3-OSW messages.
-     */
-    public OswEntry getThird()
-    {
-        return get(2);
-    }
-
-    /**
-     * Get the middle entry (index 1). Alias for getSecond().
-     * Kept for backward compatibility.
-     */
-    public OswEntry getMiddle()
-    {
-        return get(1);
-    }
-
-    /**
-     * Get the oldest entry (OSW0 in OP25 terminology).
-     */
-    public OswEntry getOldest()
-    {
-        return get(0);
-    }
-
-    /**
-     * Remove the newest entry from the queue.
-     */
-    public void removeNewest()
-    {
-        mQueue.removeLast();
-    }
-
-    /**
-     * Remove the oldest entry from the queue.
-     */
-    public void removeOldest()
-    {
-        mQueue.removeFirst();
-    }
-
-    /**
-     * Remove the middle entry from the queue.
-     */
-    public void removeMiddle()
-    {
-        // Middle is at index QUEUE_SIZE - 2 = 4
-        // We need to remove it and shift newer entries down
-        java.util.List<OswEntry> list = new java.util.ArrayList<>(mQueue);
-        if(list.size() >= QUEUE_SIZE - 1)
-        {
-            list.remove(QUEUE_SIZE - 2);
-            mQueue.clear();
-            mQueue.addAll(list);
+            mWords.removeFirst();
         }
     }
 
     /**
-     * Clear the queue.
-     */
-    public void clear()
-    {
-        mQueue.clear();
-    }
-
-    /**
-     * Get the current size of the queue.
+     * Number of words in the queue
      */
     public int size()
     {
-        return mQueue.size();
+        return mWords.size();
     }
 
     /**
-     * Check if any entry in the queue is a reset marker.
+     * Removes all words.
      */
-    public boolean hasReset()
+    public void clear()
     {
-        for(OswEntry entry : mQueue)
-        {
-            if(entry.isReset) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Remove all entries up to and including the first reset marker.
-     */
-    public void clearToReset()
-    {
-        while(!mQueue.isEmpty())
-        {
-            OswEntry entry = mQueue.removeFirst();
-            if(entry.isReset) break;
-        }
+        mWords.clear();
     }
 }

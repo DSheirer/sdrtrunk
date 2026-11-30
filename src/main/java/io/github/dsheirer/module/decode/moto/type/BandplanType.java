@@ -17,7 +17,7 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.moto;
+package io.github.dsheirer.module.decode.moto.type;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 

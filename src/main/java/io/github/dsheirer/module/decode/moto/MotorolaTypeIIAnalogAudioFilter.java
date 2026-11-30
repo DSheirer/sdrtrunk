@@ -23,6 +23,7 @@ import io.github.dsheirer.audio.AbstractAudioFilter;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.window.WindowType;
+import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
 
 /**
  * De-emphasis and 3 kHz low-pass for analog voice on a Motorola Type II traffic channel.

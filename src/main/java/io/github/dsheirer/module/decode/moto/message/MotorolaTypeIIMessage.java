@@ -17,199 +17,73 @@
  * ****************************************************************************
  */
 
-// Reference: OP25 tk_smartnet.py (boatbod/op25)
 package io.github.dsheirer.module.decode.moto.message;
 
-import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
-import io.github.dsheirer.identifier.Role;
-import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIIRadioIdentifier;
-import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIITalkgroup;
 import io.github.dsheirer.message.Message;
+import io.github.dsheirer.module.decode.moto.type.CallType;
+import io.github.dsheirer.module.decode.moto.type.MotorolaTypeIIMessageType;
 import io.github.dsheirer.protocol.Protocol;
-
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public class MotorolaTypeIIMessage extends Message
+/**
+ * Base Motorola Type II control channel message.
+ *
+ * A message is one, two or three outbound signalling words (OSW).  The words are held as received and each message
+ * class parses its fields from them.  The meaning of the address, group flag and command of a word differs by message.
+ *
+ * The message layouts are from OP25 tk_smartnet.py (boatbod/op25).
+ */
+public abstract class MotorolaTypeIIMessage extends Message
 {
+    private final OutboundSignallingWord[] mWords;
+
     /**
-     * Talkgroup status bit that marks an encrypted (SECURENET) call.  The low four bits of a talkgroup address are
-     * status bits: this one is the encryption flag and the low three are the call type (emergency, patch, etc).
+     * Constructs an instance
+     * @param timestamp for the message
+     * @param words of the message, in the order received
      */
-    public static final int STATUS_ENCRYPTED = 0x8;
-
-    /** Talkgroup status bits: the low four bits of a talkgroup address */
-    public static final int STATUS_MASK = 0xF;
-
-    private int mAddress;
-    private boolean mIsGroup;
-    private int mCommand;
-    private int mChannelNumber;
-    private int mSourceAddress;
-    private CorrectedBinaryMessage mRawData;
-    private boolean mValid;
-    private MotorolaTypeIIMessageType mMessageType;
-
-    public MotorolaTypeIIMessage(int address, boolean isGroup, int command, CorrectedBinaryMessage rawData, boolean valid)
+    protected MotorolaTypeIIMessage(long timestamp, OutboundSignallingWord... words)
     {
-        this(address, isGroup, command, rawData, valid, MotorolaTypeIIMessageType.UNKNOWN);
-    }
-
-    public MotorolaTypeIIMessage(int address, boolean isGroup, int command, CorrectedBinaryMessage rawData, boolean valid,
-                                 MotorolaTypeIIMessageType messageType)
-    {
-        this(address, isGroup, command, 0, rawData, valid, messageType);
-    }
-
-    public MotorolaTypeIIMessage(int address, boolean isGroup, int command, int channelNumber,
-                                  CorrectedBinaryMessage rawData, boolean valid, MotorolaTypeIIMessageType messageType)
-    {
-        this(address, isGroup, command, channelNumber, 0, rawData, valid, messageType);
-    }
-
-    public MotorolaTypeIIMessage(int address, boolean isGroup, int command, int channelNumber, int sourceAddress,
-                                  CorrectedBinaryMessage rawData, boolean valid, MotorolaTypeIIMessageType messageType)
-    {
-        super();
-        mAddress = address;
-        mIsGroup = isGroup;
-        mCommand = command;
-        mChannelNumber = channelNumber;
-        mSourceAddress = sourceAddress;
-        mRawData = rawData;
-        mValid = valid;
-        mMessageType = messageType;
-    }
-
-    public int getAddress()
-    {
-        return mAddress;
-    }
-
-    public boolean isGroup()
-    {
-        return mIsGroup;
-    }
-
-    public int getCommand()
-    {
-        return mCommand;
-    }
-
-    public int getChannelNumber()
-    {
-        return mChannelNumber;
-    }
-
-    public int getSourceAddress()
-    {
-        return mSourceAddress;
-    }
-
-    public CorrectedBinaryMessage getRawData()
-    {
-        return mRawData;
-    }
-
-    public MotorolaTypeIIMessageType getMessageType()
-    {
-        return mMessageType;
+        super(timestamp);
+        mWords = words;
     }
 
     /**
-     * Indicates if the address of this message is a talkgroup that carries status bits.
+     * Message type
      */
-    private boolean hasTalkgroupStatus()
+    public abstract MotorolaTypeIIMessageType getMessageType();
+
+    /**
+     * Number of words in this message
+     */
+    public int getWordCount()
     {
-        switch(mMessageType)
+        return mWords.length;
+    }
+
+    /**
+     * Word of this message
+     * @param index of the word, where 0 is the first word received
+     */
+    public OutboundSignallingWord getWord(int index)
+    {
+        return mWords[index];
+    }
+
+    @Override
+    public boolean isValid()
+    {
+        for(OutboundSignallingWord word : mWords)
         {
-            case ANALOG_GROUP_GRANT:
-            case DIGITAL_GROUP_GRANT:
-            case GROUP_UPDATE:
-                return true;
-            default:
+            if(!word.isValid())
+            {
                 return false;
-        }
-    }
-
-    /**
-     * Talkgroup for a group call with the status bits cleared, so that a call has the same talkgroup whatever its
-     * call type.  This is the value that talkgroup listings use.  For any other message this is the address.
-     */
-    public int getTalkgroup()
-    {
-        return hasTalkgroupStatus() ? (mAddress & ~STATUS_MASK) : mAddress;
-    }
-
-    /**
-     * Status bits of a group call talkgroup, or 0 for any other message.
-     */
-    public int getStatus()
-    {
-        return hasTalkgroupStatus() ? (mAddress & STATUS_MASK) : 0;
-    }
-
-    /**
-     * Describes the status bits of a group call, for example EMERGENCY or ENCRYPTED PATCH.
-     * @return description or an empty string for a normal clear call.
-     */
-    public String getCallOptions()
-    {
-        String type = switch(getStatus() & ~STATUS_ENCRYPTED)
-        {
-            case 0 -> "";
-            case 1 -> "ANNOUNCEMENT";
-            case 2 -> "EMERGENCY";
-            case 3 -> "PATCH";
-            case 4 -> "EMERGENCY PATCH";
-            case 5 -> "EMERGENCY MULTISELECT";
-            case 7 -> "MULTISELECT";
-            default -> "STATUS " + (getStatus() & ~STATUS_ENCRYPTED);
-        };
-
-        if(isEncrypted())
-        {
-            return type.isEmpty() ? "ENCRYPTED" : "ENCRYPTED " + type;
+            }
         }
 
-        return type;
-    }
-
-    /**
-     * Indicates if this is a group call that the control channel flags as encrypted.  Private calls are addressed to
-     * a radio, which has no status bits, so they are never reported as encrypted.
-     */
-    public boolean isEncrypted()
-    {
-        switch(mMessageType)
-        {
-            case ANALOG_GROUP_GRANT:
-            case DIGITAL_GROUP_GRANT:
-            case GROUP_UPDATE:
-                return (mAddress & STATUS_ENCRYPTED) != 0;
-            default:
-                return false;
-        }
-    }
-
-    /**
-     * Appends the call options, when there are any
-     */
-    private void appendCallOptions(StringBuilder sb)
-    {
-        String options = getCallOptions();
-
-        if(!options.isEmpty())
-        {
-            sb.append(" ").append(options);
-        }
-    }
-
-    public void setMessageType(MotorolaTypeIIMessageType messageType)
-    {
-        mMessageType = messageType;
+        return true;
     }
 
     @Override
@@ -219,108 +93,45 @@ public class MotorolaTypeIIMessage extends Message
     }
 
     @Override
-    public String toString()
-    {
-        StringBuilder sb = new StringBuilder();
-        sb.append("MOTO T2 ");
-        sb.append(mMessageType.name());
-
-        switch(mMessageType)
-        {
-            case ANALOG_GROUP_GRANT:
-            case DIGITAL_GROUP_GRANT:
-                sb.append(" TG:").append(String.format("0x%04X", getTalkgroup()));
-                if(mSourceAddress > 0)
-                {
-                    sb.append(" SRC:").append(String.format("0x%04X", mSourceAddress));
-                }
-                sb.append(" CH:").append(String.format("0x%03X", mChannelNumber));
-                appendCallOptions(sb);
-                break;
-            case ANALOG_PRIVATE_CALL:
-            case DIGITAL_PRIVATE_CALL:
-                sb.append(" TO:").append(String.format("0x%04X", mAddress));
-                if(mSourceAddress > 0)
-                {
-                    sb.append(" FROM:").append(String.format("0x%04X", mSourceAddress));
-                }
-                sb.append(" CH:").append(String.format("0x%03X", mChannelNumber));
-                break;
-            case GROUP_UPDATE:
-                sb.append(" TG:").append(String.format("0x%04X", getTalkgroup()));
-                sb.append(" CH:").append(String.format("0x%03X", mChannelNumber));
-                appendCallOptions(sb);
-                break;
-            case SYSTEM_ID:
-                sb.append(" SYS:").append(String.format("0x%04X", mAddress));
-                break;
-            case CONTROL_CHANNEL:
-                sb.append(" SYS:").append(String.format("0x%04X", mAddress));
-                sb.append(" CH:").append(String.format("0x%03X", mChannelNumber));
-                break;
-            case AMSS:
-                int siteId = mCommand - 0x360 + 1;
-                sb.append(" SITE:").append(siteId);
-                break;
-            case SYSTEM_ID_CC:
-                sb.append(" SYS:").append(String.format("0x%04X", mAddress));
-                sb.append(" CH:").append(String.format("0x%03X", mChannelNumber));
-                break;
-            case NETWORK_STATUS:
-            case SYSTEM_STATUS:
-                sb.append(" CMD:").append(String.format("0x%03X", mCommand));
-                break;
-            default:
-                sb.append(" ");
-                sb.append(mIsGroup ? "GRP" : "IND");
-                sb.append(" ADDR:").append(String.format("%04X", mAddress));
-                sb.append(" CMD:").append(String.format("%03X", mCommand));
-                break;
-        }
-
-        if(!mValid)
-        {
-            sb.append(" CRC:FAIL");
-        }
-        return sb.toString();
-    }
-
-    @Override
-    public boolean isValid()
-    {
-        return mValid;
-    }
-
-    @Override
     public List<Identifier> getIdentifiers()
     {
-        switch(mMessageType)
+        return Collections.emptyList();
+    }
+
+    /**
+     * Creates a string builder that starts with the message type.
+     */
+    protected StringBuilder getMessageBuilder()
+    {
+        return new StringBuilder(getMessageType().toString().toUpperCase());
+    }
+
+    /**
+     * Appends the call options of a group call, when there are any.
+     * @param sb to append to
+     * @param callOptions description, which is empty for a normal clear call
+     */
+    protected static void appendCallOptions(StringBuilder sb, String callOptions)
+    {
+        if(!callOptions.isEmpty())
         {
-            case ANALOG_GROUP_GRANT:
-            case DIGITAL_GROUP_GRANT:
-            case GROUP_UPDATE:
-                List<Identifier> groupIdentifiers = new ArrayList<>();
-                groupIdentifiers.add(new MotorolaTypeIITalkgroup(getTalkgroup()));
-
-                if(mSourceAddress > 0)
-                {
-                    groupIdentifiers.add(new MotorolaTypeIIRadioIdentifier(mSourceAddress, Role.FROM));
-                }
-
-                return groupIdentifiers;
-            case ANALOG_PRIVATE_CALL:
-            case DIGITAL_PRIVATE_CALL:
-                List<Identifier> privateCallIdentifiers = new ArrayList<>();
-                privateCallIdentifiers.add(new MotorolaTypeIIRadioIdentifier(mAddress, Role.TO));
-
-                if(mSourceAddress > 0)
-                {
-                    privateCallIdentifiers.add(new MotorolaTypeIIRadioIdentifier(mSourceAddress, Role.FROM));
-                }
-
-                return privateCallIdentifiers;
-            default:
-                return Collections.emptyList();
+            sb.append(" ").append(callOptions);
         }
+    }
+
+    /**
+     * Talkgroup value of a talkgroup address, without the status bits.
+     */
+    protected static int toTalkgroup(int address)
+    {
+        return CallType.getTalkgroup(address);
+    }
+
+    /**
+     * Formats a system ID
+     */
+    protected static String formatSystem(int system)
+    {
+        return String.format("%04X", system);
     }
 }

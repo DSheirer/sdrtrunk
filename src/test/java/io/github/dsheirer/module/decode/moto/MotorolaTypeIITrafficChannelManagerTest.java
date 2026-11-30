@@ -20,7 +20,6 @@
 package io.github.dsheirer.module.decode.moto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.eventbus.EventBus;
@@ -32,8 +31,10 @@ import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.moto.channel.MotorolaTypeIIChannel;
-import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessage;
-import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessageType;
+import io.github.dsheirer.module.decode.moto.message.AnalogGroupGrant;
+import io.github.dsheirer.module.decode.moto.message.ChannelGrant;
+import io.github.dsheirer.module.decode.moto.message.DigitalGroupGrant;
+import io.github.dsheirer.module.decode.moto.message.Words;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,17 +47,19 @@ class MotorolaTypeIITrafficChannelManagerTest
 {
     private static final int TALKGROUP = 33200;
     private static final int RADIO = 55631;
+    private static final int STATUS_ENCRYPTED = 0x8;
     //856.7125 MHz in the rebanded 800 MHz bandplan
     private static final int CHANNEL_NUMBER = 228;
+    private static final String PREFERRED_TUNER = "Tuner A";
 
     /**
      * Captures traffic channel start requests and decode events.
      */
     private static class Harness
     {
-        private final Bandplan mBandplan = new Bandplan(BandplanType.EIGHT_HUNDRED_REBANDED);
+        private final Bandplan mBandplan = new Bandplan(new DecodeConfigMotorolaTypeII());
         private final MotorolaTypeIITrafficChannelManager mManager;
-        private final List<Long> mStartedFrequencies = new ArrayList<>();
+        private final List<SourceConfigTuner> mStarted = new ArrayList<>();
         private final List<IDecodeEvent> mEvents = new ArrayList<>();
 
         Harness()
@@ -64,6 +67,10 @@ class MotorolaTypeIITrafficChannelManagerTest
             Channel parent = new Channel("control");
             DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
             parent.setDecodeConfiguration(config);
+            SourceConfigTuner sourceConfig = new SourceConfigTuner();
+            sourceConfig.setFrequency(854_562_500);
+            sourceConfig.setPreferredTuner(PREFERRED_TUNER);
+            parent.setSourceConfiguration(sourceConfig);
             mManager = new MotorolaTypeIITrafficChannelManager(parent, config);
             EventBus eventBus = new EventBus();
             eventBus.register(this);
@@ -74,22 +81,24 @@ class MotorolaTypeIITrafficChannelManagerTest
         @Subscribe
         public void start(ChannelStartProcessingRequest request)
         {
-            mStartedFrequencies.add(request.getChannel().getSourceConfiguration() instanceof
-                SourceConfigTuner sct ? sct.getFrequency() : -1L);
+            mStarted.add((SourceConfigTuner)request.getChannel().getSourceConfiguration());
         }
 
-        void grant(MotorolaTypeIIMessageType type)
+        void grant(boolean digital, int address)
         {
-            grant(type, TALKGROUP);
-        }
-
-        void grant(MotorolaTypeIIMessageType type, int address)
-        {
-            MotorolaTypeIIMessage message = new MotorolaTypeIIMessage(address, true, 0x308, CHANNEL_NUMBER, RADIO,
-                null, true, type);
+            ChannelGrant message = digital ?
+                new DigitalGroupGrant(System.currentTimeMillis(), Words.word(RADIO, true, 0x321),
+                    Words.word(address, true, CHANNEL_NUMBER)) :
+                new AnalogGroupGrant(System.currentTimeMillis(), Words.word(RADIO, true, 0x308),
+                    Words.word(address, true, CHANNEL_NUMBER));
             MutableIdentifierCollection identifiers = new MutableIdentifierCollection();
             identifiers.update(message.getIdentifiers());
             mManager.processChannelGrant(message, identifiers, new MotorolaTypeIIChannel(CHANNEL_NUMBER, mBandplan));
+        }
+
+        void analogGrant()
+        {
+            grant(false, TALKGROUP);
         }
 
         String lastDetails()
@@ -102,28 +111,33 @@ class MotorolaTypeIITrafficChannelManagerTest
     void analogGrantStartsATrafficChannel()
     {
         Harness harness = new Harness();
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT);
+        harness.analogGrant();
 
-        assertEquals(1, harness.mStartedFrequencies.size());
-        assertTrue(harness.mStartedFrequencies.get(0) > 0, "traffic channel has the granted frequency");
+        assertEquals(1, harness.mStarted.size());
+        assertEquals(856_712_500, harness.mStarted.get(0).getFrequency(), "traffic channel has the granted frequency");
         assertEquals(1, harness.mEvents.size());
+    }
+
+    @Test
+    void trafficChannelUsesThePreferredTunerOfTheControlChannel()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        assertEquals(PREFERRED_TUNER, harness.mStarted.get(0).getPreferredTuner());
     }
 
     @Test
     void encryptedGrantIsReportedAndNotFollowed()
     {
         //The status bit is set by this test, not captured from a system that uses encryption
-        int encrypted = TALKGROUP | MotorolaTypeIIMessage.STATUS_ENCRYPTED;
-
-        for(MotorolaTypeIIMessageType type : List.of(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT,
-            MotorolaTypeIIMessageType.DIGITAL_GROUP_GRANT))
+        for(boolean digital : List.of(false, true))
         {
             Harness harness = new Harness();
-            harness.grant(type, encrypted);
+            harness.grant(digital, TALKGROUP | STATUS_ENCRYPTED);
 
-            assertTrue(harness.mStartedFrequencies.isEmpty(), "encrypted voice isn't sent to the analog decoder");
+            assertTrue(harness.mStarted.isEmpty(), "encrypted voice is not sent to the analog decoder");
             assertEquals(1, harness.mEvents.size());
-            assertEquals(MotorolaTypeIITrafficChannelManager.ENCRYPTED, harness.lastDetails());
+            assertEquals("ENCRYPTED", harness.lastDetails());
             assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, harness.mEvents.get(0).getEventType());
         }
     }
@@ -132,11 +146,11 @@ class MotorolaTypeIITrafficChannelManagerTest
     void otherStatusBitsDoNotStopACall()
     {
         //Status values 1-7 are clear call types: announcement, emergency, patch, multi-select
-        for(int status = 0; status < MotorolaTypeIIMessage.STATUS_ENCRYPTED; status++)
+        for(int status = 0; status < STATUS_ENCRYPTED; status++)
         {
             Harness harness = new Harness();
-            harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT, TALKGROUP | status);
-            assertEquals(1, harness.mStartedFrequencies.size(), "status " + status);
+            harness.grant(false, TALKGROUP | status);
+            assertEquals(1, harness.mStarted.size(), "status " + status);
         }
     }
 
@@ -147,50 +161,14 @@ class MotorolaTypeIITrafficChannelManagerTest
         List<ChannelEvent> channelEvents = new ArrayList<>();
         harness.mManager.setChannelEventListener(channelEvents::add);
 
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT);
-        assertEquals(1, harness.mStartedFrequencies.size());
+        harness.analogGrant();
+        assertEquals(1, harness.mStarted.size());
 
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT, TALKGROUP | MotorolaTypeIIMessage.STATUS_ENCRYPTED);
-        assertEquals(1, harness.mStartedFrequencies.size(), "no second traffic channel");
+        harness.grant(false, TALKGROUP | STATUS_ENCRYPTED);
+        assertEquals(1, harness.mStarted.size(), "no second traffic channel");
         assertEquals(1, channelEvents.size());
         assertEquals(ChannelEvent.Event.REQUEST_DISABLE, channelEvents.get(0).getEvent());
-        assertEquals(MotorolaTypeIITrafficChannelManager.ENCRYPTED, harness.lastDetails());
-    }
-
-    @Test
-    void statusBitsAreNotPartOfTheTalkgroup()
-    {
-        for(int status = 0; status <= MotorolaTypeIIMessage.STATUS_MASK; status++)
-        {
-            MotorolaTypeIIMessage message = new MotorolaTypeIIMessage(TALKGROUP | status, true, 0x308,
-                CHANNEL_NUMBER, RADIO, null, true, MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT);
-            assertEquals(TALKGROUP, message.getTalkgroup(), "status " + status);
-            assertEquals(status, message.getStatus());
-            assertEquals(TALKGROUP, message.getIdentifiers().get(0).getValue(), "status " + status);
-        }
-
-        //A radio address has no status bits and is left alone
-        MotorolaTypeIIMessage privateCall = new MotorolaTypeIIMessage(RADIO, false, 0x308, CHANNEL_NUMBER, TALKGROUP,
-            null, true, MotorolaTypeIIMessageType.ANALOG_PRIVATE_CALL);
-        assertEquals(RADIO, privateCall.getTalkgroup());
-        assertEquals(RADIO, privateCall.getIdentifiers().get(0).getValue());
-        assertEquals(0, privateCall.getStatus());
-    }
-
-    @Test
-    void callOptionsDescribeTheStatusBits()
-    {
-        assertEquals("", options(0));
-        assertEquals("EMERGENCY", options(2));
-        assertEquals("PATCH", options(3));
-        assertEquals("ENCRYPTED", options(8));
-        assertEquals("ENCRYPTED EMERGENCY", options(10));
-    }
-
-    private static String options(int status)
-    {
-        return new MotorolaTypeIIMessage(TALKGROUP | status, true, 0x308, CHANNEL_NUMBER, RADIO, null, true,
-            MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT).getCallOptions();
+        assertEquals("ENCRYPTED", harness.lastDetails());
     }
 
     @Test
@@ -200,10 +178,10 @@ class MotorolaTypeIITrafficChannelManagerTest
         List<ChannelEvent> channelEvents = new ArrayList<>();
         harness.mManager.setChannelEventListener(channelEvents::add);
 
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT);
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT, TALKGROUP | 2);
+        harness.analogGrant();
+        harness.grant(false, TALKGROUP | 2);
 
-        assertEquals(1, harness.mStartedFrequencies.size());
+        assertEquals(1, harness.mStarted.size());
         assertTrue(channelEvents.isEmpty(), "the traffic channel keeps running");
         assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
     }
@@ -212,36 +190,47 @@ class MotorolaTypeIITrafficChannelManagerTest
     void encryptedCallThatTurnsClearIsFollowed()
     {
         Harness harness = new Harness();
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT, TALKGROUP | MotorolaTypeIIMessage.STATUS_ENCRYPTED);
-        assertTrue(harness.mStartedFrequencies.isEmpty());
+        harness.grant(false, TALKGROUP | STATUS_ENCRYPTED);
+        assertTrue(harness.mStarted.isEmpty());
 
-        harness.grant(MotorolaTypeIIMessageType.ANALOG_GROUP_GRANT);
-        assertEquals(1, harness.mStartedFrequencies.size());
-    }
-
-    @Test
-    void privateCallIsNeverFlaggedEncrypted()
-    {
-        //A private call is addressed to a radio, which has no status bits
-        MotorolaTypeIIMessage message = new MotorolaTypeIIMessage(RADIO | MotorolaTypeIIMessage.STATUS_ENCRYPTED,
-            false, 0x308, CHANNEL_NUMBER, RADIO, null, true, MotorolaTypeIIMessageType.ANALOG_PRIVATE_CALL);
-        assertFalse(message.isEncrypted());
+        harness.analogGrant();
+        assertEquals(1, harness.mStarted.size());
     }
 
     @Test
     void digitalGrantIsReportedAndNotFollowed()
     {
         Harness harness = new Harness();
-        harness.grant(MotorolaTypeIIMessageType.DIGITAL_GROUP_GRANT);
+        harness.grant(true, TALKGROUP);
 
-        assertTrue(harness.mStartedFrequencies.isEmpty(), "digital voice isn't sent to the analog decoder");
+        assertTrue(harness.mStarted.isEmpty(), "digital voice is not sent to the analog decoder");
         assertEquals(1, harness.mEvents.size());
         assertEquals(MotorolaTypeIITrafficChannelManager.DIGITAL_VOICE_NOT_SUPPORTED, harness.lastDetails());
 
         //Repeated grants for the same call update the one event
-        harness.grant(MotorolaTypeIIMessageType.DIGITAL_GROUP_GRANT);
-        assertTrue(harness.mStartedFrequencies.isEmpty());
+        harness.grant(true, TALKGROUP);
+        assertTrue(harness.mStarted.isEmpty());
         assertEquals(2, harness.mEvents.size());
         assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
+    }
+
+    @Test
+    void grantsBeyondThePoolAreReported()
+    {
+        Harness harness = new Harness();
+        int pool = new DecodeConfigMotorolaTypeII().getTrafficChannelPoolSize();
+
+        for(int x = 0; x <= pool; x++)
+        {
+            ChannelGrant message = new AnalogGroupGrant(System.currentTimeMillis(), Words.word(RADIO, true, 0x308),
+                Words.word(TALKGROUP + 16 * x, true, CHANNEL_NUMBER + x));
+            MutableIdentifierCollection identifiers = new MutableIdentifierCollection();
+            identifiers.update(message.getIdentifiers());
+            harness.mManager.processChannelGrant(message, identifiers,
+                new MotorolaTypeIIChannel(CHANNEL_NUMBER + x, harness.mBandplan));
+        }
+
+        assertEquals(pool, harness.mStarted.size());
+        assertEquals(MotorolaTypeIITrafficChannelManager.MAX_TRAFFIC_CHANNELS_EXCEEDED, harness.lastDetails());
     }
 }

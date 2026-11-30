@@ -23,16 +23,19 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
+/**
+ * Motorola Type II talkgroup.  The value is the talkgroup address without the status bits, which is the value that
+ * talkgroup listings use.
+ */
 public class MotorolaTypeIITalkgroup extends TalkgroupIdentifier
 {
+    /**
+     * Constructs an instance
+     * @param value of the talkgroup
+     */
     public MotorolaTypeIITalkgroup(int value)
     {
         super(value, Role.TO);
-    }
-
-    public MotorolaTypeIITalkgroup(int value, Role role)
-    {
-        super(value, role);
     }
 
     @Override
