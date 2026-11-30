@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.moto.message.AnalogGroupGrant;
-import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
 import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessageFactory;
 import io.github.dsheirer.module.decode.moto.message.SystemStatus;
 import io.github.dsheirer.module.decode.moto.message.Words;
@@ -190,25 +189,31 @@ class MotorolaTypeIISymbolProcessorTest
     {
         float[] samples = modulate(grantStream(), 0, SAMPLES_PER_SYMBOL, 0);
 
-        //The first word of the grant is complete once the sync pattern of the second word has followed it
-        int split = (2 * WORD_LENGTH + Words.SYNC_LENGTH) * SAMPLES_PER_SYMBOL + 2;
+        //The change comes between the two words of the grant.  The framer holds the first word until the sync
+        //pattern of the second word has followed it, so the change is tested either side of that sync pattern:
+        //with the first word still in the framer, and with the first word in the queue.
+        int[] splits = {2 * WORD_LENGTH * SAMPLES_PER_SYMBOL + 2,
+            (2 * WORD_LENGTH + Words.SYNC_LENGTH) * SAMPLES_PER_SYMBOL + 2};
 
-        for(boolean frequencyChange : new boolean[]{false, true})
+        for(int split : splits)
         {
-            List<IMessage> messages = new ArrayList<>();
-            MotorolaTypeIISymbolProcessor processor = new MotorolaTypeIISymbolProcessor(
-                new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII()), messages::add,
-                new Bandplan(new DecodeConfigMotorolaTypeII()));
-            processor.process(Arrays.copyOfRange(samples, 0, split));
-
-            if(frequencyChange)
+            for(boolean frequencyChange : new boolean[]{false, true})
             {
-                processor.frequencyChanged();
-            }
+                List<IMessage> messages = new ArrayList<>();
+                MotorolaTypeIISymbolProcessor processor = new MotorolaTypeIISymbolProcessor(
+                    new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII()), messages::add,
+                    new Bandplan(new DecodeConfigMotorolaTypeII()));
+                processor.process(Arrays.copyOfRange(samples, 0, split));
 
-            processor.process(Arrays.copyOfRange(samples, split, samples.length));
-            assertEquals(!frequencyChange, messages.stream().anyMatch(m -> m instanceof AnalogGroupGrant));
-            assertEquals(frequencyChange, messages.stream().anyMatch(m -> m instanceof GroupUpdate));
+                if(frequencyChange)
+                {
+                    processor.frequencyChanged();
+                }
+
+                processor.process(Arrays.copyOfRange(samples, split, samples.length));
+                assertEquals(!frequencyChange, messages.stream().anyMatch(m -> m instanceof AnalogGroupGrant),
+                    "split " + split);
+            }
         }
     }
 

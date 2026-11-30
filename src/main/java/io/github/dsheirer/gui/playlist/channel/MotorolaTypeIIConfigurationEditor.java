@@ -289,6 +289,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         {
             List<RecorderType> types = new ArrayList<>();
             types.add(RecorderType.BASEBAND);
+            types.add(RecorderType.DEMODULATED_BIT_STREAM);
             types.add(RecorderType.TRAFFIC_BASEBAND);
             mRecordConfigurationEditor = new RecordConfigurationEditor(types);
             mRecordConfigurationEditor.setDisable(true);

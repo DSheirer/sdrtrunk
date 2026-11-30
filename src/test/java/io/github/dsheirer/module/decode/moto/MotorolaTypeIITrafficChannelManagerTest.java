@@ -27,6 +27,9 @@ import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
+import io.github.dsheirer.health.CallOutcome;
+import io.github.dsheirer.health.CallTally;
+import io.github.dsheirer.health.HealthRegistry;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
@@ -63,6 +66,7 @@ class MotorolaTypeIITrafficChannelManagerTest
         private final List<SourceConfigTuner> mStarted = new ArrayList<>();
         private final List<Channel> mStartedChannels = new ArrayList<>();
         private final List<ChannelEvent> mChannelEvents = new ArrayList<>();
+        private final CallTally mTally;
         private final List<IDecodeEvent> mEvents = new ArrayList<>();
 
         Harness()
@@ -75,6 +79,7 @@ class MotorolaTypeIITrafficChannelManagerTest
             sourceConfig.setPreferredTuner(PREFERRED_TUNER);
             parent.setSourceConfiguration(sourceConfig);
             mManager = new MotorolaTypeIITrafficChannelManager(parent, config);
+            mTally = HealthRegistry.getInstance().calls(parent);
             EventBus eventBus = new EventBus();
             eventBus.register(this);
             mManager.setInterModuleEventBus(eventBus);
@@ -299,6 +304,51 @@ class MotorolaTypeIITrafficChannelManagerTest
         }
 
         assertEquals(1 + pool, harness.mStarted.size(), "the first traffic channel is in the pool again");
+
+        //The second call ends when its own traffic channel stops
+        harness.notify(harness.mStartedChannels.get(1), ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP);
+        assertEquals(harness.mEvents.get(2), harness.lastEvent(), "the event of the second call is sent again");
+    }
+
+    @Test
+    void callsAreCountedByOutcome()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        assertEquals(1, harness.mTally.getStarted());
+        assertEquals(1, harness.mTally.get(CallOutcome.RECORDED));
+
+        //A repeated grant is the same call
+        harness.analogGrant();
+        assertEquals(1, harness.mTally.getStarted());
+
+        //A start that no tuner can take moves the call from recorded to no source
+        harness.notify(harness.mStartedChannels.get(0), ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED);
+        assertEquals(0, harness.mTally.get(CallOutcome.RECORDED));
+        assertEquals(1, harness.mTally.get(CallOutcome.NO_SOURCE));
+
+        Harness encrypted = new Harness();
+        encrypted.grant(false, TALKGROUP | STATUS_ENCRYPTED);
+        assertEquals(1, encrypted.mTally.get(CallOutcome.ENCRYPTED));
+
+        Harness digital = new Harness();
+        digital.grant(true, TALKGROUP);
+        assertEquals(1, digital.mTally.get(CallOutcome.IGNORED));
+    }
+
+    @Test
+    void managerStopDisablesTheTrafficChannels()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        harness.mManager.stop();
+        assertEquals(1, harness.mChannelEvents.size());
+        assertEquals(ChannelEvent.Event.REQUEST_DISABLE, harness.mChannelEvents.get(0).getEvent());
+
+        //The stop notification that follows ends the call
+        harness.notify(harness.mStartedChannels.get(0), ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP);
+        assertEquals(harness.mEvents.get(0), harness.lastEvent());
+        assertEquals(2, harness.mEvents.size());
     }
 
     @Test
@@ -313,6 +363,16 @@ class MotorolaTypeIITrafficChannelManagerTest
         harness.analogGrant();
         assertEquals(1, harness.mStarted.size());
         assertEquals(harness.mEvents.get(0), harness.lastEvent());
+
+        //Every traffic channel of the pool is available for other calls
+        int pool = new DecodeConfigMotorolaTypeII().getTrafficChannelPoolSize();
+
+        for(int x = 1; x <= pool; x++)
+        {
+            harness.grant(TALKGROUP + 16 * x, CHANNEL_NUMBER + x);
+        }
+
+        assertEquals(1 + pool, harness.mStarted.size());
     }
 
     @Test
@@ -348,6 +408,8 @@ class MotorolaTypeIITrafficChannelManagerTest
         harness.analogGrant();
         harness.update(TALKGROUP | STATUS_ENCRYPTED);
         assertEquals(1, harness.mChannelEvents.size());
+        assertEquals(ChannelEvent.Event.REQUEST_DISABLE, harness.mChannelEvents.get(0).getEvent());
+        assertEquals(harness.mEvents.get(0), harness.mEvents.get(1), "the event of the clear call is sent again as it ends");
         assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, harness.lastEvent().getEventType());
     }
 

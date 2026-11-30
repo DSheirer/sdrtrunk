@@ -26,6 +26,7 @@ import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessageFactor
 import io.github.dsheirer.module.decode.moto.message.OswQueue;
 import io.github.dsheirer.module.decode.moto.message.OutboundSignallingWord;
 import io.github.dsheirer.sample.Listener;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Motorola Type II control channel symbol processor.  Slices demodulated samples at 18 kHz, or 5 samples per symbol,
@@ -63,7 +64,7 @@ public class MotorolaTypeIISymbolProcessor
     private long mWordSampleCount;
     private int mMissedWordCount;
     private int mActivePhase;
-    private volatile boolean mFrequencyChanged;
+    private final AtomicBoolean mFrequencyChanged = new AtomicBoolean();
 
     /**
      * Constructs an instance
@@ -85,15 +86,8 @@ public class MotorolaTypeIISymbolProcessor
      */
     public void reset()
     {
-        for(int x = 0; x < PHASES; x++)
-        {
-            mMessageFramers[x] = new MotorolaTypeIIMessageFramer();
-            mSymbolWindow[x] = 0;
-        }
-
+        resetFraming();
         mQueue.clear();
-        mSymbolWindowPointer = 0;
-        mSymbolSum = 0;
         mOffset = 0;
         mSampleCount = 0;
         mWordSampleCount = 0;
@@ -102,13 +96,29 @@ public class MotorolaTypeIISymbolProcessor
     }
 
     /**
+     * Discards the symbols and the frames that are being collected.
+     */
+    private void resetFraming()
+    {
+        for(int x = 0; x < PHASES; x++)
+        {
+            mMessageFramers[x] = new MotorolaTypeIIMessageFramer();
+            mSymbolWindow[x] = 0;
+        }
+
+        mSymbolWindowPointer = 0;
+        mSymbolSum = 0;
+    }
+
+    /**
      * Indicates that the frequency of the source changed, for example when the channel rotates to another control
-     * channel frequency.  A message is not assembled from words received either side of the change.  This method can
-     * be called from another thread.
+     * channel frequency.  A word that is being received is discarded, and a message is not assembled from words
+     * received either side of the change.  This method can be called from another thread: the change is applied
+     * with the next samples, on the thread that processes samples.
      */
     public void frequencyChanged()
     {
-        mFrequencyChanged = true;
+        mFrequencyChanged.set(true);
     }
 
     /**
@@ -117,9 +127,9 @@ public class MotorolaTypeIISymbolProcessor
      */
     public void process(float[] samples)
     {
-        if(mFrequencyChanged)
+        if(mFrequencyChanged.getAndSet(false))
         {
-            mFrequencyChanged = false;
+            resetFraming();
             process(OutboundSignallingWord.MISSED);
         }
 

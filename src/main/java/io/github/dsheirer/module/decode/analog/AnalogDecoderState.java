@@ -56,6 +56,10 @@ public abstract class AnalogDecoderState extends DecoderState implements ISource
 
     protected abstract Identifier getTalkgroupIdentifier();
 
+    /**
+     * Protocol for the call events of this channel.  An analog traffic channel of a trunked system overrides this
+     * with the protocol of the system.
+     */
     protected Protocol getProtocol()
     {
         return Protocol.UNKNOWN;
