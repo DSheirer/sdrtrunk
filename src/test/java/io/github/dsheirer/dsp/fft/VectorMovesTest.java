@@ -25,49 +25,46 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * The vector data moves (VectorMoves128 and VectorMoves256) match the scalar loops bit for bit, including the partial
- * vectors and blocks at the ends.  Both widths run wherever the 128-bit vector FFT is supported: a width wider than
+ * The vector data moves (VectorMoves128 ... VectorMoves512) match the scalar loops bit for bit, including the partial
+ * vectors and blocks at the ends.  Every width runs wherever the 128-bit vector FFT is supported: a width wider than
  * the CPU's is emulated, which is slow but exact.
  */
 public class VectorMovesTest
 {
-    private static final int[] WIDTHS = {128, 256};
+    private static final int[] WIDTHS = {128, 256, 512};
 
     private static void deinterleave(int width, float[] samples, int offset, float[] i, float[] q, int base, int count)
     {
-        if(width == 128)
+        switch(width)
         {
-            VectorMoves128.deinterleave(samples, offset, i, q, base, count);
-        }
-        else
-        {
-            VectorMoves256.deinterleave(samples, offset, i, q, base, count);
+            case 128 -> VectorMoves128.deinterleave(samples, offset, i, q, base, count);
+            case 256 -> VectorMoves256.deinterleave(samples, offset, i, q, base, count);
+            case 512 -> VectorMoves512.deinterleave(samples, offset, i, q, base, count);
+            default -> throw new IllegalArgumentException("width " + width);
         }
     }
 
     private static void interleave(int width, float[] i, float[] q, int base, float gain, float[] samples, int offset,
                                    int count)
     {
-        if(width == 128)
+        switch(width)
         {
-            VectorMoves128.interleave(i, q, base, gain, samples, offset, count);
-        }
-        else
-        {
-            VectorMoves256.interleave(i, q, base, gain, samples, offset, count);
+            case 128 -> VectorMoves128.interleave(i, q, base, gain, samples, offset, count);
+            case 256 -> VectorMoves256.interleave(i, q, base, gain, samples, offset, count);
+            case 512 -> VectorMoves512.interleave(i, q, base, gain, samples, offset, count);
+            default -> throw new IllegalArgumentException("width " + width);
         }
     }
 
     private static void transpose(int width, float[] s, int sBase, int sStride, float[] d, int dBase, int dStride,
                                   int rows, int columns)
     {
-        if(width == 128)
+        switch(width)
         {
-            VectorMoves128.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
-        }
-        else
-        {
-            VectorMoves256.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
+            case 128 -> VectorMoves128.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
+            case 256 -> VectorMoves256.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
+            case 512 -> VectorMoves512.transpose(s, sBase, sStride, d, dBase, dStride, rows, columns);
+            default -> throw new IllegalArgumentException("width " + width);
         }
     }
 
@@ -97,7 +94,7 @@ public class VectorMovesTest
 
     private static void checkInterleave(int width, Random random)
     {
-        for(int count : new int[]{0, 1, 3, 4, 7, 8, 9, 16, 17, 31, 96, 100, 2187})
+        for(int count : new int[]{0, 1, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 96, 100, 2187})
         {
             for(int offset : new int[]{0, 1, 5})
             {
@@ -148,9 +145,9 @@ public class VectorMovesTest
 
     private static void checkTranspose(int width, Random random)
     {
-        for(int rows : new int[]{1, 3, 4, 5, 8, 12, 17, 64, 96})
+        for(int rows : new int[]{1, 3, 4, 5, 8, 12, 16, 17, 33, 64, 96})
         {
-            for(int columns : new int[]{1, 4, 7, 8, 9, 16, 33, 100})
+            for(int columns : new int[]{1, 4, 7, 8, 9, 15, 16, 33, 100})
             {
                 int sStride = columns + 3;
                 int dStride = rows + 5;

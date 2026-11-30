@@ -22,6 +22,7 @@ import io.github.dsheirer.dsp.fft.ComplexFFT;
 import io.github.dsheirer.dsp.fft.ComplexFFTFactory;
 import io.github.dsheirer.dsp.fft.VectorComplexFFT128;
 import io.github.dsheirer.dsp.fft.VectorComplexFFT256;
+import io.github.dsheirer.dsp.fft.VectorComplexFFT512;
 import io.github.dsheirer.vector.calibrate.Calibration;
 import io.github.dsheirer.vector.calibrate.CalibrationType;
 import io.github.dsheirer.vector.calibrate.Implementation;
@@ -76,6 +77,11 @@ public class ComplexFFTCalibration extends Calibration
         if(VectorComplexFFT256.isVectorSupported())
         {
             candidates.add(candidate(Implementation.VECTOR_SIMD_256));
+        }
+
+        if(VectorComplexFFT512.isVectorSupported())
+        {
+            candidates.add(candidate(Implementation.VECTOR_SIMD_512));
         }
 
         return candidates;
