@@ -60,8 +60,8 @@
  * ({@link io.github.dsheirer.source.tuner.manager.OverlapSaveChannelSourceManager}).  The fallback is by sample rate
  * only: at a supported rate, a channel that the channelizer can't provide is refused, as with the polyphase
  * channelizer.  The forward FFT is the one that calibration selected
- * ({@link io.github.dsheirer.dsp.fft.ComplexFFTFactory}): the four-step VectorComplexFFT128 or
- * VectorComplexFFT256, or the scalar MixedRadixComplexFFT.
+ * ({@link io.github.dsheirer.dsp.fft.ComplexFFTFactory}): the four-step VectorComplexFFT64, VectorComplexFFT128,
+ * VectorComplexFFT256 or VectorComplexFFT512, or the scalar MixedRadixComplexFFT.
  *
  * <h2>Per channel</h2>
  *
