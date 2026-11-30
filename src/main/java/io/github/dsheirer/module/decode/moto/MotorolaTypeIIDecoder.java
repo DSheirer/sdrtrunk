@@ -327,6 +327,7 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
         {
             case NOTIFICATION_FREQUENCY_CHANGE:
                 resetCarrierOffsetMeasurement();
+                mSymbolProcessor.frequencyChanged();
                 break;
             case NOTIFICATION_SAMPLE_RATE_CHANGE:
                 setSampleRate(sourceEvent.getValue().doubleValue());

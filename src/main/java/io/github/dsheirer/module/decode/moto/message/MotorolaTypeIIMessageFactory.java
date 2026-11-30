@@ -348,6 +348,8 @@ public class MotorolaTypeIIMessageFactory
             {
                 return new PatchCancel(timestamp, first, second);
             }
+
+            return new GroupExtendedFunction(timestamp, first, second);
         }
         else if(function == RadioCheck.OPCODE)
         {

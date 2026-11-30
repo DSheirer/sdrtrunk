@@ -63,6 +63,7 @@ public class MotorolaTypeIISymbolProcessor
     private long mWordSampleCount;
     private int mMissedWordCount;
     private int mActivePhase;
+    private volatile boolean mFrequencyChanged;
 
     /**
      * Constructs an instance
@@ -101,11 +102,27 @@ public class MotorolaTypeIISymbolProcessor
     }
 
     /**
+     * Indicates that the frequency of the source changed, for example when the channel rotates to another control
+     * channel frequency.  A message is not assembled from words received either side of the change.  This method can
+     * be called from another thread.
+     */
+    public void frequencyChanged()
+    {
+        mFrequencyChanged = true;
+    }
+
+    /**
      * Processes demodulated samples at 18 kHz.
      * @param samples to process
      */
     public void process(float[] samples)
     {
+        if(mFrequencyChanged)
+        {
+            mFrequencyChanged = false;
+            process(OutboundSignallingWord.MISSED);
+        }
+
         for(float sample : samples)
         {
             mOffset += OFFSET_TRACKER_GAIN * (sample - mOffset);

@@ -23,12 +23,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.moto.message.AnalogGroupGrant;
+import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
 import io.github.dsheirer.module.decode.moto.message.MotorolaTypeIIMessageFactory;
 import io.github.dsheirer.module.decode.moto.message.SystemStatus;
 import io.github.dsheirer.module.decode.moto.message.Words;
+import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.source.SourceEvent;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -160,6 +165,93 @@ class MotorolaTypeIISymbolProcessorTest
         float[] samples = new float[signal.length + 10 * WORD_LENGTH * SAMPLES_PER_SYMBOL];
         System.arraycopy(signal, 0, samples, 0, signal.length);
         assertEquals(count, decode(samples).size());
+    }
+
+    /**
+     * Creates a stream of words: a status update, the two words of an analog group grant, then status updates.
+     */
+    private static boolean[] grantStream()
+    {
+        int count = 12;
+        boolean[] bits = new boolean[count * WORD_LENGTH];
+
+        for(int x = 0; x < count; x++)
+        {
+            boolean[] word = x == 1 ? Words.bits(0x9B19, true, 0x308) : x == 2 ? Words.bits(0x98F3, true, 0x0E4) :
+                Words.bits(x + 1, false, COMMAND_SYSTEM_STATUS);
+            System.arraycopy(word, 0, bits, x * WORD_LENGTH, WORD_LENGTH);
+        }
+
+        return bits;
+    }
+
+    @Test
+    void messageIsNotAssembledAcrossAFrequencyChange()
+    {
+        float[] samples = modulate(grantStream(), 0, SAMPLES_PER_SYMBOL, 0);
+
+        //The first word of the grant is complete once the sync pattern of the second word has followed it
+        int split = (2 * WORD_LENGTH + Words.SYNC_LENGTH) * SAMPLES_PER_SYMBOL + 2;
+
+        for(boolean frequencyChange : new boolean[]{false, true})
+        {
+            List<IMessage> messages = new ArrayList<>();
+            MotorolaTypeIISymbolProcessor processor = new MotorolaTypeIISymbolProcessor(
+                new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII()), messages::add,
+                new Bandplan(new DecodeConfigMotorolaTypeII()));
+            processor.process(Arrays.copyOfRange(samples, 0, split));
+
+            if(frequencyChange)
+            {
+                processor.frequencyChanged();
+            }
+
+            processor.process(Arrays.copyOfRange(samples, split, samples.length));
+            assertEquals(!frequencyChange, messages.stream().anyMatch(m -> m instanceof AnalogGroupGrant));
+            assertEquals(frequencyChange, messages.stream().anyMatch(m -> m instanceof GroupUpdate));
+        }
+    }
+
+    @Test
+    void decoderDemodulatesComplexSamples()
+    {
+        //Frequency modulate the words onto a carrier at 50 kHz: 3 kHz deviation, 3,600 baud
+        double sampleRate = 50000.0;
+        int count = 60;
+        boolean[] bits = stream(count);
+        int length = (int)(bits.length * sampleRate / 3600.0);
+        float[] i = new float[length];
+        float[] q = new float[length];
+        double phase = 0;
+
+        for(int x = 0; x < length; x++)
+        {
+            int bit = Math.min(bits.length - 1, (int)(x * 3600.0 / sampleRate));
+            phase += 2.0 * Math.PI * (bits[bit] ? 3000.0 : -3000.0) / sampleRate;
+            i[x] = (float)Math.cos(phase);
+            q[x] = (float)Math.sin(phase);
+        }
+
+        MotorolaTypeIIDecoder decoder = new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII());
+        List<Integer> addresses = new ArrayList<>();
+        decoder.setMessageListener(message -> {
+            if(message instanceof SystemStatus status)
+            {
+                addresses.add(status.getWord(0).getAddress());
+            }
+        });
+        decoder.setSampleRate(sampleRate);
+
+        //In buffers of a size that does not divide the samples of a symbol or of a word
+        for(int offset = 0; offset < length; offset += 1000)
+        {
+            int end = Math.min(length, offset + 1000);
+            decoder.receive(new ComplexSamples(Arrays.copyOfRange(i, offset, end), Arrays.copyOfRange(q, offset, end),
+                0L));
+        }
+
+        assertTrue(addresses.size() >= count - HELD - 2, "decoded " + addresses.size() + " of " + count);
+        assertInOrderWithoutRepeats(addresses);
     }
 
     @Test

@@ -34,6 +34,7 @@ import io.github.dsheirer.module.decode.moto.channel.MotorolaTypeIIChannel;
 import io.github.dsheirer.module.decode.moto.message.AnalogGroupGrant;
 import io.github.dsheirer.module.decode.moto.message.ChannelGrant;
 import io.github.dsheirer.module.decode.moto.message.DigitalGroupGrant;
+import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
 import io.github.dsheirer.module.decode.moto.message.Words;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
@@ -60,6 +61,8 @@ class MotorolaTypeIITrafficChannelManagerTest
         private final Bandplan mBandplan = new Bandplan(new DecodeConfigMotorolaTypeII());
         private final MotorolaTypeIITrafficChannelManager mManager;
         private final List<SourceConfigTuner> mStarted = new ArrayList<>();
+        private final List<Channel> mStartedChannels = new ArrayList<>();
+        private final List<ChannelEvent> mChannelEvents = new ArrayList<>();
         private final List<IDecodeEvent> mEvents = new ArrayList<>();
 
         Harness()
@@ -76,12 +79,14 @@ class MotorolaTypeIITrafficChannelManagerTest
             eventBus.register(this);
             mManager.setInterModuleEventBus(eventBus);
             mManager.addDecodeEventListener(mEvents::add);
+            mManager.setChannelEventListener(mChannelEvents::add);
         }
 
         @Subscribe
         public void start(ChannelStartProcessingRequest request)
         {
             mStarted.add((SourceConfigTuner)request.getChannel().getSourceConfiguration());
+            mStartedChannels.add(request.getChannel());
         }
 
         void grant(boolean digital, int address)
@@ -99,6 +104,31 @@ class MotorolaTypeIITrafficChannelManagerTest
         void analogGrant()
         {
             grant(false, TALKGROUP);
+        }
+
+        void grant(int talkgroup, int channelNumber)
+        {
+            ChannelGrant message = new AnalogGroupGrant(System.currentTimeMillis(), Words.word(RADIO, true, 0x308),
+                Words.word(talkgroup, true, channelNumber));
+            MutableIdentifierCollection identifiers = new MutableIdentifierCollection();
+            identifiers.update(message.getIdentifiers());
+            mManager.processChannelGrant(message, identifiers, new MotorolaTypeIIChannel(channelNumber, mBandplan));
+        }
+
+        void update(int address)
+        {
+            mManager.processGroupUpdate(new GroupUpdate(System.currentTimeMillis(),
+                Words.word(address, true, CHANNEL_NUMBER)), new MotorolaTypeIIChannel(CHANNEL_NUMBER, mBandplan));
+        }
+
+        void notify(Channel trafficChannel, ChannelEvent.Event event)
+        {
+            mManager.getChannelEventListener().receive(new ChannelEvent(trafficChannel, event));
+        }
+
+        IDecodeEvent lastEvent()
+        {
+            return mEvents.get(mEvents.size() - 1);
         }
 
         String lastDetails()
@@ -158,8 +188,7 @@ class MotorolaTypeIITrafficChannelManagerTest
     void clearCallThatTurnsEncryptedIsStopped()
     {
         Harness harness = new Harness();
-        List<ChannelEvent> channelEvents = new ArrayList<>();
-        harness.mManager.setChannelEventListener(channelEvents::add);
+        List<ChannelEvent> channelEvents = harness.mChannelEvents;
 
         harness.analogGrant();
         assertEquals(1, harness.mStarted.size());
@@ -175,8 +204,7 @@ class MotorolaTypeIITrafficChannelManagerTest
     void callThatTurnsEmergencyStaysOneCall()
     {
         Harness harness = new Harness();
-        List<ChannelEvent> channelEvents = new ArrayList<>();
-        harness.mManager.setChannelEventListener(channelEvents::add);
+        List<ChannelEvent> channelEvents = harness.mChannelEvents;
 
         harness.analogGrant();
         harness.grant(false, TALKGROUP | 2);
@@ -212,6 +240,131 @@ class MotorolaTypeIITrafficChannelManagerTest
         assertTrue(harness.mStarted.isEmpty());
         assertEquals(2, harness.mEvents.size());
         assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
+    }
+
+    @Test
+    void digitalCallThatTurnsAnalogIsFollowed()
+    {
+        Harness harness = new Harness();
+        harness.grant(true, TALKGROUP);
+        assertTrue(harness.mStarted.isEmpty());
+
+        harness.analogGrant();
+        assertEquals(1, harness.mStarted.size());
+        assertEquals(2, harness.mEvents.stream().distinct().count(), "the analog call is a new call event");
+    }
+
+    @Test
+    void stoppedTrafficChannelEndsTheCallAndReturnsToThePool()
+    {
+        Harness harness = new Harness();
+        int pool = new DecodeConfigMotorolaTypeII().getTrafficChannelPoolSize();
+        harness.analogGrant();
+        harness.notify(harness.mStartedChannels.get(0), ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP);
+        assertEquals(2, harness.mEvents.size(), "the call event is sent again when the call ends");
+        assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
+
+        //Every traffic channel of the pool is available again
+        for(int x = 1; x <= pool; x++)
+        {
+            harness.grant(TALKGROUP + 16 * x, CHANNEL_NUMBER + x);
+        }
+
+        assertEquals(1 + pool, harness.mStarted.size());
+    }
+
+    @Test
+    void replacedCallReturnsItsTrafficChannelToThePoolWhenItStops()
+    {
+        Harness harness = new Harness();
+        int pool = new DecodeConfigMotorolaTypeII().getTrafficChannelPoolSize();
+
+        //Another talkgroup is granted the same channel while the first call is still being followed
+        harness.analogGrant();
+        harness.grant(TALKGROUP + 16, CHANNEL_NUMBER);
+        assertEquals(2, harness.mStarted.size());
+        assertEquals(1, harness.mChannelEvents.size());
+        assertEquals(ChannelEvent.Event.REQUEST_DISABLE, harness.mChannelEvents.get(0).getEvent());
+        assertEquals(harness.mStartedChannels.get(0), harness.mChannelEvents.get(0).getChannel());
+        assertEquals(3, harness.mEvents.size());
+        assertEquals(harness.mEvents.get(0), harness.mEvents.get(1), "the event of the first call is sent again as it ends");
+
+        //The first traffic channel stops after the second call has taken its place
+        harness.notify(harness.mStartedChannels.get(0), ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP);
+        assertEquals(3, harness.mEvents.size(), "the second call is not ended");
+
+        for(int x = 1; x < pool; x++)
+        {
+            harness.grant(TALKGROUP + 16, CHANNEL_NUMBER + x);
+        }
+
+        assertEquals(1 + pool, harness.mStarted.size(), "the first traffic channel is in the pool again");
+    }
+
+    @Test
+    void rejectedStartKeepsTheCallEventAndReturnsTheTrafficChannel()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        harness.notify(harness.mStartedChannels.get(0), ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED);
+        assertTrue(harness.lastDetails().startsWith(MotorolaTypeIITrafficChannelManager.CHANNEL_START_REJECTED));
+
+        //The grant repeats: the event is updated and no other traffic channel is requested
+        harness.analogGrant();
+        assertEquals(1, harness.mStarted.size());
+        assertEquals(harness.mEvents.get(0), harness.lastEvent());
+    }
+
+    @Test
+    void groupUpdateKeepsTheCallCurrent()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        harness.update(TALKGROUP);
+        assertEquals(1, harness.mStarted.size());
+        assertEquals(harness.mEvents.get(0), harness.lastEvent());
+        assertTrue(harness.mChannelEvents.isEmpty());
+    }
+
+    @Test
+    void groupUpdateForAnotherTalkgroupEndsTheCall()
+    {
+        //The grant for the second call was missed.  An update does not say if a call is analog or digital.
+        Harness harness = new Harness();
+        harness.analogGrant();
+        harness.update(TALKGROUP + 16);
+
+        assertEquals(1, harness.mChannelEvents.size());
+        assertEquals(ChannelEvent.Event.REQUEST_DISABLE, harness.mChannelEvents.get(0).getEvent());
+        assertEquals(harness.mEvents.get(0), harness.mEvents.get(1), "the event of the first call is sent again as it ends");
+        assertEquals(1, harness.mStarted.size(), "the second call is not followed");
+        assertEquals(DecodeEventType.CALL_IN_PROGRESS, harness.lastEvent().getEventType());
+    }
+
+    @Test
+    void groupUpdateFlaggedEncryptedEndsAClearCall()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        harness.update(TALKGROUP | STATUS_ENCRYPTED);
+        assertEquals(1, harness.mChannelEvents.size());
+        assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, harness.lastEvent().getEventType());
+    }
+
+    @Test
+    void groupUpdateWithoutAGrantIsReportedAsOneCall()
+    {
+        Harness harness = new Harness();
+        harness.update(TALKGROUP);
+        harness.update(TALKGROUP);
+        assertTrue(harness.mStarted.isEmpty());
+        assertEquals(2, harness.mEvents.size());
+        assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
+        assertEquals(DecodeEventType.CALL_IN_PROGRESS, harness.lastEvent().getEventType());
+
+        //A grant for the call starts following it
+        harness.analogGrant();
+        assertEquals(1, harness.mStarted.size());
     }
 
     @Test

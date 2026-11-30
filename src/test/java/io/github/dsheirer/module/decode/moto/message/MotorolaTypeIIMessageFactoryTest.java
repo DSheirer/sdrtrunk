@@ -24,8 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.moto.Bandplan;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
+import io.github.dsheirer.module.decode.moto.type.ExtendedFunctionType;
 import io.github.dsheirer.module.decode.moto.type.MotorolaTypeIIMessageType;
 import java.util.ArrayList;
 import java.util.List;
@@ -213,7 +215,24 @@ class MotorolaTypeIIMessageFactoryTest
             assemble(Words.word(0x81B7, true, 0x308), Words.word(0x2021, true, 0x30B)).get(0));
         ExtendedFunction denied = assertInstanceOf(ExtendedFunction.class,
             assemble(Words.word(0xB523, false, 0x308), Words.word(0x2C4A, false, 0x30B)).get(0));
-        assertEquals("DENIED FORBIDDEN ON SITE", denied.getDescription());
+        assertEquals(ExtendedFunctionType.DENIED_FORBIDDEN_ON_SITE, denied.getExtendedFunctionType());
+        assertEquals(46371, denied.getRadio().getValue());
+        assertEquals(Role.FROM, denied.getRadio().getRole());
+        assertEquals("EXTENDED FUNCTION FM:46371 DENIED FORBIDDEN ON SITE OPCODE:2C4A", denied.toString());
+
+        //A command to a radio, a denial that is not listed and an opcode that is not known
+        ExtendedFunction inhibit = assertInstanceOf(ExtendedFunction.class,
+            assemble(Words.word(0xB523, false, 0x308), Words.word(0x8317, false, 0x30B)).get(0));
+        assertEquals(Role.TO, inhibit.getRadio().getRole());
+        assertEquals(ExtendedFunctionType.DENIED, ((ExtendedFunction)assemble(Words.word(0xB523, false, 0x308),
+            Words.word(0x2C99, false, 0x30B)).get(0)).getExtendedFunctionType());
+        assertEquals(ExtendedFunctionType.UNKNOWN, ((ExtendedFunction)assemble(Words.word(0xB523, false, 0x308),
+            Words.word(0x1234, false, 0x30B)).get(0)).getExtendedFunctionType());
+
+        //A function for a talkgroup
+        GroupExtendedFunction group = assertInstanceOf(GroupExtendedFunction.class,
+            assemble(Words.word(0x81B0, true, 0x308), Words.word(0x2022, true, 0x30B)).get(0));
+        assertEquals(33200, group.getTalkgroup().getValue());
     }
 
     @Test

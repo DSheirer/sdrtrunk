@@ -36,7 +36,9 @@ import io.github.dsheirer.identifier.talkgroup.UnknownTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.dmr.channel.TimeslotFrequency;
 import io.github.dsheirer.module.decode.dmr.identifier.DMRTalkgroup;
+import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIITalkgroup;
+import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.module.decode.mpt1327.identifier.MPT1327Talkgroup;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.identifier.NXDNTalkgroupIdentifier;
@@ -68,6 +70,10 @@ import org.slf4j.LoggerFactory;
 public class RadioReferenceDecoder
 {
     private static final Logger mLog = LoggerFactory.getLogger(RadioReferenceDecoder.class);
+
+    //Downlink frequencies in MHz of the 900 MHz trunking band
+    private static final double NINE_HUNDRED_BAND_MINIMUM = 935.0;
+    private static final double NINE_HUNDRED_BAND_MAXIMUM = 941.0;
 
     private Settings mSettings;
     private Map<Integer,Flavor> mFlavorMap;
@@ -726,8 +732,36 @@ public class RadioReferenceDecoder
 
                 config.setScrambleParameters(new ScrambleParameters(wacn, system, nac));
                 return config;
+            case MOTOROLA_TYPE_II:
+                DecodeConfigMotorolaTypeII typeII = new DecodeConfigMotorolaTypeII();
+                typeII.setBandplanType(getMotorolaTypeIIBandplanType(site));
+                return typeII;
             default:
                 return DecoderFactory.getDecodeConfiguration(decoderType);
         }
+    }
+
+    /**
+     * Selects the Motorola Type II band plan from the frequencies of the site.  A site in the 800 MHz band gets the
+     * rebanded plan: radio reference does not indicate which of the 800 MHz plans a system uses, and the user can
+     * change it in the channel editor.
+     * @param site with frequencies
+     * @return band plan type
+     */
+    static BandplanType getMotorolaTypeIIBandplanType(Site site)
+    {
+        if(site != null && site.getSiteFrequencies() != null)
+        {
+            for(SiteFrequency siteFrequency : site.getSiteFrequencies())
+            {
+                if(NINE_HUNDRED_BAND_MINIMUM <= siteFrequency.getFrequency() &&
+                    siteFrequency.getFrequency() <= NINE_HUNDRED_BAND_MAXIMUM)
+                {
+                    return BandplanType.NINE_HUNDRED;
+                }
+            }
+        }
+
+        return BandplanType.EIGHT_HUNDRED_REBANDED;
     }
 }

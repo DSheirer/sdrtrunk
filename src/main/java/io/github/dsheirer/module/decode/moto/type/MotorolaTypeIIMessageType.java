@@ -43,6 +43,7 @@ public enum MotorolaTypeIIMessageType
     EMERGENCY_PTT("Emergency PTT"),
     EXTENDED_FUNCTION("Extended Function"),
     GROUP_BUSY_QUEUED("Group Busy Queued"),
+    GROUP_EXTENDED_FUNCTION("Group Extended Function"),
     GROUP_UPDATE("Group Update"),
     INTERCONNECT_CALL("Interconnect Call"),
     INTERCONNECT_REJECT("Interconnect Reject"),

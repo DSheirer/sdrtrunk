@@ -138,6 +138,7 @@ public class MotorolaTypeIIDecoderState extends DecoderState
                     }
                     break;
                 default:
+                    //Telephone interconnect calls are not followed
                     break;
             }
 
