@@ -26,11 +26,13 @@ import io.github.dsheirer.alias.id.AliasIDType;
 import io.github.dsheirer.alias.id.radio.P25FullyQualifiedRadio;
 import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.radio.RadioRange;
+import io.github.dsheirer.alias.id.radio.TetraRadio;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
+import io.github.dsheirer.alias.id.talkgroup.TetraTalkgroup;
 import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.protocol.Protocol;
@@ -388,6 +390,8 @@ public class AliasViewByIdentifierEditor extends VBox
             {
                 case P25FullyQualifiedTalkgroup fqt -> new long[]{fqt.getWacn(), fqt.getSystem(), fqt.getValue()};
                 case P25FullyQualifiedRadio fqr -> new long[]{fqr.getWacn(), fqr.getSystem(), fqr.getValue()};
+                case TetraTalkgroup tetra -> new long[]{tetra.getMcc(), tetra.getMnc(), tetra.getValue()};
+                case TetraRadio tetra -> new long[]{tetra.getMcc(), tetra.getMnc(), tetra.getValue()};
                 case Talkgroup talkgroup -> new long[]{talkgroup.getValue()};
                 case TalkgroupRange range -> new long[]{range.getMinTalkgroup(), range.getMaxTalkgroup()};
                 case Radio radio -> new long[]{radio.getValue()};

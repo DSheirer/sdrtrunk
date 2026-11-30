@@ -66,6 +66,7 @@ public class TalkgroupFormatter
         PagerCapcodeFormatter capcodeFormatter = new PagerCapcodeFormatter();
         mFormatterMap.put(Protocol.FLEX, capcodeFormatter);
         mFormatterMap.put(Protocol.POCSAG, capcodeFormatter);
+        mFormatterMap.put(Protocol.TETRA, new DMRTalkgroupFormatter());
         mFormatterMap.put(Protocol.UNKNOWN, new UnknownTalkgroupFormatter());
     }
 

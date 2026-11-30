@@ -151,6 +151,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
             case PASSPORT:
             case POCSAG:
+            case TETRA:
             case UNKNOWN:
                 return IntegerFormat.DECIMAL;
             default:
@@ -177,6 +178,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
             case PASSPORT:
             case POCSAG:
+            case TETRA:
             case UNKNOWN:
                 return IntegerFormat.DECIMAL_HEXADECIMAL;
             default:
@@ -203,6 +205,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case MPT1327:
             case NBFM:
             case NXDN:
+            case TETRA:
                 return true;
             case UNKNOWN:
             default:
@@ -333,6 +336,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
                 return NXDNTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.NXDN),
                         isTalkgroupFixedWidth(Protocol.NXDN));
+            case TETRA:
+                return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.TETRA),
+                    isTalkgroupFixedWidth(Protocol.TETRA));
             case PASSPORT:
                 return PassportTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.PASSPORT),
                     isTalkgroupFixedWidth(Protocol.PASSPORT));
@@ -385,6 +391,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case POCSAG:
                 return PagerCapcodeFormatter.format(radioIdentifier.getValue(),
                     getTalkgroupFormat(radioIdentifier.getProtocol()), isTalkgroupFixedWidth(radioIdentifier.getProtocol()));
+            case TETRA:
+                return DMRTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.TETRA),
+                    isTalkgroupFixedWidth(Protocol.TETRA));
             case PASSPORT:
                 return PassportTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.PASSPORT),
                     isTalkgroupFixedWidth(Protocol.PASSPORT));

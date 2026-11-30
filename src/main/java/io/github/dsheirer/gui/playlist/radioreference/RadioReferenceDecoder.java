@@ -41,6 +41,7 @@ import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.identifier.NXDNTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.passport.identifier.PassportTalkgroup;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.identifier.talkgroup.LTRTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MPT1327TalkgroupFormatter;
@@ -167,6 +168,8 @@ public class RadioReferenceDecoder
                 return MPT1327Talkgroup.createTo(value);
             case NXDN:
                 return NXDNTalkgroupIdentifier.createTo(value);
+            case TETRA:
+                return TetraTalkgroupIdentifier.createTo(value);
             case PASSPORT:
                 return PassportTalkgroup.create(value);
             default:
@@ -497,8 +500,9 @@ public class RadioReferenceDecoder
                 break;
             case "NXDN":
                 return Protocol.NXDN;
-            case "EDACS":
             case "TETRA":
+                return Protocol.TETRA;
+            case "EDACS":
             case "Midland CMS":
             case "OpenSky":
             case "iDEN":
@@ -573,9 +577,9 @@ public class RadioReferenceDecoder
                     break;
                 case "NXDN":
                     return DecoderType.NXDN;
-
-                case "EDACS":
                 case "TETRA":
+                    return DecoderType.TETRA;
+                case "EDACS":
                 case "Midland CMS":
                 case "OpenSky":
                 case "iDEN":

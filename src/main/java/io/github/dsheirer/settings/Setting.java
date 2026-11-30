@@ -195,6 +195,7 @@ public enum Setting
     VIEWER_P25P1_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25p1"),
     VIEWER_P25P2_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25p2"),
     VIEWER_P25P2_LAST_NAC(Node.VIEWER, "last.nac.value.p25p2"),
+    VIEWER_TETRA_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.tetra"),
     VIEWER_P25P2_LAST_SYSTEM(Node.VIEWER, "last.system.value.p25p2"),
     VIEWER_P25P2_LAST_WACN(Node.VIEWER, "last.wacn.value.p25p2");
 
