@@ -37,10 +37,10 @@ import jdk.incubator.vector.FloatVector;
  *
  * The inverse is the forward transform with the inphase and quadrature parts swapped on the way in and out.
  *
- * 128-bit vectors (FloatVector.SPECIES_128).  VectorComplexFFT256, ColumnFFT256 and VectorMoves256 are the same code
- * with 256-bit vectors, and calibration selects the faster width for the CPU (ComplexFFTCalibration).  The vector
- * species has to be a constant for the vector operations to compile to SIMD instructions, so each width is its own
- * class.  Keep the copies the same apart from the width.
+ * 128-bit vectors (FloatVector.SPECIES_128).  VectorComplexFFT, ColumnFFT and VectorMoves have a copy for each of
+ * 128, 256 and 512-bit vectors, and calibration selects the fastest width for the CPU (ComplexFFTCalibration).
+ * The vector species has to be a constant for the vector operations to compile to SIMD instructions, so each width
+ * is its own class.  Keep the copies the same apart from the width.
  */
 public class VectorComplexFFT128 extends ComplexFFT
 {
@@ -102,13 +102,21 @@ public class VectorComplexFFT128 extends ComplexFFT
 
     /**
      * Indicates if the CPU runs 128-bit vectors natively: its preferred vector is at least 128 bits.  A vector wider
-     * than the CPU's is emulated and many times slower.  The factory and the calibration use the scalar FFT where
-     * neither width is supported, including 64-bit vectors (as on 32-bit ARM), where the vector FFT has little to gain
-     * over the mixed radix FFT and the 32-bit ARM JVM (JDK 27) crashes or miscalculates in the compiled butterflies.
+     * than the CPU's is emulated and many times slower.  The factory and the calibration use the scalar FFT where no
+     * width is supported, including 64-bit vectors (as on 32-bit ARM), where the vector FFT has little to gain over
+     * the mixed radix FFT and the 32-bit ARM JVM (JDK 27) crashes or miscalculates in the compiled butterflies.
      */
     public static boolean isVectorSupported()
     {
         return FloatVector.SPECIES_PREFERRED.vectorBitSize() >= 128;
+    }
+
+    /**
+     * Indicates if single transforms use the four-step transform, or else the mixed radix FFT.
+     */
+    boolean isFourStep()
+    {
+        return mFourStep != null;
     }
 
     /**

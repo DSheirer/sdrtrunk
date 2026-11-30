@@ -51,9 +51,9 @@ public class RealFFT
     private final float[] mOdd;
     private final FloatFFT_1D mJTransforms;
     /**
-     * Vector width in bits (128 or 256) when the complex FFT is the vector four-step FFT, which also uses the vector
-     * data moves and split step of the same width, or 0.  Below the four-step size the complex FFT is the scalar mixed
-     * radix FFT, and the few vector iterations per call would only be slow to compile.
+     * Vector width in bits (128, 256 or 512) when the complex FFT is the vector four-step FFT, which also uses the
+     * vector data moves and split step of the same width, or 0.  Below the four-step size the complex FFT is the scalar
+     * mixed radix FFT, and the few vector iterations per call would only be slow to compile.
      */
     private final int mVectorWidth;
 
@@ -75,15 +75,20 @@ public class RealFFT
      */
     public RealFFT(int size, Implementation implementation)
     {
-        if(!isSupported(size))
-        {
-            throw new IllegalArgumentException("Unsupported real FFT size [" + size +
-                "] - size must be even and half the size must have no prime factors other than 2, 3 and 5");
-        }
+        this(createComplexFFT(size, implementation));
+    }
 
+    /**
+     * Constructs an instance around a complex FFT of half the size, which the tests use to run each vector width on any
+     * CPU.
+     * @param fft complex FFT of half the size in real samples
+     */
+    RealFFT(ComplexFFT fft)
+    {
+        int half = fft.getSize();
+        int size = 2 * half;
         mSize = size;
-        int half = size / 2;
-        mFFT = ComplexFFTFactory.getComplexFFT(implementation, half, ComplexFFTFactory.Scalar.JTRANSFORMS);
+        mFFT = fft;
         mCos = new float[half / 2 + 1];
         mSin = new float[half / 2 + 1];
 
@@ -99,7 +104,11 @@ public class RealFFT
 
         mEven = new float[half];
         mOdd = new float[half];
-        if(mFFT instanceof VectorComplexFFT256 && half >= VectorComplexFFT256.MINIMUM_FOUR_STEP_SIZE)
+        if(mFFT instanceof VectorComplexFFT512 && half >= VectorComplexFFT512.MINIMUM_FOUR_STEP_SIZE)
+        {
+            mVectorWidth = 512;
+        }
+        else if(mFFT instanceof VectorComplexFFT256 && half >= VectorComplexFFT256.MINIMUM_FOUR_STEP_SIZE)
         {
             mVectorWidth = 256;
         }
@@ -111,6 +120,17 @@ public class RealFFT
         {
             mVectorWidth = 0;
         }
+    }
+
+    private static ComplexFFT createComplexFFT(int size, Implementation implementation)
+    {
+        if(!isSupported(size))
+        {
+            throw new IllegalArgumentException("Unsupported real FFT size [" + size +
+                "] - size must be even and half the size must have no prime factors other than 2, 3 and 5");
+        }
+
+        return ComplexFFTFactory.getComplexFFT(implementation, size / 2, ComplexFFTFactory.Scalar.JTRANSFORMS);
     }
 
     /**
@@ -147,6 +167,14 @@ public class RealFFT
         final int half = mSize / 2;
         final float[] even = mEven;
         final float[] odd = mOdd;
+
+        if(mVectorWidth == 512)
+        {
+            VectorMoves512.deinterleave(samples, 0, even, odd, 0, half);
+            forward(even, odd);
+            VectorMoves512.interleave(even, odd, 0, 1.0f, samples, 0, half);
+            return;
+        }
 
         if(mVectorWidth == 256)
         {
@@ -199,7 +227,11 @@ public class RealFFT
 
         int k = 1;
 
-        if(mVectorWidth == 256)
+        if(mVectorWidth == 512)
+        {
+            k = VectorMoves512.realSplit(even, odd, cos, sin, half);
+        }
+        else if(mVectorWidth == 256)
         {
             k = VectorMoves256.realSplit(even, odd, cos, sin, half);
         }

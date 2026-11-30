@@ -83,10 +83,10 @@ public class ComplexFFTFactory
      * Creates the complex FFT implementation.
      *
      * Calibration creates its candidates with this method so that it measures exactly what the application uses.
-     * @param implementation to create.  VECTOR_SIMD_128 and VECTOR_SIMD_256 create the vector FFT of that width
-     * (VectorComplexFFT128 or VectorComplexFFT256) on a CPU that runs that width natively (isVectorSupported()), and
-     * VECTOR_SIMD_PREFERRED creates the wider of the two that the CPU runs natively.  Any other implementation,
-     * including UNCALIBRATED, and a width that the CPU doesn't run natively create the scalar FFT.
+     * @param implementation to create.  VECTOR_SIMD_128, VECTOR_SIMD_256 and VECTOR_SIMD_512 create the vector FFT of
+     * that width (VectorComplexFFT128 ... VectorComplexFFT512) on a CPU that runs that width natively
+     * (isVectorSupported()), and VECTOR_SIMD_PREFERRED creates the widest that the CPU runs natively.  Any other
+     * implementation, including UNCALIBRATED, and a width that the CPU doesn't run natively create the scalar FFT.
      * @param size of the transform in complex samples, with no prime factors other than 2, 3 and 5
      * @param scalar FFT to use for the scalar implementation
      * @throws IllegalArgumentException if the size is not supported
@@ -95,8 +95,14 @@ public class ComplexFFTFactory
     {
         if(implementation == Implementation.VECTOR_SIMD_PREFERRED)
         {
-            implementation = VectorComplexFFT256.isVectorSupported() ? Implementation.VECTOR_SIMD_256 :
+            implementation = VectorComplexFFT512.isVectorSupported() ? Implementation.VECTOR_SIMD_512 :
+                VectorComplexFFT256.isVectorSupported() ? Implementation.VECTOR_SIMD_256 :
                 Implementation.VECTOR_SIMD_128;
+        }
+
+        if(implementation == Implementation.VECTOR_SIMD_512 && VectorComplexFFT512.isVectorSupported())
+        {
+            return new VectorComplexFFT512(size);
         }
 
         if(implementation == Implementation.VECTOR_SIMD_256 && VectorComplexFFT256.isVectorSupported())

@@ -45,9 +45,9 @@ public class ComplexFFTTest
     private static final double RELATIVE_TOLERANCE = 2e-6;
     /**
      * Implementations under test: both scalar FFTs, and each vector width as the factory would create it and using the
-     * four-step transform for single transforms of every size.  The vector variants are created directly, so that both
-     * widths are tested on any CPU that supports the 128-bit vector FFT: a width wider than the CPU's is emulated,
-     * which is slow but exact.
+     * four-step transform for single transforms of every size.  The vector variants are created directly, so that every
+     * width is tested on any CPU that supports the 128-bit vector FFT: a width wider than the CPU's is emulated, which
+     * is slow but exact.
      */
     private enum Variant
     {
@@ -56,7 +56,9 @@ public class ComplexFFTTest
         VECTOR_128(Implementation.VECTOR_SIMD_128),
         VECTOR_128_FOUR_STEP(Implementation.VECTOR_SIMD_128),
         VECTOR_256(Implementation.VECTOR_SIMD_256),
-        VECTOR_256_FOUR_STEP(Implementation.VECTOR_SIMD_256);
+        VECTOR_256_FOUR_STEP(Implementation.VECTOR_SIMD_256),
+        VECTOR_512(Implementation.VECTOR_SIMD_512),
+        VECTOR_512_FOUR_STEP(Implementation.VECTOR_SIMD_512);
 
         private final Implementation mImplementation;
 
@@ -76,6 +78,8 @@ public class ComplexFFTTest
                 case VECTOR_128_FOUR_STEP -> new VectorComplexFFT128(size, true);
                 case VECTOR_256 -> new VectorComplexFFT256(size);
                 case VECTOR_256_FOUR_STEP -> new VectorComplexFFT256(size, true);
+                case VECTOR_512 -> new VectorComplexFFT512(size);
+                case VECTOR_512_FOUR_STEP -> new VectorComplexFFT512(size, true);
             };
         }
 
@@ -101,6 +105,7 @@ public class ComplexFFTTest
             {
                 case VECTOR_SIMD_128 -> VectorComplexFFT128.isVectorSupported();
                 case VECTOR_SIMD_256 -> VectorComplexFFT256.isVectorSupported();
+                case VECTOR_SIMD_512 -> VectorComplexFFT512.isVectorSupported();
                 default -> true;
             };
         }
@@ -541,10 +546,26 @@ public class ComplexFFTTest
                 }
             };
         }, random);
+        checkColumnFFT(16, length -> {
+            ColumnFFT512 fft = new ColumnFFT512(length);
+            return new ColumnTransform()
+            {
+                @Override public void transform(float[] i, float[] q, int width, float[][] work)
+                {
+                    fft.transform(i, q, width, work);
+                }
+
+                @Override public void multiply(float[] xi, float[] xq, int offset, float[] wi, float[] wq, int wOffset,
+                                               int length)
+                {
+                    fft.multiply(xi, xq, offset, wi, wq, wOffset, length);
+                }
+            };
+        }, random);
     }
 
     /**
-     * ColumnFFT128 or ColumnFFT256, for checkColumnFFT().
+     * A ColumnFFT of one width, for checkColumnFFT().
      */
     private interface ColumnTransform
     {
@@ -597,6 +618,50 @@ public class ComplexFFTTest
                 }
             }
         }
+    }
+
+    /**
+     * The vector variants use the four-step transform at the sizes the tests rely on for it, at every width, rather
+     * than falling back to the mixed radix FFT: every size from 256 in SIZES and LARGE_SIZES has a matrix of at least
+     * 16 x 16 (one 512-bit vector each way).
+     */
+    @Test
+    void vectorVariantsUseFourStep()
+    {
+        assumeTrue(VectorComplexFFT128.isVectorSupported());
+
+        for(Variant variant : VARIANTS)
+        {
+            if(variant.isScalar())
+            {
+                continue;
+            }
+
+            for(int size : SIZES)
+            {
+                if(size >= VectorComplexFFT128.MINIMUM_FOUR_STEP_SIZE ||
+                    (size >= 256 && variant.name().endsWith("FOUR_STEP")))
+                {
+                    assertTrue(isFourStep(variant.create(size)), variant + " size " + size);
+                }
+            }
+
+            for(int size : LARGE_SIZES)
+            {
+                assertTrue(isFourStep(variant.create(size)), variant + " size " + size);
+            }
+        }
+    }
+
+    private static boolean isFourStep(ComplexFFT fft)
+    {
+        return switch(fft)
+        {
+            case VectorComplexFFT128 vector -> vector.isFourStep();
+            case VectorComplexFFT256 vector -> vector.isFourStep();
+            case VectorComplexFFT512 vector -> vector.isFourStep();
+            default -> false;
+        };
     }
 
     @Test
@@ -666,11 +731,11 @@ public class ComplexFFTTest
             float[] jtransforms = real.clone();
             new FloatFFT_1D(size).realForward(jtransforms);
 
-            for(Implementation implementation : new Implementation[]{Implementation.SCALAR,
-                Implementation.VECTOR_SIMD_128, Implementation.VECTOR_SIMD_256})
+            for(Variant variant : VARIANTS)
             {
+                String implementation = variant.name();
                 float[] actual = real.clone();
-                new RealFFT(size, implementation).forward(actual);
+                new RealFFT(variant.create(size / 2)).forward(actual);
 
                 if(reference != null)
                 {
@@ -694,7 +759,7 @@ public class ComplexFFTTest
                     odd[x] = real[2 * x + 1];
                 }
 
-                new RealFFT(size, implementation).forward(even, odd);
+                new RealFFT(variant.create(size / 2)).forward(even, odd);
 
                 float[] interleaved = new float[size];
 
@@ -722,6 +787,8 @@ public class ComplexFFTTest
             () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_128, 14));
         assertThrows(IllegalArgumentException.class,
             () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_256, 14));
+        assertThrows(IllegalArgumentException.class,
+            () -> ComplexFFTFactory.getComplexFFT(Implementation.VECTOR_SIMD_512, 14));
         assertFalse(RealFFT.isSupported(1));
         assertFalse(RealFFT.isSupported(15));
         assertFalse(RealFFT.isSupported(14));
@@ -733,7 +800,7 @@ public class ComplexFFTTest
     {
         //Scalar keeps each user's previous FFT: the mixed radix FFT, or JTransforms at power of two sizes
         for(Implementation scalar : new Implementation[]{Implementation.UNCALIBRATED, Implementation.SCALAR,
-            Implementation.VECTOR_SIMD_64, Implementation.VECTOR_SIMD_512})
+            Implementation.VECTOR_SIMD_64})
         {
             assertInstanceOf(MixedRadixComplexFFT.class, ComplexFFTFactory.getComplexFFT(scalar, 96));
             assertInstanceOf(MixedRadixComplexFFT.class, ComplexFFTFactory.getComplexFFT(scalar, 64));
@@ -743,14 +810,16 @@ public class ComplexFFTTest
                 ComplexFFTFactory.Scalar.JTRANSFORMS));
         }
 
-        //Each vector width where the CPU runs it natively, and otherwise the same scalar FFTs.  Preferred is the wider
-        //of the two that the CPU runs natively.
+        //Each vector width where the CPU runs it natively, and otherwise the same scalar FFTs.  Preferred is the widest
+        //that the CPU runs natively.
         boolean has128 = VectorComplexFFT128.isVectorSupported();
         boolean has256 = VectorComplexFFT256.isVectorSupported();
+        boolean has512 = VectorComplexFFT512.isVectorSupported();
         assertFactory(Implementation.VECTOR_SIMD_128, has128 ? VectorComplexFFT128.class : null);
         assertFactory(Implementation.VECTOR_SIMD_256, has256 ? VectorComplexFFT256.class : null);
-        assertFactory(Implementation.VECTOR_SIMD_PREFERRED, has256 ? VectorComplexFFT256.class :
-            has128 ? VectorComplexFFT128.class : null);
+        assertFactory(Implementation.VECTOR_SIMD_512, has512 ? VectorComplexFFT512.class : null);
+        assertFactory(Implementation.VECTOR_SIMD_PREFERRED, has512 ? VectorComplexFFT512.class :
+            has256 ? VectorComplexFFT256.class : has128 ? VectorComplexFFT128.class : null);
     }
 
     /**
