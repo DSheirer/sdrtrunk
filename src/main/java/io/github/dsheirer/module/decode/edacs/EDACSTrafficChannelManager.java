@@ -24,6 +24,9 @@ import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.controller.channel.IChannelEventListener;
 import io.github.dsheirer.controller.channel.IChannelEventProvider;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
+import io.github.dsheirer.health.CallOutcome;
+import io.github.dsheirer.health.CallOutcomes;
+import io.github.dsheirer.health.HealthRegistry;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
@@ -89,6 +92,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     private static final long CHANNEL_DROP_UPDATE_HOLDOFF_MS = 2000;
 
+    /**
+     * Timeslot value in the call outcome key of a call that was replaced while it waited for a traffic channel.  EDACS
+     * has no timeslots, and the call on a working channel is counted with timeslot 0.
+     */
+    private static final int PENDING_CALL_TIMESLOT = 1;
+
     private final int mTrafficChannelPoolSize;
     private final Queue<Channel> mAvailableTrafficChannelQueue = new ConcurrentLinkedQueue<>();
     private final Set<Channel> mAvailableTrafficChannelSet = ConcurrentHashMap.newKeySet();
@@ -103,6 +112,9 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private final TrafficChannelTeardownMonitor mTrafficChannelTeardownMonitor = new TrafficChannelTeardownMonitor();
     private volatile List<Channel> mManagedTrafficChannels = Collections.emptyList();
     private DecodeConfigEDACS mDecodeConfig;
+    private Channel mParentChannel;
+    private String mPreferredTuner;
+    private CallOutcomes mCallOutcomes;
     private ScheduledFuture<?> mStaleCallMonitorFuture;
     private Listener<ChannelEvent> mChannelEventListener;
     private Listener<IDecodeEvent> mDecodeEventListener;
@@ -114,6 +126,20 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     public EDACSTrafficChannelManager(int trafficChannelPoolSize)
     {
         mTrafficChannelPoolSize = trafficChannelPoolSize;
+    }
+
+    /**
+     * Calls this control channel announced and what became of each, for node health reports, by logical channel
+     * number.  A call is what this manager makes a call event for.
+     */
+    private CallOutcomes calls()
+    {
+        if(mCallOutcomes == null)
+        {
+            mCallOutcomes = new CallOutcomes(HealthRegistry.getInstance().calls(mParentChannel));
+        }
+
+        return mCallOutcomes;
     }
 
     /**
@@ -163,8 +189,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             //completes.  Left to fall through it would update the call that just ended, and be lost with it.
             if(mAllocatedTrafficChannelMap.containsKey(edacsChannel))
             {
-                mPendingChannelGrantMap.put(edacsChannel,
-                    new PendingChannelGrant(message, identifierCollection, edacsChannel));
+                setPendingChannelGrant(message, identifierCollection, edacsChannel);
                 return;
             }
         }
@@ -191,14 +216,15 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                 if(mAllocatedTrafficChannelMap.containsKey(edacsChannel))
                 {
                     Channel previousTrafficChannel = mAllocatedTrafficChannelMap.get(edacsChannel);
-                    mPendingChannelGrantMap.put(edacsChannel,
-                        new PendingChannelGrant(message, identifierCollection, edacsChannel));
+                    setPendingChannelGrant(message, identifierCollection, edacsChannel);
                     mPendingTeardownSet.add(edacsChannel);
                     broadcast(new ChannelEvent(previousTrafficChannel, ChannelEvent.Event.REQUEST_DISABLE));
                     return;
                 }
             }
         }
+
+        String callKey = CallOutcomes.key(edacsChannel.getChannelNumber(), 0);
 
         DecodeEvent grantEvent = DecodeEvent.builder(DecodeEventType.CALL, message.getTimestamp())
                 .channel(edacsChannel)
@@ -217,6 +243,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         {
             grantEvent.setDetails("Invalid Channel Map - No Frequency For LCN " +
                     edacsChannel.getChannelNumber());
+            calls().tally(callKey, true, CallOutcome.NO_FREQUENCY);
             broadcast(grantEvent);
             return;
         }
@@ -226,19 +253,44 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         if(trafficChannel == null)
         {
             grantEvent.setDetails(MAX_TRAFFIC_CHANNELS_EXCEEDED);
+            calls().tally(callKey, true, CallOutcome.NO_RECORDER);
             broadcast(grantEvent);
             return;
         }
 
         SourceConfigTuner sourceConfig = new SourceConfigTuner();
         sourceConfig.setFrequency(edacsChannel.getDownlinkFrequency());
+        sourceConfig.setPreferredTuner(mPreferredTuner);
         trafficChannel.setSourceConfiguration(sourceConfig);
         trafficChannel.setDecodeConfiguration(getTrafficDecodeConfiguration(message));
         mAllocatedTrafficChannelMap.put(edacsChannel, trafficChannel);
+
+        //Counted before the request: a start that no tuner can take is rejected while the request is posted, and the
+        //rejection moves the call to no source.
+        calls().tally(callKey, true, CallOutcome.RECORDED);
         getInterModuleEventBus().post(new ChannelStartProcessingRequest(trafficChannel, edacsChannel,
             identifierCollection, this));
 
         broadcast(grantEvent);
+    }
+
+    /**
+     * Holds a call that is waiting for the traffic channel of the previous call on its working channel to stop.  A
+     * call that was already waiting and is replaced by a call to another talkgroup never gets a traffic channel, so it
+     * is counted as a call without a recorder.  It is counted under its own key, so that the outcome of the call that
+     * still has the traffic channel is not replaced.
+     */
+    private void setPendingChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
+                                        EDACSChannel edacsChannel)
+    {
+        PendingChannelGrant replaced = mPendingChannelGrantMap.put(edacsChannel,
+            new PendingChannelGrant(message, identifierCollection, edacsChannel));
+
+        if(replaced != null && !isSameTalkgroup(replaced.identifierCollection(), identifierCollection))
+        {
+            calls().tally(CallOutcomes.key(edacsChannel.getChannelNumber(), PENDING_CALL_TIMESLOT), true,
+                CallOutcome.NO_RECORDER);
+        }
     }
 
     /**
@@ -252,6 +304,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         {
             mDecodeConfig = edacsConfig;
         }
+
+        //Traffic channels use the control channel's preferred tuner, and this control channel's calls are counted for
+        //node health reports
+        mParentChannel = parentChannel;
+        mPreferredTuner = getPreferredTuner(parentChannel);
+        calls();
 
         List<Channel> trafficChannelList = new ArrayList<>();
 
@@ -488,6 +546,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             if(details == null || !details.startsWith(ENCRYPTED))
             {
                 event.setDetails(details == null ? ENCRYPTED : ENCRYPTED + " - " + details);
+                calls().tally(CallOutcomes.key(call.getKey().getChannelNumber(), 0), false, CallOutcome.ENCRYPTED);
             }
         }
     }
@@ -659,6 +718,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
                     if(rejected != null)
                     {
+                        calls().rejected(CallOutcomes.key(rejected.getChannelNumber(), 0));
                         mAllocatedTrafficChannelMap.remove(rejected);
                         PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(rejected);
                         offerAvailableTrafficChannel(channel);
