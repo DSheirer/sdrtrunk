@@ -18,6 +18,11 @@
  */
 package io.github.dsheirer.dsp.fft;
 
+import static jdk.incubator.vector.VectorOperators.ADD;
+import static jdk.incubator.vector.VectorOperators.MUL;
+import static jdk.incubator.vector.VectorOperators.NEG;
+import static jdk.incubator.vector.VectorOperators.SUB;
+
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
 
@@ -29,6 +34,8 @@ import jdk.incubator.vector.VectorSpecies;
  * unzip (the even or odd lanes of two vectors).  They are written as selectFrom calls rather than small helper
  * methods: the JIT can leave a helper out of a large method (NodeCountInliningCutoff), which boxes its vectors.  A
  * transpose of a 4 x 4 block (128-bit vectors, see VectorComplexFFT128) is 2 rounds of zips, written out.
+ *
+ * The arithmetic is lanewise() rather than add(), sub(), mul() and neg(), for the reason given in ColumnFFT128.
  */
 final class VectorMoves128
 {
@@ -120,12 +127,13 @@ final class VectorMoves128
     static void interleave(float[] i, float[] q, int base, float gain, float[] samples, int offset, int count)
     {
         int x = 0;
+        FloatVector gainVector = FloatVector.broadcast(SPECIES, gain);
 
         for(; x <= count - LANES; x += LANES)
         {
             int s = offset + 2 * x;
-            FloatVector a = FloatVector.fromArray(SPECIES, i, base + x).mul(gain);
-            FloatVector b = FloatVector.fromArray(SPECIES, q, base + x).mul(gain);
+            FloatVector a = FloatVector.fromArray(SPECIES, i, base + x).lanewise(MUL, gainVector);
+            FloatVector b = FloatVector.fromArray(SPECIES, q, base + x).lanewise(MUL, gainVector);
             ZIP_LO.selectFrom(a, b).intoArray(samples, s);
             ZIP_HI.selectFrom(a, b).intoArray(samples, s + LANES);
         }
@@ -202,6 +210,9 @@ final class VectorMoves128
     {
         int k = 1;
 
+        FloatVector plusHalf = FloatVector.broadcast(SPECIES, 0.5f);
+        FloatVector minusHalf = FloatVector.broadcast(SPECIES, -0.5f);
+
         //Bins k to k + LANES - 1 and the mirrored bins m = half - k - LANES + 1 to half - k
         for(; half - k - LANES + 1 > k + LANES - 1; k += LANES)
         {
@@ -210,18 +221,18 @@ final class VectorMoves128
             FloatVector zkq = FloatVector.fromArray(SPECIES, odd, k);
             FloatVector zmi = REVERSE.selectFrom(FloatVector.fromArray(SPECIES, even, m));
             FloatVector zmq = REVERSE.selectFrom(FloatVector.fromArray(SPECIES, odd, m));
-            FloatVector ei = zki.add(zmi).mul(0.5f);
-            FloatVector eq = zkq.sub(zmq).mul(0.5f);
-            FloatVector oi = zkq.add(zmq).mul(0.5f);
-            FloatVector oq = zki.sub(zmi).mul(-0.5f);
+            FloatVector ei = zki.lanewise(ADD, zmi).lanewise(MUL, plusHalf);
+            FloatVector eq = zkq.lanewise(SUB, zmq).lanewise(MUL, plusHalf);
+            FloatVector oi = zkq.lanewise(ADD, zmq).lanewise(MUL, plusHalf);
+            FloatVector oq = zki.lanewise(SUB, zmi).lanewise(MUL, minusHalf);
             FloatVector wi = FloatVector.fromArray(SPECIES, cos, k);
-            FloatVector wq = FloatVector.fromArray(SPECIES, sin, k).neg();
-            FloatVector woi = oi.mul(wi).sub(oq.mul(wq));
-            FloatVector woq = oi.mul(wq).add(oq.mul(wi));
-            ei.add(woi).intoArray(even, k);
-            eq.add(woq).intoArray(odd, k);
-            REVERSE.selectFrom(ei.sub(woi)).intoArray(even, m);
-            REVERSE.selectFrom(woq.sub(eq)).intoArray(odd, m);
+            FloatVector wq = FloatVector.fromArray(SPECIES, sin, k).lanewise(NEG);
+            FloatVector woi = oi.lanewise(MUL, wi).lanewise(SUB, oq.lanewise(MUL, wq));
+            FloatVector woq = oi.lanewise(MUL, wq).lanewise(ADD, oq.lanewise(MUL, wi));
+            ei.lanewise(ADD, woi).intoArray(even, k);
+            eq.lanewise(ADD, woq).intoArray(odd, k);
+            REVERSE.selectFrom(ei.lanewise(SUB, woi)).intoArray(even, m);
+            REVERSE.selectFrom(woq.lanewise(SUB, eq)).intoArray(odd, m);
         }
 
         return k;
