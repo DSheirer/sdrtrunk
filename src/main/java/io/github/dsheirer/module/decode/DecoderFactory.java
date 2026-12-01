@@ -64,6 +64,7 @@ import io.github.dsheirer.module.decode.dmr.message.DMRMessage;
 import io.github.dsheirer.module.decode.dmr.message.filter.DmrMessageFilterSet;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.EDACSAnalogTrafficDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSMessageFilter;
@@ -593,7 +594,7 @@ public class DecoderFactory
                 //Analog traffic channel
                 DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
                 modules.add(new NBFMDecoder(nbfmConfig));
-                modules.add(new NBFMDecoderState(channel.getName(), nbfmConfig));
+                modules.add(new EDACSAnalogTrafficDecoderState(channel.getName(), nbfmConfig));
                 List<AbstractAudioFilter> filterList = new ArrayList<>();
                 filterList.add(new HighPassAudioFilter());
                 modules.add(new AudioModule(aliasList, 0, 60000, filterList));
