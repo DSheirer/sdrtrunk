@@ -38,8 +38,10 @@ import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.config.SourceConfiguration;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.UnaryOperator;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
@@ -63,7 +65,9 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     private static final String DECIMAL_PATTERN = "(\\d{1,4}(\\.\\d{0,6})?)?";
     //A channel number, 0 to 999
     private static final String CHANNEL_NUMBER_PATTERN = "\\d{0,3}";
-    private final DecimalFormat mDecimalFormat = new DecimalFormat("0.######");
+    //The decimal point of the root locale, which is what the pattern above and Double.parseDouble() accept
+    private final DecimalFormat mDecimalFormat = new DecimalFormat("0.######",
+        DecimalFormatSymbols.getInstance(Locale.ROOT));
     private TitledPane mDecoderPane;
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
@@ -523,7 +527,8 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     @Override
     protected void saveAuxDecoderConfiguration()
     {
-        //no-op
+        //The control channel has no audio for an auxiliary decoder
+        getItem().setAuxDecodeConfiguration(null);
     }
 
     @Override
