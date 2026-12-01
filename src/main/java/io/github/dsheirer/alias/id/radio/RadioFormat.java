@@ -45,6 +45,8 @@ public enum RadioFormat
         "<html>PASSPORT valid range is 0 to 8,388,607"),
     POCSAG("*******", 0, 0x1FFFFF, "0 to 2,097,151",
         "<html>POCSAG capcode valid range is 0 to 2,097,151", Labels.CAPCODE),
+    TETRA("********", 0, 0xFFFFFF, "0 to 16,777,215",
+        "<html>TETRA ISSI valid range is 0 to 16,777,215"),
     UNKNOWN("********", 1, 0xFFFFFF, "1 to 16,777,215",
         "<html>Unknown protocol valid value range is 1-16,777,215");
 
@@ -157,6 +159,8 @@ public enum RadioFormat
                 return PASSPORT;
             case POCSAG:
                 return POCSAG;
+            case TETRA:
+                return TETRA;
             default:
                 return UNKNOWN;
         }

@@ -35,6 +35,7 @@ import io.github.dsheirer.alias.id.radio.NXDNTypeDRadioRange;
 import io.github.dsheirer.alias.id.radio.P25FullyQualifiedRadio;
 import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.radio.RadioRange;
+import io.github.dsheirer.alias.id.radio.TetraRadio;
 import io.github.dsheirer.alias.id.record.Record;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
@@ -43,6 +44,7 @@ import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroupRange;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
+import io.github.dsheirer.alias.id.talkgroup.TetraTalkgroup;
 import io.github.dsheirer.alias.id.tone.TonesID;
 import java.util.ArrayList;
 import java.util.List;
@@ -120,6 +122,18 @@ public class AliasFactory
                         originalFqt.getSystem(), originalFqt.getValue());
                 copyFqt.setOverlap(originalFqt.overlapProperty().get());
                 return copyFqt;
+            case TETRA_RADIO_ID:
+                TetraRadio originalTetraRadio = (TetraRadio)id;
+                TetraRadio copyTetraRadio = new TetraRadio(originalTetraRadio.getMcc(), originalTetraRadio.getMnc(),
+                    originalTetraRadio.getValue());
+                copyTetraRadio.setOverlap(originalTetraRadio.overlapProperty().get());
+                return copyTetraRadio;
+            case TETRA_TALKGROUP:
+                TetraTalkgroup originalTetraTalkgroup = (TetraTalkgroup)id;
+                TetraTalkgroup copyTetraTalkgroup = new TetraTalkgroup(originalTetraTalkgroup.getMcc(),
+                    originalTetraTalkgroup.getMnc(), originalTetraTalkgroup.getValue());
+                copyTetraTalkgroup.setOverlap(originalTetraTalkgroup.overlapProperty().get());
+                return copyTetraTalkgroup;
             case PRIORITY:
                 Priority originalPriority = (Priority)id;
                 Priority copyPriority = new Priority();

@@ -73,6 +73,8 @@ public class ChannelConfigurationEditorFactory
                 return new P25P2ConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case MOTOROLA_TYPE_II:
                 return new MotorolaTypeIIConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case TETRA:
+                return new TetraConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             default:
                 if(decoderType != null && !mLoggedUnrecognizedTypes.contains(decoderType))
                 {

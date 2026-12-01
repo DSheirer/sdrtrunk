@@ -35,6 +35,7 @@ public enum DecoderType
     NBFM("NBFM", "NBFM", Protocol.NBFM),
     NXDN("NXDN", "NXDN", Protocol.NXDN),
     PASSPORT("Passport", "Passport", Protocol.PASSPORT),
+    TETRA("TETRA", "TETRA", Protocol.TETRA),
     P25_PHASE1("P25 Phase 1", "P25-1", Protocol.APCO25),
     P25_PHASE2("P25 Phase 2", "P25-2", Protocol.APCO25_PHASE2),
     MOTOROLA_TYPE_II("Motorola Type II", "Moto T2", Protocol.MOTOROLA_TYPE_II),
@@ -64,7 +65,7 @@ public enum DecoderType
      * Primary decoders that operate on I/Q sample streams
      */
     public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, DMR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
-            P25_PHASE1, P25_PHASE2, MOTOROLA_TYPE_II, PASSPORT);
+            P25_PHASE1, P25_PHASE2, MOTOROLA_TYPE_II, PASSPORT, TETRA);
 
     /**
      * Auxiliary decoders that operate on in-band signalling in the decoded audio channel
@@ -76,7 +77,7 @@ public enum DecoderType
      * Decoders that produce a (recordable) bitstream
      */
     public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, MOTOROLA_TYPE_II, MPT1327, NXDN, P25_PHASE1,
-            P25_PHASE2);
+            P25_PHASE2, TETRA);
 
     /**
      * Decoders that produce (recordable) MBE audio codec frames

@@ -118,6 +118,10 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.MOTOROLA_TYPE_II);
         }
+        else if(protocol.startsWith("tetra"))
+        {
+            return EnumSet.of(DecoderType.TETRA);
+        }
 
         //EDACS and other control channels aren't supported
         return EnumSet.noneOf(DecoderType.class);

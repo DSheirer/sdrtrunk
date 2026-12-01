@@ -98,10 +98,13 @@ public class RadioReferencePlaylistActionsTest
         assertTrue(RadioReferencePlaylistActions.isSupported(site("NXDN NEXEDGE 4800", "Control")));
         assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("Motorola Type II Smartnet", "Control"))
             .contains(DecoderType.MOTOROLA_TYPE_II));
-        assertFalse(RadioReferencePlaylistActions.isSupported(site("TETRA", "Control")),
-            "TETRA control channels aren't decoded");
+        assertFalse(RadioReferencePlaylistActions.isSupported(site("OpenSky Standard", "Control")),
+            "OpenSky control channels aren't decoded");
         assertFalse(RadioReferencePlaylistActions.isSupported(site("Project 25 Phase I", "", "")),
             "no control channel listed");
+        assertEquals(java.util.EnumSet.of(DecoderType.TETRA),
+            RadioReferencePlaylistActions.getSiteDecoderTypes(site("TETRA Standard", "Control")));
+        assertTrue(RadioReferencePlaylistActions.isSupported(site("TETRA Standard", "Control")));
     }
 
     @Test
@@ -114,8 +117,8 @@ public class RadioReferencePlaylistActionsTest
         assertEquals(List.of(851_000_000L, 851_250_000L, 851_500_000L),
             RadioReferencePlaylistActions.getSiteFrequencies(ltr));
 
-        assertEquals("TETRA isn't supported",
-            RadioReferencePlaylistActions.getUnsupportedReason(site("TETRA", "Control")));
+        assertEquals("OpenSky Standard isn't supported",
+            RadioReferencePlaylistActions.getUnsupportedReason(site("OpenSky Standard", "Control")));
         assertEquals("Radio Reference lists no control channel",
             RadioReferencePlaylistActions.getUnsupportedReason(site("Project 25 Phase I", "", "")));
     }
@@ -198,6 +201,54 @@ public class RadioReferencePlaylistActionsTest
             null, null, null, null);
         assertEquals(DecoderType.NBFM, RadioReferencePlaylistActions.getDecoderType(fmn));
         assertNull(RadioReferencePlaylistActions.getDecoderType(dstar));
+        FrequencyCandidate tetra = new FrequencyCandidate(411_887_500, "Transit", null, "TETRA", null, null, false,
+            "x", null, null, null, null);
+        assertEquals(DecoderType.TETRA, RadioReferencePlaylistActions.getDecoderType(tetra));
+    }
+
+    @Test
+    void tetraSystem()
+    {
+        Type type = new Type();
+        type.setTypeId(1);
+        type.setName("TETRA");
+        Flavor flavor = new Flavor();
+        flavor.setFlavorId(2);
+        flavor.setName("Standard");
+        Voice voice = new Voice();
+        voice.setVoiceId(3);
+        voice.setName("Digital");
+        RadioReferenceDecoder decoder = new RadioReferenceDecoder(null, Map.of(1, type), Map.of(2, flavor),
+            Map.of(3, voice), Map.of());
+
+        io.github.dsheirer.rrapi.type.System system = new io.github.dsheirer.rrapi.type.System();
+        system.setSystemId(7);
+        system.setName("Transit TETRA");
+        system.setTypeId(1);
+        system.setFlavorId(2);
+        system.setVoiceId(3);
+
+        assertTrue(decoder.hasSupportedProtocol(system));
+        assertEquals(io.github.dsheirer.protocol.Protocol.TETRA, decoder.getProtocol(system));
+
+        io.github.dsheirer.rrapi.type.Talkgroup talkgroup = new io.github.dsheirer.rrapi.type.Talkgroup();
+        talkgroup.setDecimalValue(1001);
+        talkgroup.setAlphaTag("Dispatch");
+        assertTrue(decoder.getIdentifier(talkgroup, system) instanceof
+            io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier);
+        assertEquals(io.github.dsheirer.protocol.Protocol.TETRA,
+            decoder.getTalkgroupAliasId(talkgroup, system).getProtocol());
+        assertEquals(1001, decoder.getTalkgroupAliasId(talkgroup, system).getValue());
+
+        Site site = new Site();
+        site.setSiteNumber(1);
+        site.setDescription("Downtown");
+        site.setSiteFrequencies(List.of(frequency(411.8875, "d"), frequency(412.1375, "")));
+
+        Channel channel = RadioReferenceChannelFactory.trunkedSite(decoder, system, new SystemInformation(), site);
+        assertEquals(DecoderType.TETRA, channel.getDecodeConfiguration().getDecoderType());
+        assertEquals(List.of(411_887_500L),
+            RadioReferencePlaylistActions.getFrequencies(channel.getSourceConfiguration()));
     }
 
     @Test
