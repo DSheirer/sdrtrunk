@@ -348,6 +348,16 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     }
 
     /**
+     * Sets the text of a filtered field.  A value that the filter refuses, which only a playlist edited by hand can
+     * hold, leaves the field empty and not with the value of the channel that was shown before.
+     */
+    private static void setText(TextField field, String text)
+    {
+        field.setText("");
+        field.setText(text);
+    }
+
+    /**
      * Creates a filter that only allows text that matches the pattern, so that the text of the field can always be
      * parsed.
      * @param pattern that the whole text has to match
@@ -447,9 +457,9 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         if(config instanceof DecodeConfigMotorolaTypeII decodeConfig)
         {
             getBandplanComboBox().getSelectionModel().select(decodeConfig.getBandplanType());
-            getObtBaseFrequencyField().setText(mDecimalFormat.format(decodeConfig.getObtBaseFrequency()));
-            getObtSpacingField().setText(mDecimalFormat.format(decodeConfig.getObtSpacing()));
-            getObtOffsetField().setText(String.valueOf(decodeConfig.getObtOffset()));
+            setText(getObtBaseFrequencyField(), mDecimalFormat.format(decodeConfig.getObtBaseFrequency()));
+            setText(getObtSpacingField(), mDecimalFormat.format(decodeConfig.getObtSpacing()));
+            setText(getObtOffsetField(), String.valueOf(decodeConfig.getObtOffset()));
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfig.getTrafficChannelPoolSize());
             getAnalogDeemphasisComboBox().getSelectionModel().select(decodeConfig.getAnalogDeemphasis());
         }
@@ -527,8 +537,9 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     @Override
     protected void saveAuxDecoderConfiguration()
     {
-        //The control channel has no audio for an auxiliary decoder
-        getItem().setAuxDecodeConfiguration(null);
+        //The control channel has no audio for an auxiliary decoder.  The channel ignores a null configuration, so
+        //one that was saved before is replaced with an empty one.
+        getItem().setAuxDecodeConfiguration(new AuxDecodeConfiguration());
     }
 
     @Override
