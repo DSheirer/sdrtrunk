@@ -21,40 +21,73 @@ package io.github.dsheirer.module.decode.moto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.dsheirer.alias.AliasList;
+import io.github.dsheirer.alias.AliasModel;
+import io.github.dsheirer.audio.AudioModule;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.channel.state.DecoderStateEvent.Event;
 import io.github.dsheirer.channel.state.State;
+import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.identifier.Identifier;
-import io.github.dsheirer.identifier.MutableIdentifierCollection;
+import io.github.dsheirer.identifier.IdentifierUpdateNotification;
 import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIIRadioIdentifier;
 import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIITalkgroup;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
+import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests that an analog traffic channel keeps the identifiers of the grant that started it.
+ * Tests that an analog traffic channel keeps the identifiers of the grant that started it.  The identifiers are given
+ * to the channel state of a processing chain, as the channel processing manager does for a traffic channel, so that
+ * the test covers the way they reach the decoder state and the audio module.
  */
 class MotorolaTypeIITrafficDecoderStateTest
 {
     private static final Identifier TALKGROUP = new MotorolaTypeIITalkgroup(33200);
     private static final Identifier RADIO = new MotorolaTypeIIRadioIdentifier(55631, Role.FROM);
 
-    private static MotorolaTypeIITrafficDecoderState stateWithGrantIdentifiers(List<IDecodeEvent> events)
-    {
-        MotorolaTypeIITrafficDecoderState state = new MotorolaTypeIITrafficDecoderState("T-Test", new DecodeConfigNBFM());
-        state.addDecodeEventListener(events::add);
+    private final List<IDecodeEvent> mEvents = new ArrayList<>();
+    private MotorolaTypeIITrafficDecoderState mState;
+    private AudioModule mAudioModule;
 
-        //The traffic channel manager sends the identifiers of the grant as preload data, which the channel
-        //processing manager posts to the modules of the traffic channel before the channel has samples.
-        MutableIdentifierCollection identifiers = new MutableIdentifierCollection();
-        identifiers.update(TALKGROUP);
-        identifiers.update(RADIO);
-        state.process(new MotorolaTypeIICallPreloadDataContent(identifiers));
-        return state;
+    @BeforeEach
+    void startTrafficChannel()
+    {
+        SourceConfigTuner sourceConfig = new SourceConfigTuner();
+        sourceConfig.setFrequency(856_712_500L);
+        Channel channel = new Channel("T-Test", Channel.ChannelType.TRAFFIC);
+        channel.setDecodeConfiguration(new DecodeConfigMotorolaTypeII());
+        channel.setSourceConfiguration(sourceConfig);
+
+        ProcessingChain processingChain = new ProcessingChain(channel, new AliasModel());
+        mState = new MotorolaTypeIITrafficDecoderState(channel.getName(), new DecodeConfigNBFM());
+        mState.addDecodeEventListener(mEvents::add);
+        processingChain.addModule(mState);
+        mAudioModule = new AudioModule(new AliasList("test"), 0, 60000, new ArrayList<>());
+        processingChain.addModule(mAudioModule);
+
+        for(Identifier identifier : List.of(TALKGROUP, RADIO))
+        {
+            processingChain.getChannelState().updateChannelStateIdentifiers(
+                new IdentifierUpdateNotification(identifier, IdentifierUpdateNotification.Operation.ADD, 0));
+        }
+
+        //The modules of a processing chain start in the order they were added: the channel state, then the decoder
+        //state.
+        processingChain.getChannelState().start();
+        mState.start();
+    }
+
+    private void send(Event event, State state)
+    {
+        mState.receiveDecoderStateEvent(new DecoderStateEvent(this, event, state));
     }
 
     private static void assertGrantIdentifiers(IDecodeEvent event)
@@ -66,30 +99,52 @@ class MotorolaTypeIITrafficDecoderStateTest
     @Test
     void callEventHasGrantIdentifiersWhenSquelchOpensAfterIdle()
     {
-        List<IDecodeEvent> events = new ArrayList<>();
-        MotorolaTypeIITrafficDecoderState state = stateWithGrantIdentifiers(events);
+        //The NBFM decoder reports idle for each buffer while the squelch is closed, as it is when the channel starts.
+        send(Event.CONTINUATION, State.IDLE);
+        send(Event.CONTINUATION, State.IDLE);
+        send(Event.START, State.CALL);
 
-        //Squelch is closed when the channel starts.
-        state.receiveDecoderStateEvent(new DecoderStateEvent(this, Event.CONTINUATION, State.IDLE));
-        state.receiveDecoderStateEvent(new DecoderStateEvent(this, Event.START, State.CALL));
-
-        assertEquals(1, events.size());
-        assertGrantIdentifiers(events.get(0));
+        assertEquals(1, mEvents.size());
+        assertGrantIdentifiers(mEvents.get(0));
+        assertEquals(Protocol.MOTOROLA_TYPE_II, mEvents.get(0).getProtocol());
     }
 
     @Test
-    void callEventHasGrantIdentifiersAfterSquelchFlutter()
+    void decoderStateKeepsGrantIdentifiersWhenACallEventEnds()
     {
-        List<IDecodeEvent> events = new ArrayList<>();
-        MotorolaTypeIITrafficDecoderState state = stateWithGrantIdentifiers(events);
+        //On a running traffic channel the end of the audio also makes the channel state tear the channel down,
+        //which this test leaves out.  Until the channel has stopped the squelch can open again, and the call
+        //event that follows needs the identifiers.
+        send(Event.START, State.CALL);
+        send(Event.CONTINUATION, State.CALL);
+        send(Event.END, State.CALL);
+        send(Event.CONTINUATION, State.IDLE);
+        mEvents.clear();
+        send(Event.START, State.CALL);
 
-        state.receiveDecoderStateEvent(new DecoderStateEvent(this, Event.START, State.CALL));
-        state.receiveDecoderStateEvent(new DecoderStateEvent(this, Event.END, State.CALL));
-        events.clear();
-        state.receiveDecoderStateEvent(new DecoderStateEvent(this, Event.START, State.CALL));
+        assertEquals(1, mEvents.size());
+        assertGrantIdentifiers(mEvents.get(0));
+    }
 
-        assertEquals(1, events.size());
-        assertGrantIdentifiers(events.get(0));
-        assertEquals(List.of(TALKGROUP), state.getIdentifierCollection().getIdentifiers(Role.TO));
+    @Test
+    void talkgroupOfTheNbfmConfigurationDoesNotReplaceTheGrantTalkgroup()
+    {
+        send(Event.START, State.CALL);
+        send(Event.CONTINUATION, State.CALL);
+
+        assertEquals(List.of(TALKGROUP), mState.getIdentifierCollection().getIdentifiers(Role.TO));
+    }
+
+    @Test
+    void audioModuleHasGrantIdentifiersWhenSquelchOpensAfterIdle()
+    {
+        //The audio module labels its audio segments with the identifiers it has, and follows the decoder state:
+        //an identifier that the decoder state removes while it is idle is removed here too.
+        send(Event.CONTINUATION, State.IDLE);
+        send(Event.CONTINUATION, State.IDLE);
+        send(Event.START, State.CALL);
+
+        assertEquals(List.of(TALKGROUP), mAudioModule.getIdentifierCollection().getIdentifiers(Role.TO));
+        assertEquals(List.of(RADIO), mAudioModule.getIdentifierCollection().getIdentifiers(Role.FROM));
     }
 }

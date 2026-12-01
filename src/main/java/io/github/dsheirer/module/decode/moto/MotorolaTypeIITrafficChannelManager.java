@@ -221,12 +221,10 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         //Counted before the request: one no tuner can take is rejected while it is posted, and the rejection moves
         //the call to noSource.
         calls().tally(callKey, true, CallOutcome.RECORDED);
-        ChannelStartProcessingRequest request = new ChannelStartProcessingRequest(trafficChannel, channel,
-            identifierCollection, this);
-
-        //The decoder state of the analog traffic channel gets the identifiers of the call before it gets samples
-        request.addPreloadDataContent(new MotorolaTypeIICallPreloadDataContent(identifierCollection));
-        getInterModuleEventBus().post(request);
+        //The identifiers of the call go with the request.  The channel state of the traffic channel sends them to its
+        //decoder state and audio module when the channel starts.
+        getInterModuleEventBus().post(new ChannelStartProcessingRequest(trafficChannel, channel,
+            identifierCollection, this));
 
         broadcast(grantEvent);
     }

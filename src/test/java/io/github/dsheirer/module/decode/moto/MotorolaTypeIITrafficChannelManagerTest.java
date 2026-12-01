@@ -30,7 +30,9 @@ import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest
 import io.github.dsheirer.health.CallOutcome;
 import io.github.dsheirer.health.CallTally;
 import io.github.dsheirer.health.HealthRegistry;
+import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
+import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.moto.channel.MotorolaTypeIIChannel;
@@ -158,15 +160,13 @@ class MotorolaTypeIITrafficChannelManagerTest
     }
 
     @Test
-    void identifiersOfTheGrantArePreloadedToTheTrafficChannel()
+    void identifiersOfTheGrantGoWithTheStartRequest()
     {
         Harness harness = new Harness();
         harness.analogGrant();
-        assertEquals(1, harness.mRequests.get(0).getPreloadDataContents().size());
-        MotorolaTypeIICallPreloadDataContent content = (MotorolaTypeIICallPreloadDataContent)harness.mRequests.get(0)
-            .getPreloadDataContents().get(0);
-        assertEquals(TALKGROUP, content.getData().getIdentifiers(io.github.dsheirer.identifier.Role.TO).get(0).getValue());
-        assertEquals(RADIO, content.getData().getIdentifiers(io.github.dsheirer.identifier.Role.FROM).get(0).getValue());
+        IdentifierCollection identifiers = harness.mRequests.get(0).getIdentifierCollection();
+        assertEquals(TALKGROUP, identifiers.getIdentifiers(Role.TO).get(0).getValue());
+        assertEquals(RADIO, identifiers.getIdentifiers(Role.FROM).get(0).getValue());
     }
 
     @Test
