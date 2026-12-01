@@ -73,6 +73,8 @@ public class ChannelConfigurationEditorFactory
                 return new P25P2ConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case EDACS:
                 return new EDACSConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case TETRA:
+                return new TetraConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             default:
                 if(decoderType != null && !mLoggedUnrecognizedTypes.contains(decoderType))
                 {

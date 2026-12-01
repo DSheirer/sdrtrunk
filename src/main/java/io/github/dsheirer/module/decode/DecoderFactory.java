@@ -127,6 +127,14 @@ import io.github.dsheirer.module.decode.squelch.SquelchDecoderConfig;
 import io.github.dsheirer.module.decode.tait.Tait1200Decoder;
 import io.github.dsheirer.module.decode.tait.Tait1200DecoderState;
 import io.github.dsheirer.module.decode.tait.Tait1200MessageFilter;
+import io.github.dsheirer.module.decode.tetra.DecodeConfigTetra;
+import io.github.dsheirer.module.decode.tetra.TetraDecoder;
+import io.github.dsheirer.module.decode.tetra.TetraDecoderState;
+import io.github.dsheirer.module.decode.tetra.TetraNetworkState;
+import io.github.dsheirer.module.decode.tetra.TetraTrafficChannelManager;
+import io.github.dsheirer.module.decode.tetra.audio.TetraAudioModule;
+import io.github.dsheirer.module.decode.tetra.message.filter.TetraMessageFilterSet;
+import io.github.dsheirer.module.decode.tetra.phy.TetraMode;
 import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
 import io.github.dsheirer.module.demodulate.fm.FMDemodulatorModule;
 import io.github.dsheirer.settings.Settings;
@@ -227,6 +235,10 @@ public class DecoderFactory
             case P25_PHASE2:
                 processP25Phase2(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
+            case TETRA:
+                processTetra(channel, settings, modules, aliasList, (DecodeConfigTetra)decodeConfig,
+                    trafficChannelManager, channelDescriptor);
+                break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
         }
@@ -259,6 +271,51 @@ public class DecoderFactory
                     tcm.getTalkerAliasManager().setTalkerAliasListener(autoAdder);
                 }
             }
+        }
+    }
+
+    /**
+     * Creates the TETRA decoder and a decoder state and audio module for each of the four timeslots.  A trunked
+     * (standard) channel creates a traffic channel manager to follow calls onto the other carriers of the cell, and the
+     * traffic channels share it and its network state.
+     * @param trafficChannelManager of the control channel, for a traffic channel, otherwise null
+     */
+    private static void processTetra(Channel channel, Settings settings, List<Module> modules, AliasList aliasList,
+                                     DecodeConfigTetra decodeConfig, TrafficChannelManager trafficChannelManager,
+                                     IChannelDescriptor channelDescriptor)
+    {
+        modules.add(new TetraDecoder(decodeConfig));
+        TetraTrafficChannelManager tetraTrafficChannelManager = null;
+
+        if(channel.isStandardChannel() && decodeConfig.getMode() == TetraMode.TMO)
+        {
+            tetraTrafficChannelManager = new TetraTrafficChannelManager(channel);
+            modules.add(tetraTrafficChannelManager);
+        }
+        else if(channel.isTrafficChannel() && trafficChannelManager instanceof TetraTrafficChannelManager parent)
+        {
+            tetraTrafficChannelManager = parent;
+        }
+
+        TetraNetworkState networkState = tetraTrafficChannelManager != null ?
+            tetraTrafficChannelManager.getNetworkState() : new TetraNetworkState();
+
+        for(int timeslot: decodeConfig.getTimeslots())
+        {
+            TetraDecoderState state = new TetraDecoderState(channel, timeslot, networkState,
+                tetraTrafficChannelManager);
+            state.setCurrentChannel(channelDescriptor);
+            modules.add(state);
+            modules.add(TetraAudioModule.create(settings, aliasList, timeslot, decodeConfig.getSpeechCodec()));
+        }
+
+        //Add a channel rotation monitor when we have multiple control channel frequencies specified
+        if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
+            sctmf.hasMultipleFrequencies())
+        {
+            List<State> activeStates = new ArrayList<>();
+            activeStates.add(State.CONTROL);
+            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
         }
     }
 
@@ -951,6 +1008,9 @@ public class DecoderFactory
             case TAIT_1200:
                 filters.add(new Tait1200MessageFilter());
                 break;
+            case TETRA:
+                filters.add(new TetraMessageFilterSet());
+                break;
             default:
                 break;
         }
@@ -989,6 +1049,8 @@ public class DecoderFactory
                 return new DecodeConfigP25Phase1();
             case P25_PHASE2:
                 return new DecodeConfigP25Phase2();
+            case TETRA:
+                return new DecodeConfigTetra();
             default:
                 throw new IllegalArgumentException("DecodeConfigFactory - unknown decoder type [" + decoder + "]");
         }
@@ -1079,6 +1141,14 @@ public class DecoderFactory
                     copyNXDN.setRanFilter(copyOf(origNXDN.getRanFilter()));
                     transferJMBESettings(origNXDN, copyNXDN);
                     return copyNXDN;
+                case TETRA:
+                    DecodeConfigTetra copyTetra = new DecodeConfigTetra();
+                    copyTetra.setMode(((DecodeConfigTetra)config).getMode());
+                    copyTetra.setSpeechCodec(((DecodeConfigTetra)config).getSpeechCodec());
+                    copyTetra.setTrafficChannelPoolSize(((DecodeConfigTetra)config).getTrafficChannelPoolSize());
+                    copyTetra.setIgnoreDataCalls(((DecodeConfigTetra)config).isIgnoreDataCalls());
+                    copyTetra.setIgnoreEncryptedCalls(((DecodeConfigTetra)config).isIgnoreEncryptedCalls());
+                    return copyTetra;
                 case P25_PHASE1:
                     DecodeConfigP25Phase1 originalP25P1 = (DecodeConfigP25Phase1)config;
                     DecodeConfigP25Phase1 copyP25P1 = new DecodeConfigP25Phase1();

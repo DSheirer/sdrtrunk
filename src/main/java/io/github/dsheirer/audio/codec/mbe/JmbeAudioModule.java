@@ -216,6 +216,15 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
     protected abstract String getCodecName();
 
     /**
+     * Advice logged when the loaded JMBE library doesn't provide the codec for this module.  Subclasses for codecs
+     * that were added in a later JMBE version override this to name the required version.
+     */
+    protected String getUnsupportedCodecAdvice()
+    {
+        return "use the JMBE Creator to create the latest version of the library";
+    }
+
+    /**
      * Loads JMBE audio converter library class and then instantiates new converter instances from the loaded class.
      */
     protected void loadConverter()
@@ -289,6 +298,8 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
                     if((library.getMajorVersion() == 1 && library.getMinorVersion() >= 0 &&
                             library.getBuildVersion() >= 0) || library.getMajorVersion() >= 1)
                     {
+                        String codecStatusKey = JMBE_AUDIO_LIBRARY + ":codec:" + getCodecName();
+
                         try
                         {
                             if(library instanceof IAudioCodecLibraryV3 libraryV3)
@@ -306,16 +317,16 @@ public abstract class JmbeAudioModule extends AbstractAudioModule implements Lis
                         }
                         catch(IllegalArgumentException iae)
                         {
-                            //The library does not have this codec, for example the ProVoice codec in a JMBE library
-                            //that predates it.  Audio for this codec is unavailable; other codecs are unaffected.
-                            if(!mLibraryLoadStatusLogged.contains(JMBE_AUDIO_LIBRARY + getCodecName()))
+                            //The library predates this codec (e.g. the TETRA ACELP and AMR codecs require JMBE 3.1.0+)
+                            if(!mLibraryLoadStatusLogged.contains(codecStatusKey))
                             {
-                                LOG.warn("JMBE audio conversion library does not support [" + getCodecName() + "] codec");
-                                mLibraryLoadStatusLogged.add(JMBE_AUDIO_LIBRARY + getCodecName());
+                                LOG.warn("JMBE audio library [" + library.getVersion() +
+                                    "] doesn't support the [" + getCodecName() + "] codec - " +
+                                    getUnsupportedCodecAdvice());
+                                mLibraryLoadStatusLogged.add(codecStatusKey);
                             }
                         }
 
-                        String codecStatusKey = JMBE_AUDIO_LIBRARY + ":codec:" + getCodecName();
                         if(audioConverter != null && !mLibraryLoadStatusLogged.contains(codecStatusKey))
                         {
                             LOG.info("JMBE codec [" + getCodecName() + "] class [" +

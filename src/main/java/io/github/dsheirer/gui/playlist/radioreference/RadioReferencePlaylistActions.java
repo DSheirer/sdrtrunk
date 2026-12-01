@@ -119,6 +119,10 @@ public class RadioReferencePlaylistActions
             //Only EDACS Extended Addressing is supported
             return EnumSet.of(DecoderType.EDACS);
         }
+        else if(protocol.startsWith("tetra"))
+        {
+            return EnumSet.of(DecoderType.TETRA);
+        }
 
         //Motorola Type II and other control channels aren't supported
         return EnumSet.noneOf(DecoderType.class);
