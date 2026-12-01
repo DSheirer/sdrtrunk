@@ -36,6 +36,7 @@ import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.event.IDecodeEventProvider;
 import io.github.dsheirer.module.decode.moto.channel.MotorolaTypeIIChannel;
 import io.github.dsheirer.module.decode.moto.message.ChannelGrant;
+import io.github.dsheirer.module.decode.moto.message.GroupGrant;
 import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
 import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
 import io.github.dsheirer.protocol.Protocol;
@@ -163,8 +164,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
             end(channel, call, message.getTimestamp());
         }
 
-        DecodeEvent grantEvent = DecodeEvent.builder(message.isEncrypted() ? DecodeEventType.CALL_GROUP_ENCRYPTED :
-                DecodeEventType.CALL, message.getTimestamp())
+        DecodeEvent grantEvent = DecodeEvent.builder(getEventType(message), message.getTimestamp())
             .channel(channel)
             .details(callOptions.isEmpty() ? TRAFFIC_CHANNEL_GRANT : TRAFFIC_CHANNEL_GRANT + " " + callOptions)
             .identifiers(identifierCollection)
@@ -185,9 +185,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         }
 
         //Analog voice only.  Digital voice is not decoded and the analog decoder would play it as noise, so a digital
-        //call is reported and not followed.  To add it, start a traffic channel here for the digital grant and have
-        //DecoderFactory.processMotorolaTypeII build the P25 Phase 1 decoder, decoder state and JMBE audio module
-        //for that channel in place of the NBFM ones.  Untested: needs a recording of a digital call to work from.
+        //call is reported and not followed.
         if(message.isDigital())
         {
             grantEvent.setDetails(DIGITAL_VOICE_NOT_SUPPORTED);
@@ -223,10 +221,27 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         //Counted before the request: one no tuner can take is rejected while it is posted, and the rejection moves
         //the call to noSource.
         calls().tally(callKey, true, CallOutcome.RECORDED);
-        getInterModuleEventBus().post(new ChannelStartProcessingRequest(trafficChannel, channel,
-            identifierCollection, this));
+        ChannelStartProcessingRequest request = new ChannelStartProcessingRequest(trafficChannel, channel,
+            identifierCollection, this);
+
+        //The decoder state of the analog traffic channel gets the identifiers of the call before it gets samples
+        request.addPreloadDataContent(new MotorolaTypeIICallPreloadDataContent(identifierCollection));
+        getInterModuleEventBus().post(request);
 
         broadcast(grantEvent);
+    }
+
+    /**
+     * Event type for a voice channel grant.  Only a group call has an encryption flag.
+     */
+    private static DecodeEventType getEventType(ChannelGrant message)
+    {
+        if(message instanceof GroupGrant)
+        {
+            return message.isEncrypted() ? DecodeEventType.CALL_GROUP_ENCRYPTED : DecodeEventType.CALL_GROUP;
+        }
+
+        return DecodeEventType.CALL_UNIT_TO_UNIT;
     }
 
     /**

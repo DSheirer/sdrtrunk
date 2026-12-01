@@ -62,6 +62,17 @@ public class RadioReferencePlaylistActionsTest
             channels);
     }
 
+    /**
+     * Creates a Motorola site with a control channel, for a system with the voice type
+     */
+    private static SiteRecord motorolaSite(String voice)
+    {
+        SiteRecord site = site("Motorola Type II Smartnet", "Control");
+        return new SiteRecord(site.systemId(), site.systemName(), site.protocol(), voice, site.siteId(),
+            site.siteNumber(), site.description(), site.county(), site.latitude(), site.longitude(),
+            site.rangeKilometers(), site.nac(), site.rfss(), site.zone(), site.channels());
+    }
+
     private static Channel channel(DecoderType decoderType, long... frequencies)
     {
         Channel channel = new Channel("Test");
@@ -96,8 +107,13 @@ public class RadioReferencePlaylistActionsTest
         assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("DMR Tier III", "Control"))
             .contains(DecoderType.DMR));
         assertTrue(RadioReferencePlaylistActions.isSupported(site("NXDN NEXEDGE 4800", "Control")));
-        assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("Motorola Type II Smartnet", "Control"))
+        assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(motorolaSite("Analog"))
             .contains(DecoderType.MOTOROLA_TYPE_II));
+        assertTrue(RadioReferencePlaylistActions.isSupported(
+            motorolaSite("Analog and APCO-25 Common Air Interface")));
+        assertFalse(RadioReferencePlaylistActions.isSupported(motorolaSite("APCO-25 Common Air Interface Exclusive")),
+            "Motorola control channel with APCO25 voice channels only");
+        assertFalse(RadioReferencePlaylistActions.isSupported(motorolaSite(null)), "voice type not known");
         assertFalse(RadioReferencePlaylistActions.isSupported(site("OpenSky Standard", "Control")),
             "OpenSky control channels aren't decoded");
         assertFalse(RadioReferencePlaylistActions.isSupported(site("Project 25 Phase I", "", "")),

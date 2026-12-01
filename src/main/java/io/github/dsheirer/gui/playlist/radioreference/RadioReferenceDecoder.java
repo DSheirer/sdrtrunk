@@ -335,9 +335,17 @@ public class RadioReferenceDecoder
      */
     private static boolean isMotorolaTypeIIVoice(Voice voice)
     {
-        return voice != null && voice.getName() != null &&
-            (voice.getName().contentEquals("Analog") || voice.getName().contentEquals("Analog/FM") ||
-             voice.getName().contentEquals("Analog and APCO-25 Common Air Interface"));
+        return voice != null && isMotorolaTypeIIVoice(voice.getName());
+    }
+
+    /**
+     * Indicates if the voice type name is one that the Motorola Type II decoder follows.
+     * @param voiceName of the radio reference voice type, which can be null
+     */
+    static boolean isMotorolaTypeIIVoice(String voiceName)
+    {
+        return voiceName != null && (voiceName.contentEquals("Analog") || voiceName.contentEquals("Analog/FM") ||
+            voiceName.contentEquals("Analog and APCO-25 Common Air Interface"));
     }
 
     /**

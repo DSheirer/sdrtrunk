@@ -32,6 +32,7 @@ import io.github.dsheirer.settings.identifier.talkgroup.DMRTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.FleetsyncTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.LTRTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MPT1327TalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.MotorolaTypeIITalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MDC1200RadioFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.PagerCapcodeFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.NXDNTalkgroupFormatter;
@@ -331,8 +332,8 @@ public class TalkgroupFormatSettings extends AbstractSettings
                 return LTRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.LTR),
                     isTalkgroupFixedWidth(Protocol.LTR));
             case MOTOROLA_TYPE_II:
-                return APCO25TalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.MOTOROLA_TYPE_II),
-                    isTalkgroupFixedWidth(Protocol.MOTOROLA_TYPE_II));
+                return MotorolaTypeIITalkgroupFormatter.format(talkgroupIdentifier,
+                    getTalkgroupFormat(Protocol.MOTOROLA_TYPE_II), isTalkgroupFixedWidth(Protocol.MOTOROLA_TYPE_II));
             case MPT1327:
                 return MPT1327TalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.MPT1327),
                     isTalkgroupFixedWidth(Protocol.MPT1327));
@@ -366,9 +367,6 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case APCO25:
                 return APCO25TalkgroupFormatter.format(patchGroupIdentifier, getTalkgroupFormat(Protocol.APCO25),
                     isTalkgroupFixedWidth(Protocol.APCO25));
-            case MOTOROLA_TYPE_II:
-                return APCO25TalkgroupFormatter.format(patchGroupIdentifier, getTalkgroupFormat(Protocol.MOTOROLA_TYPE_II),
-                    isTalkgroupFixedWidth(Protocol.MOTOROLA_TYPE_II));
             default:
                 return patchGroupIdentifier.toString();
         }
@@ -394,8 +392,8 @@ public class TalkgroupFormatSettings extends AbstractSettings
                 return MDC1200RadioFormatter.format(radioIdentifier.getValue(), getTalkgroupFormat(Protocol.MDC1200),
                     isTalkgroupFixedWidth(Protocol.MDC1200));
             case MOTOROLA_TYPE_II:
-                return APCO25TalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.MOTOROLA_TYPE_II),
-                    isTalkgroupFixedWidth(Protocol.MOTOROLA_TYPE_II));
+                return MotorolaTypeIITalkgroupFormatter.format(radioIdentifier,
+                    getTalkgroupFormat(Protocol.MOTOROLA_TYPE_II), isTalkgroupFixedWidth(Protocol.MOTOROLA_TYPE_II));
             case NXDN:
                 return NXDNTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.NXDN),
                         isTalkgroupFixedWidth(Protocol.NXDN));

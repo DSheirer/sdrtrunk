@@ -32,6 +32,7 @@ public class DateTime extends MotorolaTypeIIMessage
     private static final int MONTH_MASK = 0x1E0;
     private static final int MONTH_SHIFT = 5;
     private static final int DAY_MASK = 0x1F;
+    private static final int DAY_OF_WEEK_SHIFT = 13;
     private static final int HOUR_MASK = 0x1F00;
     private static final int HOUR_SHIFT = 8;
     private static final int MINUTE_MASK = 0xFF;
@@ -53,26 +54,49 @@ public class DateTime extends MotorolaTypeIIMessage
         return MotorolaTypeIIMessageType.DATE_TIME;
     }
 
+    /**
+     * Year, for example 2026
+     */
     public int getYear()
     {
         return (getWord(0).getAddress() >> YEAR_SHIFT) + YEAR_BASE;
     }
 
+    /**
+     * Month of the year, 1 to 12
+     */
     public int getMonth()
     {
         return (getWord(0).getAddress() & MONTH_MASK) >> MONTH_SHIFT;
     }
 
+    /**
+     * Day of the month, 1 to 31
+     */
     public int getDay()
     {
         return getWord(0).getAddress() & DAY_MASK;
     }
 
+    /**
+     * Day of the week, where 0 is Sunday and 6 is Saturday
+     */
+    public int getDayOfWeek()
+    {
+        return getWord(1).getAddress() >> DAY_OF_WEEK_SHIFT;
+    }
+
+    /**
+     * Hour of the day, 0 to 23
+     */
     public int getHour()
     {
         return (getWord(1).getAddress() & HOUR_MASK) >> HOUR_SHIFT;
     }
 
+    /**
+     * Minute of the hour, 0 to 59
+     */
     public int getMinute()
     {
         return getWord(1).getAddress() & MINUTE_MASK;

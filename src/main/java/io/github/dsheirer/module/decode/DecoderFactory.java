@@ -84,10 +84,10 @@ import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIAnalogAudioFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoderState;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIMessageFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficChannelManager;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficDecoderState;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
-import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.module.decode.mpt1327.DecodeConfigMPT1327;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327Decoder;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327DecoderState;
@@ -964,6 +964,9 @@ public class DecoderFactory
             case MDC1200:
                 filters.add(new MDCMessageFilter());
                 break;
+            case MOTOROLA_TYPE_II:
+                filters.add(new MotorolaTypeIIMessageFilter());
+                break;
             case MPT1327:
                 filters.add(new MPT1327MessageFilter());
                 break;
@@ -1155,12 +1158,9 @@ public class DecoderFactory
                     copyMoto.setBandplanType(originalMoto.getBandplanType());
                     copyMoto.setTrafficChannelPoolSize(originalMoto.getTrafficChannelPoolSize());
                     copyMoto.setAnalogDeemphasis(originalMoto.getAnalogDeemphasis());
-                    if(originalMoto.getBandplanType() == BandplanType.OBT)
-                    {
-                        copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
-                        copyMoto.setObtSpacing(originalMoto.getObtSpacing());
-                        copyMoto.setObtOffset(originalMoto.getObtOffset());
-                    }
+                    copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
+                    copyMoto.setObtSpacing(originalMoto.getObtSpacing());
+                    copyMoto.setObtOffset(originalMoto.getObtOffset());
                     return copyMoto;
                 case PASSPORT:
                     return new DecodeConfigPassport();

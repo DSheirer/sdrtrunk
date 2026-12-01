@@ -35,6 +35,7 @@ import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.moto.channel.MotorolaTypeIIChannel;
 import io.github.dsheirer.module.decode.moto.message.AnalogGroupGrant;
+import io.github.dsheirer.module.decode.moto.message.AnalogPrivateCall;
 import io.github.dsheirer.module.decode.moto.message.ChannelGrant;
 import io.github.dsheirer.module.decode.moto.message.DigitalGroupGrant;
 import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
@@ -65,6 +66,7 @@ class MotorolaTypeIITrafficChannelManagerTest
         private final MotorolaTypeIITrafficChannelManager mManager;
         private final List<SourceConfigTuner> mStarted = new ArrayList<>();
         private final List<Channel> mStartedChannels = new ArrayList<>();
+        private final List<ChannelStartProcessingRequest> mRequests = new ArrayList<>();
         private final List<ChannelEvent> mChannelEvents = new ArrayList<>();
         private final CallTally mTally;
         private final List<IDecodeEvent> mEvents = new ArrayList<>();
@@ -92,6 +94,7 @@ class MotorolaTypeIITrafficChannelManagerTest
         {
             mStarted.add((SourceConfigTuner)request.getChannel().getSourceConfiguration());
             mStartedChannels.add(request.getChannel());
+            mRequests.add(request);
         }
 
         void grant(boolean digital, int address)
@@ -151,6 +154,52 @@ class MotorolaTypeIITrafficChannelManagerTest
         assertEquals(1, harness.mStarted.size());
         assertEquals(856_712_500, harness.mStarted.get(0).getFrequency(), "traffic channel has the granted frequency");
         assertEquals(1, harness.mEvents.size());
+        assertEquals(DecodeEventType.CALL_GROUP, harness.mEvents.get(0).getEventType());
+    }
+
+    @Test
+    void identifiersOfTheGrantArePreloadedToTheTrafficChannel()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        assertEquals(1, harness.mRequests.get(0).getPreloadDataContents().size());
+        MotorolaTypeIICallPreloadDataContent content = (MotorolaTypeIICallPreloadDataContent)harness.mRequests.get(0)
+            .getPreloadDataContents().get(0);
+        assertEquals(TALKGROUP, content.getData().getIdentifiers(io.github.dsheirer.identifier.Role.TO).get(0).getValue());
+        assertEquals(RADIO, content.getData().getIdentifiers(io.github.dsheirer.identifier.Role.FROM).get(0).getValue());
+    }
+
+    @Test
+    void privateCallIsFollowed()
+    {
+        Harness harness = new Harness();
+        int target = 50009;
+
+        for(int repeat = 0; repeat < 2; repeat++)
+        {
+            ChannelGrant message = new AnalogPrivateCall(System.currentTimeMillis(), Words.word(target, false, 0x308),
+                Words.word(RADIO, false, CHANNEL_NUMBER));
+            MutableIdentifierCollection identifiers = new MutableIdentifierCollection();
+            identifiers.update(message.getIdentifiers());
+            harness.mManager.processChannelGrant(message, identifiers,
+                new MotorolaTypeIIChannel(CHANNEL_NUMBER, harness.mBandplan));
+        }
+
+        //The grant of a private call repeats for the duration of the call
+        assertEquals(1, harness.mStarted.size());
+        assertEquals(DecodeEventType.CALL_UNIT_TO_UNIT, harness.mEvents.get(0).getEventType());
+        assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
+    }
+
+    @Test
+    void grantOnAChannelWithoutAFrequencyIsReported()
+    {
+        //Channel 0x230 is a channel of the domestic band plans that the rebanded plan has no frequency for
+        Harness harness = new Harness();
+        harness.grant(TALKGROUP, 0x230);
+        assertTrue(harness.mStarted.isEmpty());
+        assertTrue(harness.lastDetails().startsWith("Invalid Bandplan"));
+        assertEquals(1, harness.mTally.get(CallOutcome.NO_FREQUENCY));
     }
 
     @Test

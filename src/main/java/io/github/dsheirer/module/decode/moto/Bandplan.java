@@ -27,6 +27,9 @@ import io.github.dsheirer.module.decode.moto.type.BandplanType;
  * The command field of an outbound signalling word is a channel number when its value is a channel of the band plan,
  * and is a command when it is not, so the band plan decides how the control channel is parsed.
  *
+ * A channel number of a band plan can have no frequency: the rebanded plan has none for channels 0x230 to 0x2CF.  A
+ * call on such a channel is reported without a frequency, which indicates that the wrong band plan is configured.
+ *
  * The channel ranges and frequencies are from OP25 tk_smartnet.py (boatbod/op25).
  */
 public class Bandplan
@@ -35,6 +38,7 @@ public class Bandplan
     private static final long SPACING_900 = 12_500;
     private static final long UPLINK_OFFSET_800 = -45_000_000;
     private static final long UPLINK_OFFSET_900 = -39_000_000;
+    private static final int MAXIMUM_LOWER_CHANNEL_800_DOMESTIC = 0x2CF;
     private static final int MAXIMUM_CHANNEL_800_INTERNATIONAL = 0x2F7;
     private static final int MAXIMUM_CHANNEL_900 = 0x1DE;
 
@@ -43,6 +47,7 @@ public class Bandplan
      */
     private static final int MAXIMUM_CHANNEL_OBT = 760;
     private static final double HERTZ_PER_MEGAHERTZ = 1.0E6;
+    private static final double HERTZ_PER_KILOHERTZ = 1.0E3;
 
     private final BandplanType mBandplanType;
     private final long mObtBaseFrequency;
@@ -62,14 +67,14 @@ public class Bandplan
      * Constructs an instance
      * @param bandplanType of the system
      * @param obtBaseFrequency in MHz of the channel number that is the offset, for other band trunking (OBT)
-     * @param obtSpacing in MHz between channels, for OBT
+     * @param obtSpacing in kHz between channels, for OBT
      * @param obtOffset or lowest channel number, for OBT
      */
     public Bandplan(BandplanType bandplanType, double obtBaseFrequency, double obtSpacing, int obtOffset)
     {
         mBandplanType = bandplanType;
         mObtBaseFrequency = Math.round(obtBaseFrequency * HERTZ_PER_MEGAHERTZ);
-        mObtSpacing = Math.round(obtSpacing * HERTZ_PER_MEGAHERTZ);
+        mObtSpacing = Math.round(obtSpacing * HERTZ_PER_KILOHERTZ);
         mObtOffset = obtOffset;
     }
 
@@ -87,13 +92,34 @@ public class Bandplan
      */
     public boolean isChannel(int channel)
     {
-        return getDownlinkFrequency(channel) > 0;
+        if(channel < 0)
+        {
+            return false;
+        }
+
+        switch(mBandplanType)
+        {
+            case EIGHT_HUNDRED_REBANDED:
+            case EIGHT_HUNDRED_DOMESTIC:
+            case EIGHT_HUNDRED_DOMESTIC_SPLINTER:
+                return channel <= MAXIMUM_LOWER_CHANNEL_800_DOMESTIC || getUpper800Frequency(channel) > 0;
+            case EIGHT_HUNDRED_INTERNATIONAL:
+            case EIGHT_HUNDRED_INTERNATIONAL_SPLINTER:
+                return channel <= MAXIMUM_CHANNEL_800_INTERNATIONAL;
+            case NINE_HUNDRED:
+                return channel <= MAXIMUM_CHANNEL_900;
+            case OBT:
+                return mObtOffset <= channel && channel < MAXIMUM_CHANNEL_OBT;
+            default:
+                return false;
+        }
     }
 
     /**
      * Downlink (repeater transmit) frequency of a channel.
      * @param channel number
-     * @return frequency in Hertz, or 0 when the value is not a channel number of this band plan
+     * @return frequency in Hertz, or 0 when the value is not a channel number of this band plan or the band plan
+     * has no frequency for it
      */
     public long getDownlinkFrequency(int channel)
     {
@@ -115,7 +141,7 @@ public class Bandplan
                 }
                 return getUpper800Frequency(channel);
             case EIGHT_HUNDRED_DOMESTIC:
-                if(channel <= 0x2CF)
+                if(channel <= MAXIMUM_LOWER_CHANNEL_800_DOMESTIC)
                 {
                     return 851_012_500 + SPACING_800 * channel;
                 }
@@ -125,7 +151,7 @@ public class Bandplan
                 {
                     return 851_000_000 + SPACING_800 * channel;
                 }
-                else if(channel <= 0x2CF)
+                else if(channel <= MAXIMUM_LOWER_CHANNEL_800_DOMESTIC)
                 {
                     return 866_012_500 + SPACING_800 * (channel - 0x258);
                 }

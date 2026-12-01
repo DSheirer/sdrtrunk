@@ -19,7 +19,6 @@
 
 package io.github.dsheirer.gui.playlist.channel;
 
-import io.github.dsheirer.gui.playlist.decoder.AuxDecoderConfigurationEditor;
 import io.github.dsheirer.gui.playlist.eventlog.EventLogConfigurationEditor;
 import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
@@ -27,19 +26,21 @@ import io.github.dsheirer.gui.playlist.source.SourceConfigurationEditor;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
-import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
 import io.github.dsheirer.playlist.PlaylistManager;
-import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
+import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.config.SourceConfiguration;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
+import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.scene.control.ComboBox;
@@ -47,26 +48,27 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.control.TitledPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Motorola Type II trunking channel configuration editor
  */
 public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEditor
 {
-    private final static Logger mLog = LoggerFactory.getLogger(MotorolaTypeIIConfigurationEditor.class);
-    private TitledPane mAuxDecoderPane;
+    //A decimal number that is not negative, with up to 4 digits before the decimal point and up to 6 after it
+    private static final String DECIMAL_PATTERN = "(\\d{1,4}(\\.\\d{0,6})?)?";
+    //A channel number, 0 to 999
+    private static final String CHANNEL_NUMBER_PATTERN = "\\d{0,3}";
+    private final DecimalFormat mDecimalFormat = new DecimalFormat("0.######");
     private TitledPane mDecoderPane;
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
     private TitledPane mSourcePane;
     private SourceConfigurationEditor mSourceConfigurationEditor;
-    private AuxDecoderConfigurationEditor mAuxDecoderConfigurationEditor;
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
     private RecordConfigurationEditor mRecordConfigurationEditor;
     private ComboBox<BandplanType> mBandplanComboBox;
@@ -76,16 +78,23 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     private Label mObtBaseFrequencyLabel;
     private Label mObtSpacingLabel;
     private Label mObtOffsetLabel;
+    private Label mObtHelpLabel;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private ComboBox<AnalogDeemphasis> mAnalogDeemphasisComboBox;
 
+    /**
+     * Constructs an instance
+     * @param playlistManager for playlists
+     * @param tunerManager for tuners
+     * @param settings for preferences
+     * @param filterProcessor for filtering
+     */
     public MotorolaTypeIIConfigurationEditor(PlaylistManager playlistManager, TunerManager tunerManager,
-                                              Settings settings, IFilterProcessor filterProcessor)
+                                             Settings settings, IFilterProcessor filterProcessor)
     {
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
-        getTitledPanesBox().getChildren().add(getAuxDecoderPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
     }
@@ -168,7 +177,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
 
             row++;
 
-            mObtOffsetLabel = new Label("Offset");
+            mObtOffsetLabel = new Label("Lowest Channel");
             GridPane.setHalignment(mObtOffsetLabel, HPos.RIGHT);
             GridPane.setConstraints(mObtOffsetLabel, 0, row);
             gridPane.getChildren().add(mObtOffsetLabel);
@@ -176,9 +185,10 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             GridPane.setConstraints(getObtOffsetField(), 1, row);
             gridPane.getChildren().add(getObtOffsetField());
 
-            Label obtHelpLabel = new Label("OBT parameters are only used when bandplan is set to 'Other Band Trunking'");
-            GridPane.setConstraints(obtHelpLabel, 0, row + 1, 4, 1);
-            gridPane.getChildren().add(obtHelpLabel);
+            mObtHelpLabel = new Label("Other band trunking: the base frequency is the frequency of the lowest channel. " +
+                "Calls are not followed on these systems yet.");
+            GridPane.setConstraints(mObtHelpLabel, 0, row + 1, 4, 1);
+            gridPane.getChildren().add(mObtHelpLabel);
 
             Label analogOnlyLabel = new Label("Analog voice only. Digital voice calls are listed as events and not played.");
             GridPane.setConstraints(analogOnlyLabel, 0, row + 2, 4, 1);
@@ -201,17 +211,6 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         }
 
         return mEventLogPane;
-    }
-
-    private TitledPane getAuxDecoderPane()
-    {
-        if(mAuxDecoderPane == null)
-        {
-            mAuxDecoderPane = new TitledPane("Additional Decoders", getAuxDecoderConfigurationEditor());
-            mAuxDecoderPane.setExpanded(false);
-        }
-
-        return mAuxDecoderPane;
     }
 
     private TitledPane getRecordPane()
@@ -268,21 +267,6 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         return mEventLogConfigurationEditor;
     }
 
-    private AuxDecoderConfigurationEditor getAuxDecoderConfigurationEditor()
-    {
-        if(mAuxDecoderConfigurationEditor == null)
-        {
-            List<DecoderType> types = new ArrayList<>();
-            types.add(DecoderType.FLEETSYNC2);
-            types.add(DecoderType.MDC1200);
-            mAuxDecoderConfigurationEditor = new AuxDecoderConfigurationEditor(types);
-            mAuxDecoderConfigurationEditor.setPadding(new Insets(5,5,5,5));
-            mAuxDecoderConfigurationEditor.modifiedProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mAuxDecoderConfigurationEditor;
-    }
-
     private RecordConfigurationEditor getRecordConfigurationEditor()
     {
         if(mRecordConfigurationEditor == null)
@@ -322,8 +306,9 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         if(mObtBaseFrequencyField == null)
         {
             mObtBaseFrequencyField = new TextField();
+            mObtBaseFrequencyField.setTextFormatter(new TextFormatter<String>(createFilter(DECIMAL_PATTERN)));
             mObtBaseFrequencyField.setPromptText("e.g. 406.0625");
-            mObtBaseFrequencyField.setTooltip(new Tooltip("Base frequency in MHz for OBT bandplan"));
+            mObtBaseFrequencyField.setTooltip(new Tooltip("Frequency in MHz of the lowest channel number"));
             mObtBaseFrequencyField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
 
@@ -335,8 +320,9 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         if(mObtSpacingField == null)
         {
             mObtSpacingField = new TextField();
-            mObtSpacingField.setPromptText("e.g. 25.0");
-            mObtSpacingField.setTooltip(new Tooltip("Channel spacing in kHz for OBT bandplan"));
+            mObtSpacingField.setTextFormatter(new TextFormatter<String>(createFilter(DECIMAL_PATTERN)));
+            mObtSpacingField.setPromptText("e.g. 12.5");
+            mObtSpacingField.setTooltip(new Tooltip("Channel spacing in kHz"));
             mObtSpacingField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
 
@@ -348,12 +334,24 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         if(mObtOffsetField == null)
         {
             mObtOffsetField = new TextField();
+            mObtOffsetField.setTextFormatter(new TextFormatter<String>(createFilter(CHANNEL_NUMBER_PATTERN)));
             mObtOffsetField.setPromptText("e.g. 380");
-            mObtOffsetField.setTooltip(new Tooltip("Transmit/receive offset in channels for OBT bandplan"));
+            mObtOffsetField.setTooltip(new Tooltip("Lowest channel number, which is the channel at the base frequency"));
             mObtOffsetField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
 
         return mObtOffsetField;
+    }
+
+    /**
+     * Creates a filter that only allows text that matches the pattern, so that the text of the field can always be
+     * parsed.
+     * @param pattern that the whole text has to match
+     * @return filter for a text formatter
+     */
+    private static UnaryOperator<TextFormatter.Change> createFilter(String pattern)
+    {
+        return change -> change.getControlNewText().matches(pattern) ? change : null;
     }
 
     private Spinner<Integer> getTrafficChannelPoolSizeSpinner()
@@ -364,7 +362,10 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             mTrafficChannelPoolSizeSpinner.setTooltip(
                 new Tooltip("Maximum number of traffic channels that can be created by the decoder"));
             mTrafficChannelPoolSizeSpinner.getStyleClass().add(Spinner.STYLE_CLASS_SPLIT_ARROWS_HORIZONTAL);
-            SpinnerValueFactory<Integer> svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 16, 4);
+            SpinnerValueFactory<Integer> svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(
+                DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM,
+                DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM,
+                DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT);
             mTrafficChannelPoolSizeSpinner.setValueFactory(svf);
             mTrafficChannelPoolSizeSpinner.getValueFactory().valueProperty()
                 .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
@@ -425,6 +426,11 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             mObtOffsetLabel.setVisible(obtSelected);
             mObtOffsetLabel.setManaged(obtSelected);
         }
+        if(mObtHelpLabel != null)
+        {
+            mObtHelpLabel.setVisible(obtSelected);
+            mObtHelpLabel.setManaged(obtSelected);
+        }
     }
 
     @Override
@@ -437,8 +443,8 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         if(config instanceof DecodeConfigMotorolaTypeII decodeConfig)
         {
             getBandplanComboBox().getSelectionModel().select(decodeConfig.getBandplanType());
-            getObtBaseFrequencyField().setText(String.valueOf(decodeConfig.getObtBaseFrequency()));
-            getObtSpacingField().setText(String.valueOf(decodeConfig.getObtSpacing()));
+            getObtBaseFrequencyField().setText(mDecimalFormat.format(decodeConfig.getObtBaseFrequency()));
+            getObtSpacingField().setText(mDecimalFormat.format(decodeConfig.getObtSpacing()));
             getObtOffsetField().setText(String.valueOf(decodeConfig.getObtOffset()));
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfig.getTrafficChannelPoolSize());
             getAnalogDeemphasisComboBox().getSelectionModel().select(decodeConfig.getAnalogDeemphasis());
@@ -449,7 +455,8 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             getObtBaseFrequencyField().setText("");
             getObtSpacingField().setText("");
             getObtOffsetField().setText("");
-            getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(4);
+            getTrafficChannelPoolSizeSpinner().getValueFactory()
+                .setValue(DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT);
             getAnalogDeemphasisComboBox().getSelectionModel().select(DecodeConfigMotorolaTypeII.ANALOG_DEEMPHASIS_DEFAULT);
         }
 
@@ -472,44 +479,13 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
 
         config.setBandplanType(getBandplanComboBox().getSelectionModel().getSelectedItem());
 
-        try
-        {
-            String baseFreqText = getObtBaseFrequencyField().getText();
-            if(baseFreqText != null && !baseFreqText.isEmpty())
-            {
-                config.setObtBaseFrequency(Double.parseDouble(baseFreqText));
-            }
-        }
-        catch(NumberFormatException e)
-        {
-            mLog.error("Invalid OBT base frequency value: " + getObtBaseFrequencyField().getText());
-        }
-
-        try
-        {
-            String spacingText = getObtSpacingField().getText();
-            if(spacingText != null && !spacingText.isEmpty())
-            {
-                config.setObtSpacing(Double.parseDouble(spacingText));
-            }
-        }
-        catch(NumberFormatException e)
-        {
-            mLog.error("Invalid OBT spacing value: " + getObtSpacingField().getText());
-        }
-
-        try
-        {
-            String offsetText = getObtOffsetField().getText();
-            if(offsetText != null && !offsetText.isEmpty())
-            {
-                config.setObtOffset(Integer.parseInt(offsetText));
-            }
-        }
-        catch(NumberFormatException e)
-        {
-            mLog.error("Invalid OBT offset value: " + getObtOffsetField().getText());
-        }
+        //The text formatter of each field only allows text that parses.  An empty field is zero.
+        String baseFrequency = getObtBaseFrequencyField().getText();
+        config.setObtBaseFrequency(baseFrequency.isEmpty() ? 0.0 : Double.parseDouble(baseFrequency));
+        String spacing = getObtSpacingField().getText();
+        config.setObtSpacing(spacing.isEmpty() ? 0.0 : Double.parseDouble(spacing));
+        String offset = getObtOffsetField().getText();
+        config.setObtOffset(offset.isEmpty() ? 0 : Integer.parseInt(offset));
 
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setAnalogDeemphasis(getAnalogDeemphasisComboBox().getSelectionModel().getSelectedItem());
@@ -541,22 +517,13 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     @Override
     protected void setAuxDecoderConfiguration(AuxDecodeConfiguration config)
     {
-        getAuxDecoderConfigurationEditor().setItem(config);
+        //no-op
     }
 
     @Override
     protected void saveAuxDecoderConfiguration()
     {
-        getAuxDecoderConfigurationEditor().save();
-
-        if(getAuxDecoderConfigurationEditor().getItem().getAuxDecoders().isEmpty())
-        {
-            getItem().setAuxDecodeConfiguration(null);
-        }
-        else
-        {
-            getItem().setAuxDecodeConfiguration(getAuxDecoderConfigurationEditor().getItem());
-        }
+        //no-op
     }
 
     @Override

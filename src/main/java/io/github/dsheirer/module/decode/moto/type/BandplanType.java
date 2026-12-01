@@ -21,6 +21,9 @@ package io.github.dsheirer.module.decode.moto.type;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 
+/**
+ * Motorola Type II band plans.  The band plan gives the channel numbers that are channels and the frequency of each.
+ */
 public enum BandplanType
 {
     EIGHT_HUNDRED_REBANDED("800 MHz Rebanded"),
@@ -38,27 +41,20 @@ public enum BandplanType
         mLabel = label;
     }
 
-    public String getLabel()
-    {
-        return mLabel;
-    }
-
+    /**
+     * Band plan type for a value from a playlist.  A value that is not a band plan type gives the default, so that
+     * the playlist still loads.
+     * @param value that is the name of the band plan type
+     * @return band plan type
+     */
     @JsonCreator
     public static BandplanType fromValue(String value)
     {
-        if(value != null)
+        for(BandplanType type : values())
         {
-            if(value.equals("EIGHT_HUNDRED_REBANTED"))
+            if(type.name().equals(value))
             {
-                return EIGHT_HUNDRED_REBANDED;
-            }
-
-            for(BandplanType type : values())
-            {
-                if(type.name().equals(value) || type.getLabel().equals(value))
-                {
-                    return type;
-                }
+                return type;
             }
         }
 

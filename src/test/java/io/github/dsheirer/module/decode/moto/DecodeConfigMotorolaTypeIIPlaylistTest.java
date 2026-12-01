@@ -38,48 +38,78 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests that a playlist saved before the default voice mode setting was removed still loads.
+ * Tests that a Motorola Type II channel configuration is saved to a playlist and loaded from it, with the object
+ * mappers that PlaylistManager uses.
  */
 class DecodeConfigMotorolaTypeIIPlaylistTest
 {
-    private static final String PLAYLIST = """
-        <playlist version="4">
-          <channel name="Metro" site="Simulcast" system="Test" enabled="false" order="1">
-            <alias_list_name>Test</alias_list_name>
-            <source_configuration type="sourceConfigTuner" frequency="854562500" source_type="TUNER"/>
-            <decode_configuration type="decodeConfigMotorolaTypeII">
-              <traffic_channel_pool_size>10</traffic_channel_pool_size>
-              <bandplan_type>EIGHT_HUNDRED_REBANDED</bandplan_type>
-              <obt_base_frequency>0.0</obt_base_frequency>
-              <analog_deemphasis>US_300</analog_deemphasis>
-              <obt_offset>0</obt_offset>
-              <obt_spacing>0.0</obt_spacing>
-              <default_voice_mode>ANALOG</default_voice_mode>
-            </decode_configuration>
-          </channel>
-        </playlist>
-        """;
-
-    @Test
-    void playlistWithTheRemovedVoiceModeSettingLoads(@TempDir Path directory) throws Exception
+    private static ObjectMapper mapper(boolean lenient)
     {
-        Path path = directory.resolve("playlist.xml");
-        Files.writeString(path, PLAYLIST);
-
-        assertTrue(PlaylistManager.isPlaylist(path));
-
         JacksonXmlModule xmlModule = new JacksonXmlModule();
         xmlModule.setDefaultUseWrapper(false);
-        ObjectMapper objectMapper = new XmlMapper(xmlModule)
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        PlaylistV2 playlist = objectMapper.readValue(path.toFile(), PlaylistV2.class);
+        ObjectMapper mapper = new XmlMapper(xmlModule);
+        return lenient ? mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false) : mapper;
+    }
 
+    private static PlaylistV2 playlist(DecodeConfigMotorolaTypeII config)
+    {
+        Channel channel = new Channel("Metro");
+        channel.setDecodeConfiguration(config);
+        PlaylistV2 playlist = new PlaylistV2();
+        playlist.getChannels().add(channel);
+        return playlist;
+    }
+
+    private static DecodeConfigMotorolaTypeII load(Path path) throws Exception
+    {
+        assertTrue(PlaylistManager.isPlaylist(path));
+        PlaylistV2 playlist = mapper(true).readValue(path.toFile(), PlaylistV2.class);
         assertEquals(1, playlist.getChannels().size());
-        Channel channel = playlist.getChannels().get(0);
-        DecodeConfigMotorolaTypeII config = assertInstanceOf(DecodeConfigMotorolaTypeII.class,
-            channel.getDecodeConfiguration());
-        assertEquals(10, config.getTrafficChannelPoolSize());
-        assertEquals(BandplanType.EIGHT_HUNDRED_REBANDED, config.getBandplanType());
-        assertEquals(AnalogDeemphasis.US_300, config.getAnalogDeemphasis());
+        return assertInstanceOf(DecodeConfigMotorolaTypeII.class, playlist.getChannels().get(0).getDecodeConfiguration());
+    }
+
+    @Test
+    void everySettingIsSavedAndLoaded(@TempDir Path directory) throws Exception
+    {
+        DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
+        config.setBandplanType(BandplanType.OBT);
+        config.setObtBaseFrequency(406.0625);
+        config.setObtSpacing(12.5);
+        config.setObtOffset(380);
+        config.setTrafficChannelPoolSize(10);
+        config.setAnalogDeemphasis(AnalogDeemphasis.US_300);
+
+        Path path = directory.resolve("playlist.xml");
+        mapper(false).writeValue(path.toFile(), playlist(config));
+        DecodeConfigMotorolaTypeII loaded = load(path);
+
+        assertEquals(BandplanType.OBT, loaded.getBandplanType());
+        assertEquals(406.0625, loaded.getObtBaseFrequency());
+        assertEquals(12.5, loaded.getObtSpacing());
+        assertEquals(380, loaded.getObtOffset());
+        assertEquals(10, loaded.getTrafficChannelPoolSize());
+        assertEquals(AnalogDeemphasis.US_300, loaded.getAnalogDeemphasis());
+    }
+
+    @Test
+    void defaultsAreSavedAndLoaded(@TempDir Path directory) throws Exception
+    {
+        Path path = directory.resolve("playlist.xml");
+        mapper(false).writeValue(path.toFile(), playlist(new DecodeConfigMotorolaTypeII()));
+        DecodeConfigMotorolaTypeII loaded = load(path);
+
+        assertEquals(BandplanType.EIGHT_HUNDRED_REBANDED, loaded.getBandplanType());
+        assertEquals(DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT, loaded.getTrafficChannelPoolSize());
+        assertEquals(DecodeConfigMotorolaTypeII.ANALOG_DEEMPHASIS_DEFAULT, loaded.getAnalogDeemphasis());
+    }
+
+    @Test
+    void bandPlanThatIsNotKnownLoadsAsTheDefault(@TempDir Path directory) throws Exception
+    {
+        //A playlist must load whatever it holds: a playlist that fails to load is replaced with an empty one
+        Path path = directory.resolve("playlist.xml");
+        mapper(false).writeValue(path.toFile(), playlist(new DecodeConfigMotorolaTypeII()));
+        Files.writeString(path, Files.readString(path).replace("EIGHT_HUNDRED_REBANDED", "NOT_A_BAND_PLAN"));
+        assertEquals(BandplanType.EIGHT_HUNDRED_REBANDED, load(path).getBandplanType());
     }
 }

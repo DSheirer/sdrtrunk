@@ -19,7 +19,10 @@
 
 package io.github.dsheirer.module.decode.moto;
 
+import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.IdentifierClass;
+import io.github.dsheirer.identifier.IdentifierUpdateNotification;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nbfm.NBFMDecoderState;
 import io.github.dsheirer.protocol.Protocol;
@@ -28,9 +31,10 @@ import io.github.dsheirer.protocol.Protocol;
  * Decoder state for a Motorola Type II analog traffic channel.
  *
  * An analog voice channel carries no talkgroup or radio identifiers, so the identifiers from the control channel grant
- * are the only ones the channel has.  They are loaded when the traffic channel starts and apply until it is torn
- * down.  The analog decoder state removes the user identifiers each time the squelch closes, which would blank the
- * TO and FROM for the rest of the call, so they are kept here instead.
+ * are the only ones the channel has.  The traffic channel manager sends them as preload data, which arrives before
+ * the traffic channel has samples, and they apply until the channel is torn down.  The analog decoder state removes
+ * the user identifiers each time the squelch closes, which would blank the TO and FROM for the rest of the call, so
+ * they are kept here instead.
  */
 public class MotorolaTypeIITrafficDecoderState extends NBFMDecoderState
 {
@@ -42,6 +46,20 @@ public class MotorolaTypeIITrafficDecoderState extends NBFMDecoderState
     public MotorolaTypeIITrafficDecoderState(String channelName, DecodeConfigNBFM decodeConfig)
     {
         super(channelName, decodeConfig);
+    }
+
+    /**
+     * Loads the identifiers of the call from the voice channel grant.
+     * @param preloadDataContent with the identifiers
+     */
+    @Subscribe
+    public void process(MotorolaTypeIICallPreloadDataContent preloadDataContent)
+    {
+        for(Identifier identifier : preloadDataContent.getData().getIdentifiers(IdentifierClass.USER))
+        {
+            getIdentifierCollection().receive(new IdentifierUpdateNotification(identifier,
+                IdentifierUpdateNotification.Operation.ADD, 0));
+        }
     }
 
     /**

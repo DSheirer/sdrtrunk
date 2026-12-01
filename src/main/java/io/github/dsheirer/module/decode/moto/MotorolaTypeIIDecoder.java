@@ -58,6 +58,11 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
     private static final int CHANNEL_FILTER_PASS = 12500;
     private static final int CHANNEL_FILTER_STOP = 14000;
     private static final int CHANNEL_FILTER_ATTENUATION = 60;
+
+    /**
+     * Highest stop frequency of the channel filter, as a fraction of the decimated sample rate.
+     */
+    private static final double CHANNEL_FILTER_MAXIMUM_STOP = 0.48;
     private static final int BYTE_BUFFER_SIZE = 512;
 
     /**
@@ -145,8 +150,11 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
         //The demodulated sample values are radians per sample at the decimated rate.  Resampling does not change them.
         setDecimatedSampleRate(mDecimatedSampleRate);
 
-        float[] taps = FilterFactory.getLowPass(mDecimatedSampleRate, CHANNEL_FILTER_PASS, CHANNEL_FILTER_STOP,
-            CHANNEL_FILTER_ATTENUATION, WindowType.HAMMING, true);
+        //The channel filter fits a decimated sample rate of 30 kHz or more.  A lower rate gets a narrower filter.
+        int stop = Math.min(CHANNEL_FILTER_STOP, (int)(mDecimatedSampleRate * CHANNEL_FILTER_MAXIMUM_STOP));
+        int pass = stop - (CHANNEL_FILTER_STOP - CHANNEL_FILTER_PASS);
+        float[] taps = FilterFactory.getLowPass(mDecimatedSampleRate, pass, stop, CHANNEL_FILTER_ATTENUATION,
+            WindowType.HAMMING, true);
         mBasebandFilterI = FilterFactory.getRealFilter(taps);
         mBasebandFilterQ = FilterFactory.getRealFilter(taps);
         mResamplePointer = 0;

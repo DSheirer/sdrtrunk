@@ -41,7 +41,7 @@ public class PredefinedMessage extends UnitTalkgroupMessage
     @Override
     public MotorolaTypeIIMessageType getMessageType()
     {
-        return MotorolaTypeIIMessageType.RADIO_MESSAGE;
+        return MotorolaTypeIIMessageType.PREDEFINED_MESSAGE;
     }
 
     /**

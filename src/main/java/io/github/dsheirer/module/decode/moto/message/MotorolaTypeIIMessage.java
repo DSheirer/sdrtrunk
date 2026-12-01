@@ -21,7 +21,6 @@ package io.github.dsheirer.module.decode.moto.message;
 
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.Message;
-import io.github.dsheirer.module.decode.moto.type.CallType;
 import io.github.dsheirer.module.decode.moto.type.MotorolaTypeIIMessageType;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.Collections;
@@ -117,14 +116,6 @@ public abstract class MotorolaTypeIIMessage extends Message
         {
             sb.append(" ").append(callOptions);
         }
-    }
-
-    /**
-     * Talkgroup value of a talkgroup address, without the status bits.
-     */
-    protected static int toTalkgroup(int address)
-    {
-        return CallType.getTalkgroup(address);
     }
 
     /**

@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.rrapi.type.Site;
 import io.github.dsheirer.rrapi.type.SiteFrequency;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**

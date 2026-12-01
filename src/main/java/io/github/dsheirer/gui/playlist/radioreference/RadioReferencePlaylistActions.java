@@ -114,8 +114,9 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.MPT1327);
         }
-        else if(protocol.startsWith("motorola"))
+        else if(protocol.startsWith("motorola") && RadioReferenceDecoder.isMotorolaTypeIIVoice(site.voice()))
         {
+            //Analog voice, or analog mixed with APCO25.  A Motorola site with APCO25 voice only is not supported.
             return EnumSet.of(DecoderType.MOTOROLA_TYPE_II);
         }
         else if(protocol.startsWith("tetra"))

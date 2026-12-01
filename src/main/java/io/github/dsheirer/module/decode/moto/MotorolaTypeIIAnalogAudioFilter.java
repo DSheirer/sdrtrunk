@@ -28,8 +28,8 @@ import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
 /**
  * De-emphasis and 3 kHz low-pass for analog voice on a Motorola Type II traffic channel.
  *
- * The de-emphasis is a single pole with unity gain at low frequency, so the level of the voice fundamentals is not
- * changed and only the treble is reduced.
+ * The de-emphasis is a single pole with unity gain at 0 Hz.  It reduces the audio above its corner frequency, which
+ * is 2.1 kHz for 75 microseconds and 212 Hz for 750 microseconds.
  */
 public class MotorolaTypeIIAnalogAudioFilter extends AbstractAudioFilter
 {

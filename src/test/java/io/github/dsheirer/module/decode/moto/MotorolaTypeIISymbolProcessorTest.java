@@ -220,8 +220,19 @@ class MotorolaTypeIISymbolProcessorTest
     @Test
     void decoderDemodulatesComplexSamples()
     {
-        //Frequency modulate the words onto a carrier at 50 kHz: 3 kHz deviation, 3,600 baud
-        double sampleRate = 50000.0;
+        //50 kHz is what the polyphase channelizer delivers.  27,343.75 Hz is what the heterodyne channelizer
+        //delivers from a 7 MSPS tuner, and is below twice the stop frequency of the channel filter.
+        for(double sampleRate : new double[]{50000.0, 27343.75, 25000.0})
+        {
+            decodeComplexSamples(sampleRate);
+        }
+    }
+
+    /**
+     * Frequency modulates words onto a carrier, with 3 kHz deviation at 3,600 baud, and decodes them.
+     */
+    private static void decodeComplexSamples(double sampleRate)
+    {
         int count = 60;
         boolean[] bits = stream(count);
         int length = (int)(bits.length * sampleRate / 3600.0);
@@ -255,7 +266,8 @@ class MotorolaTypeIISymbolProcessorTest
                 0L));
         }
 
-        assertTrue(addresses.size() >= count - HELD - 2, "decoded " + addresses.size() + " of " + count);
+        assertTrue(addresses.size() >= count - HELD - 2, "decoded " + addresses.size() + " of " + count + " at " +
+            sampleRate + " Hz");
         assertInOrderWithoutRepeats(addresses);
     }
 

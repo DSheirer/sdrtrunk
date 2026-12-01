@@ -25,7 +25,7 @@ import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.channel.state.DecoderStateEvent.Event;
 import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.identifier.Identifier;
-import io.github.dsheirer.identifier.IdentifierUpdateNotification;
+import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIIRadioIdentifier;
@@ -48,11 +48,12 @@ class MotorolaTypeIITrafficDecoderStateTest
         MotorolaTypeIITrafficDecoderState state = new MotorolaTypeIITrafficDecoderState("T-Test", new DecodeConfigNBFM());
         state.addDecodeEventListener(events::add);
 
-        //The channel processing manager loads the grant identifiers this way before the channel starts.
-        state.getConfigurationIdentifierListener().receive(new IdentifierUpdateNotification(TALKGROUP,
-            IdentifierUpdateNotification.Operation.ADD, 0));
-        state.getConfigurationIdentifierListener().receive(new IdentifierUpdateNotification(RADIO,
-            IdentifierUpdateNotification.Operation.ADD, 0));
+        //The traffic channel manager sends the identifiers of the grant as preload data, which the channel
+        //processing manager posts to the modules of the traffic channel before the channel has samples.
+        MutableIdentifierCollection identifiers = new MutableIdentifierCollection();
+        identifiers.update(TALKGROUP);
+        identifiers.update(RADIO);
+        state.process(new MotorolaTypeIICallPreloadDataContent(identifiers));
         return state;
     }
 

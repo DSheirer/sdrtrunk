@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.moto.message;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.identifier.Role;
@@ -160,10 +161,14 @@ class MotorolaTypeIIMessageFactoryTest
     @Test
     void patch()
     {
+        //Received from a control channel: the patch group listed as a member of itself
         Patch patch = assertInstanceOf(Patch.class,
             assemble(Words.word(0x98F3, true, 0x308), Words.word(0x198F, true, 0x340)).get(0));
         assertEquals(39152, patch.getPatchGroup().getValue());
         assertEquals(39152, patch.getMemberTalkgroup());
+
+        //A first word without patch or multiselect status bits is not a patch
+        assertTrue(assemble(Words.word(0x98F0, true, 0x308), Words.word(0x198F, true, 0x340)).isEmpty());
     }
 
     @Test
@@ -290,6 +295,76 @@ class MotorolaTypeIIMessageFactoryTest
     }
 
     @Test
+    void digitalMessages()
+    {
+        //A ring for a digital private call, and an idle word between its two words
+        OutboundSignallingWord first = Words.word(0xD94F, false, 0x321);
+        OutboundSignallingWord ring = Words.word(0xC359, false, 0x317);
+        PrivateCallRing direct = assertInstanceOf(PrivateCallRing.class, assemble(first, ring).get(0));
+        assertTrue(direct.isDigital());
+        assertEquals(List.of(MotorolaTypeIIMessageType.PRIVATE_CALL_RING), types(assemble(first, IDLE, ring)));
+
+        //The digital command and an idle word, with no continuation, is an idle message of two words
+        assertEquals(List.of(MotorolaTypeIIMessageType.SYSTEM_STATUS), types(assemble(first, IDLE, STATUS)));
+
+        assertInstanceOf(DigitalPrivateCall.class,
+            assemble(first, Words.word(0xC359, false, 0x0E4)).get(0));
+    }
+
+    @Test
+    void interleavedTwoWordIdle()
+    {
+        //An idle message of two words with the first word of an affiliation between them
+        assertEquals(List.of(MotorolaTypeIIMessageType.AFFILIATION), types(assemble(Words.word(0x1234, false, 0x308),
+            Words.word(0xCF0C, false, 0x308), IDLE, Words.word(0x83FC, false, 0x310))));
+    }
+
+    @Test
+    void oneWordMessagesByCommand()
+    {
+        assertEquals(List.of(MotorolaTypeIIMessageType.SYSTEM_ID, MotorolaTypeIIMessageType.AMSS,
+            MotorolaTypeIIMessageType.NETWORK_STATUS, MotorolaTypeIIMessageType.ROAMING,
+            MotorolaTypeIIMessageType.INTERCONNECT_REJECT, MotorolaTypeIIMessageType.SEND_AFFILIATION_REQUEST,
+            MotorolaTypeIIMessageType.DIAGNOSTIC, MotorolaTypeIIMessageType.GROUP_BUSY_QUEUED,
+            MotorolaTypeIIMessageType.EMERGENCY_BUSY_QUEUED, MotorolaTypeIIMessageType.CONTROL_CHANNEL_BROADCAST),
+            types(assemble(Words.word(0x0D14, false, 0x32B), Words.word(0, true, 0x364),
+                Words.word(0x3080, true, 0x3BF), Words.word(0xDC65, false, 0x32C), Words.word(0xDC65, false, 0x324),
+                Words.word(0xDC65, true, 0x32A), Words.word(0x8A31, true, 0x3A0), Words.word(0x81B0, true, 0x300),
+                Words.word(0x81B0, true, 0x303), Words.word(0x1FD4, false, 0x08E))));
+
+        //The group flag is part of the test for some commands
+        assertTrue(assemble(Words.word(0x0D14, true, 0x32B)).isEmpty(), "system ID with the group flag");
+        assertTrue(assemble(Words.word(0x81B0, false, 0x300)).isEmpty(), "group busy without the group flag");
+    }
+
+    @Test
+    void twoWordMessagesByCommand()
+    {
+        OutboundSignallingWord radio = Words.word(0xD94F, false, 0x308);
+        OutboundSignallingWord group = Words.word(0xD94F, true, 0x308);
+        assertInstanceOf(DynamicRegroup.class, assemble(radio, Words.word(0x81B0, false, 0x30A)).get(0));
+        assertInstanceOf(Status.class, assemble(radio, Words.word(0x81B3, false, 0x30D)).get(0));
+        assertInstanceOf(PredefinedMessage.class, assemble(radio, Words.word(0x81B3, false, 0x311)).get(0));
+        assertInstanceOf(PrivateCallRing.class, assemble(radio, Words.word(0xC359, false, 0x315)).get(0));
+        assertInstanceOf(CallAlert.class, assemble(radio, Words.word(0xC359, false, 0x319)).get(0));
+        assertInstanceOf(CallAlertAcknowledge.class, assemble(radio, Words.word(0xC359, false, 0x31A)).get(0));
+        assertInstanceOf(OmniLinkTrespass.class, assemble(radio, Words.word(0x0D14, false, 0x31B)).get(0));
+        assertInstanceOf(StatusAcknowledge.class, assemble(radio, Words.word(0x26E3, false, 0x30B)).get(0));
+        assertInstanceOf(PrivateCallBusyQueued.class, assemble(radio, Words.word(0xC359, false, 0x302)).get(0));
+        assertInstanceOf(GroupBusyQueued.class, assemble(radio, Words.word(0x81B0, true, 0x300)).get(0));
+        assertInstanceOf(EmergencyBusyQueued.class, assemble(radio, Words.word(0x81B0, true, 0x303)).get(0));
+        assertInstanceOf(DateTime.class, assemble(group, Words.word(0x373B, true, 0x322)).get(0));
+        assertInstanceOf(EmergencyPushToTalk.class, assemble(group, Words.word(0x81B2, true, 0x32E)).get(0));
+        assertInstanceOf(AlternateControlChannel.class, assemble(group, Words.word(0x60B5, false, 0x30B)).get(0));
+        assertInstanceOf(InterconnectCall.class,
+            assemble(Words.word(0, false, 0x308), Words.word(0xD94F, false, 0x0E4)).get(0));
+
+        //The radio messages need both words to be for a radio, and the group messages both for a group
+        assertTrue(assemble(group, Words.word(0x81B0, false, 0x30A)).isEmpty());
+        assertTrue(assemble(radio, Words.word(0x373B, true, 0x322)).isEmpty());
+    }
+
+    @Test
     void nothingIsProducedUntilTheQueueHoldsEnoughWords()
     {
         OswQueue queue = new OswQueue();
@@ -297,7 +372,7 @@ class MotorolaTypeIIMessageFactoryTest
         for(int x = 0; x < MotorolaTypeIIMessageFactory.WORDS_REQUIRED - 1; x++)
         {
             queue.add(STATUS);
-            assertEquals(null, MotorolaTypeIIMessageFactory.create(queue, BANDPLAN, 0L));
+            assertNull(MotorolaTypeIIMessageFactory.create(queue, BANDPLAN, 0L));
         }
 
         queue.add(STATUS);

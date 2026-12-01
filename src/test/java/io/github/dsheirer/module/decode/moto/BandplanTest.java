@@ -45,7 +45,7 @@ class BandplanTest
     {
         for(BandplanType type : BandplanType.values())
         {
-            Bandplan bandplan = type == BandplanType.OBT ? new Bandplan(type, 406.0, 0.0125, 380) : bandplan(type);
+            Bandplan bandplan = type == BandplanType.OBT ? new Bandplan(type, 406.0, 12.5, 380) : bandplan(type);
 
             for(int command : COMMANDS)
             {
@@ -67,7 +67,13 @@ class BandplanTest
         assertEquals(861_987_500, bandplan.getDownlinkFrequency(0x1B7));
         assertEquals(851_025_000, bandplan.getDownlinkFrequency(0x1B8));
         assertEquals(854_000_000, bandplan.getDownlinkFrequency(0x22F));
-        assertFalse(bandplan.isChannel(0x230));
+
+        //Channels 0x230 to 0x2CF are channels of the other domestic plans.  The rebanded plan has no frequency
+        //for them, and a system that uses one is not a rebanded system.
+        assertTrue(bandplan.isChannel(0x230));
+        assertEquals(0, bandplan.getDownlinkFrequency(0x230));
+        assertTrue(bandplan.isChannel(0x2CF));
+        assertEquals(0, bandplan.getUplinkFrequency(0x2CF));
         assertEquals(866_000_000, bandplan.getDownlinkFrequency(0x2D0));
         assertEquals(868_975_000, bandplan.getDownlinkFrequency(0x3BE));
         assertFalse(bandplan.isChannel(-1));
@@ -103,14 +109,16 @@ class BandplanTest
     @Test
     void otherBandTrunking()
     {
-        Bandplan bandplan = new Bandplan(BandplanType.OBT, 406.0, 0.0125, 380);
+        //Base frequency in MHz, spacing in kHz
+        Bandplan bandplan = new Bandplan(BandplanType.OBT, 406.0, 12.5, 380);
         assertFalse(bandplan.isChannel(379));
         assertEquals(406_000_000, bandplan.getDownlinkFrequency(380));
         assertEquals(406_125_000, bandplan.getDownlinkFrequency(390));
         assertEquals(415_125_000, bandplan.getUplinkFrequency(390));
         assertFalse(bandplan.isChannel(760));
 
-        //No spacing configured
-        assertFalse(new Bandplan(BandplanType.OBT, 406.0, 0, 380).isChannel(380));
+        //No spacing configured: a channel without a frequency
+        assertTrue(new Bandplan(BandplanType.OBT, 406.0, 0, 380).isChannel(380));
+        assertEquals(0, new Bandplan(BandplanType.OBT, 406.0, 0, 380).getDownlinkFrequency(380));
     }
 }

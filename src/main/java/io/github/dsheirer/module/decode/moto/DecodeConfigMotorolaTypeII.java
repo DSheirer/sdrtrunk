@@ -28,31 +28,28 @@ import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 /**
- * Decode configuration for Motorola Type II trunking systems (Smartnet, SmartZone,
- * SmartZone OmniLink, Hybrid).
+ * Decode configuration for Motorola Type II (SmartNet/SmartZone) trunking systems.
  */
 public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
 {
     public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 500;
     public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 500;
     public static final int CHANNEL_ROTATION_DELAY_MAXIMUM_MS = 2000;
-
-    private static final int TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT = 4;
-    private static final int TRAFFIC_CHANNEL_POOL_SIZE_MIN = 1;
-    private static final int TRAFFIC_CHANNEL_POOL_SIZE_MAX = 16;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT = 4;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM = 1;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM = 16;
+    public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
 
     private BandplanType mBandplanType = BandplanType.EIGHT_HUNDRED_REBANDED;
     private double mObtBaseFrequency;
     private double mObtSpacing;
     private int mObtOffset;
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
-
-    /**
-     * De-emphasis for a new configuration, chosen by ear on an analog simulcast system.
-     */
-    public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
 
+    /**
+     * Constructs an instance
+     */
     public DecodeConfigMotorolaTypeII()
     {
     }
@@ -63,6 +60,9 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         return DecoderType.MOTOROLA_TYPE_II;
     }
 
+    /**
+     * Band plan of the system
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "bandplan_type")
     public BandplanType getBandplanType()
     {
@@ -74,6 +74,9 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         mBandplanType = bandplanType != null ? bandplanType : BandplanType.EIGHT_HUNDRED_REBANDED;
     }
 
+    /**
+     * Frequency, in MHz, of the lowest channel number of an other band trunking (OBT) system.
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "obt_base_frequency")
     public double getObtBaseFrequency()
     {
@@ -85,6 +88,9 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         mObtBaseFrequency = obtBaseFrequency;
     }
 
+    /**
+     * Channel spacing, in kHz, of an other band trunking (OBT) system.
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "obt_spacing")
     public double getObtSpacing()
     {
@@ -96,6 +102,9 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         mObtSpacing = obtSpacing;
     }
 
+    /**
+     * Lowest channel number of an other band trunking (OBT) system, which is the channel at the base frequency.
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "obt_offset")
     public int getObtOffset()
     {
@@ -107,6 +116,9 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         mObtOffset = obtOffset;
     }
 
+    /**
+     * Number of traffic channels that can follow calls at the same time
+     */
     @JacksonXmlProperty(isAttribute = false, localName = "traffic_channel_pool_size")
     public int getTrafficChannelPoolSize()
     {
@@ -115,18 +127,8 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
 
     public void setTrafficChannelPoolSize(int poolSize)
     {
-        if(poolSize < TRAFFIC_CHANNEL_POOL_SIZE_MIN)
-        {
-            mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_MIN;
-        }
-        else if(poolSize > TRAFFIC_CHANNEL_POOL_SIZE_MAX)
-        {
-            mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_MAX;
-        }
-        else
-        {
-            mTrafficChannelPoolSize = poolSize;
-        }
+        mTrafficChannelPoolSize = Math.clamp(poolSize, TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM,
+            TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM);
     }
 
     /**

@@ -44,20 +44,13 @@ class OutboundSignallingWordTest
         {0x261C, 0, 0x30B, 0x35F}};
 
     @Test
-    void checksumMatchesWordsReceivedFromAControlChannel()
-    {
-        for(int[] word : RECEIVED)
-        {
-            assertEquals(word[3], Words.checksumBits(word[0], word[1] == 1, word[2]),
-                String.format("address %04X command %03X", word[0], word[2]));
-        }
-    }
-
-    @Test
-    void parsesTheFields()
+    void acceptsWordsReceivedFromAControlChannelAndParsesTheFields()
     {
         for(int[] received : RECEIVED)
         {
+            //The frame that the test builds carries the checksum bits that the site sent, and the word accepts it
+            assertEquals(received[3], Words.checksumBits(received[0], received[1] == 1, received[2]),
+                String.format("address %04X command %03X", received[0], received[2]));
             OutboundSignallingWord word = Words.word(received[0], received[1] == 1, received[2]);
             assertTrue(word.isValid());
             assertEquals(received[0], word.getAddress());
