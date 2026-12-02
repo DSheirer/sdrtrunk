@@ -106,14 +106,11 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     }
 
     /**
-     * Starts a new dropped sample measurement with the next buffer.  Invoke when the sample stream (re)starts.
+     * Sample drop monitor for this tuner, or null when not supported.  Visible for testing.
      */
-    protected void resetSampleDropMonitor()
+    SampleDropMonitor getSampleDropMonitor()
     {
-        if(mSampleDropMonitor != null)
-        {
-            mSampleDropMonitor.reset();
-        }
+        return mSampleDropMonitor;
     }
 
     /**
@@ -679,6 +676,13 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
 
         try
         {
+            //Tuners stop the sample stream when the last listener is removed and start it again for the first
+            //listener, so the time the stream was stopped isn't dropped samples.
+            if(mSampleDropMonitor != null && !mNativeBufferBroadcaster.hasListeners())
+            {
+                mSampleDropMonitor.reset();
+            }
+
             mNativeBufferBroadcaster.addListener(listener);
         }
         finally

@@ -38,7 +38,9 @@ import org.slf4j.LoggerFactory;
  * when the accumulated deficit exceeds the threshold at two consecutive evaluations.
  *
  * The stream is assumed to be stopped (ie no buffer listeners) or restarted when buffers stop arriving for longer than
- * the restart gap, and detection restarts with the next buffer.  Detection also restarts when the sample rate changes.
+ * the restart gap, and detection restarts with the next buffer.  Detection also restarts with the next buffer after
+ * reset(), which the tuner controller invokes when its first buffer listener is added (ie the sample stream starts
+ * again, possibly within the restart gap).  Detection also restarts when the sample rate changes.
  *
  * Note: process() is invoked on the tuner's sample stream thread and is not thread safe.
  */
@@ -105,12 +107,20 @@ public class SampleDropMonitor
     }
 
     /**
-     * Starts a new measurement with the next buffer.  Invoke when the tuner starts (or restarts) its sample stream, so
-     * that the time the stream was stopped isn't counted as dropped samples.  Thread safe.
+     * Starts a new measurement with the next buffer.  Invoked by the tuner controller when the sample stream starts (or
+     * restarts), so that the time the stream was stopped isn't counted as dropped samples.  Thread safe.
      */
     public void reset()
     {
         mResetRequested = true;
+    }
+
+    /**
+     * Indicates if a reset was requested and hasn't yet been applied by the next buffer.  Visible for testing.
+     */
+    boolean isResetRequested()
+    {
+        return mResetRequested;
     }
 
     /**
