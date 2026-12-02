@@ -41,9 +41,11 @@ class EDACSProVoiceEncryptionTest
     private static final long[] ENCRYPTED = {0xE76830C9CBE8892CL, 0xAB4EC8EBCB157529L, 0x3C22D9F7ED84F6EDL};
 
     /**
-     * Last two frames of a clear call, which carry the voice marker but a non-clear IV field (30 and 34 bits).
+     * Consecutive frames from the middle of a clear call on a weak signal, which carry the voice marker but a
+     * non-clear IV field.
      */
-    private static final long[] CLEAR_CALL_LAST_FRAMES = {0xE2EE946939BE7982L, 0xE2CFD65CF7E32898L};
+    private static final long[] CLEAR_CALL_CORRUPTED_FRAMES = {0x5A726F18990AA992L, 0xED6DDCBCFDE0D156L,
+        0x0FB737889350C1A1L, 0x7EBC48E8B77887A9L};
 
     private static VoiceMessage frame(long iv)
     {
@@ -99,7 +101,7 @@ class EDACSProVoiceEncryptionTest
     }
 
     @Test
-    void clearCallIsNotEncryptedByItsLastFrames()
+    void clearCallIsNotEncryptedByARunOfCorruptedFrames()
     {
         EDACSProVoiceEncryptionTracker tracker = new EDACSProVoiceEncryptionTracker();
 
@@ -108,7 +110,7 @@ class EDACSProVoiceEncryptionTest
             assertFalse(tracker.process(frame(iv)));
         }
 
-        for(long iv : CLEAR_CALL_LAST_FRAMES)
+        for(long iv : CLEAR_CALL_CORRUPTED_FRAMES)
         {
             assertFalse(tracker.process(frame(iv)));
         }

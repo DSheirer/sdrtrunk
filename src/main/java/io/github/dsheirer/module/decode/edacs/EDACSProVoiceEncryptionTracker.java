@@ -24,15 +24,18 @@ import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 /**
  * Decides whether a ProVoice call is encrypted from the initialization vector (IV) field of its voice frames.
  *
- * A single frame's IV can be corrupted, and on a clear call the last frames of a transmission can carry a non-clear
- * IV field, so the call is only treated as encrypted after 3 consecutive encrypted frames.  Every frame of an
- * encrypted call is encrypted, so the call is detected within 240 milliseconds.  The decision holds until the tracker
- * is reset at the end of the transmission: when the voice frames stop or the site drops the channel.
+ * Every frame of an encrypted transmission is encrypted and every frame of a clear one is clear, so the first 3
+ * consecutive frames that agree decide it.  The decision holds until the tracker is reset at the end of the
+ * transmission: when the voice frames stop or the site drops the channel.  A clear transmission on a weak signal has
+ * runs of frames with the voice marker and a non-clear IV field, 5 in a row have been seen, and they don't change
+ * the decision.
  */
 public class EDACSProVoiceEncryptionTracker
 {
-    public static final int ENCRYPTED_FRAMES = 3;
-    private int mConsecutiveEncryptedFrames = 0;
+    public static final int DECISION_FRAMES = 3;
+    private int mConsecutiveFrames = 0;
+    private boolean mLastFrameEncrypted = false;
+    private boolean mDecided = false;
     private boolean mEncrypted = false;
 
     /**
@@ -42,18 +45,17 @@ public class EDACSProVoiceEncryptionTracker
      */
     public boolean process(VoiceMessage message)
     {
-        if(message.isEncrypted())
+        if(!mDecided)
         {
-            mConsecutiveEncryptedFrames++;
+            boolean encrypted = message.isEncrypted();
+            mConsecutiveFrames = encrypted == mLastFrameEncrypted ? mConsecutiveFrames + 1 : 1;
+            mLastFrameEncrypted = encrypted;
 
-            if(mConsecutiveEncryptedFrames >= ENCRYPTED_FRAMES)
+            if(mConsecutiveFrames >= DECISION_FRAMES)
             {
-                mEncrypted = true;
+                mDecided = true;
+                mEncrypted = encrypted;
             }
-        }
-        else
-        {
-            mConsecutiveEncryptedFrames = 0;
         }
 
         return mEncrypted;
@@ -72,7 +74,9 @@ public class EDACSProVoiceEncryptionTracker
      */
     public void reset()
     {
-        mConsecutiveEncryptedFrames = 0;
+        mConsecutiveFrames = 0;
+        mLastFrameEncrypted = false;
+        mDecided = false;
         mEncrypted = false;
     }
 }
