@@ -142,7 +142,7 @@ public class LDU1Message extends LDUMessage implements IFrequencyBandReceiver
             Hamming10.checkAndCorrect(getMessage(), index);
         }
 
-        //Perform Reed-Solomon( 24,16,9 ) error detection and correction.  Check the Reed-Solomon parity bits. The RS
+        //Perform Reed-Solomon( 24,12,13 ) error detection and correction.  Check the Reed-Solomon parity bits. The RS
         // decoder expects the code words and reed solomon parity hex codewords in reverse order.  Since this is a
         // truncated RS(63) codes, we pad the code with zeros
         int[] input = new int[63];

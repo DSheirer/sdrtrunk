@@ -124,7 +124,7 @@ public class HDUMessage extends P25P1Message
         /* Reed-Solomon( 36,20,17 ) error detection and correction
          * Check the Reed-Solomon parity bits. The RS decoder expects the link
          * control data and reed solomon parity hex codewords in reverse order.
-         * The RS(24,12,13) code used by P25 removes the left-hand 47 data hex
+         * The RS(36,20,17) code used by P25 removes the left-hand 27 data hex
          * words, so we replace them with zeros. */
         int[] input = new int[63];
         int[] output = new int[63];
