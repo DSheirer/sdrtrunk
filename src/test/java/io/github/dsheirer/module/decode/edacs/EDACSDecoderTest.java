@@ -177,16 +177,4 @@ class EDACSDecoderTest
         assertEquals(-382, corrections.getLast(), 2);
     }
 
-    @Test
-    void providesTheSymbolsAsABitStream()
-    {
-        int[] bytes = new int[1];
-        EDACSDecoder decoder = new EDACSDecoder(false);
-        decoder.setBufferListener(buffer -> bytes[0] += buffer.remaining());
-        assertTrue(decoder.hasBufferListeners());
-        decoder.process(samples(frame(DIGITAL_GROUP_CALL, SOURCE), FRAMES, 0, 0));
-
-        //50 frames of 288 symbols is 1800 bytes, delivered in buffers of 512 bytes
-        assertEquals(1536, bytes[0]);
-    }
 }

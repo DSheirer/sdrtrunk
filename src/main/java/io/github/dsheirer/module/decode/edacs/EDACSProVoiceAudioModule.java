@@ -76,9 +76,7 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
     {
         if(message instanceof SyncLossMessage || message instanceof EndOfTransmission)
         {
-            //The transmission ended, and the next one on this traffic channel can be clear.  The squelch does not
-            //say so: the channel state stays ENCRYPTED, and squelched, after an encrypted transmission, so no
-            //squelch event follows that transmission or the ones after it.  Audio is not held back by the squelch.
+            //The transmission ended, and the next one on this traffic channel can be clear
             closeAudioSegment();
             mEncryptionTracker.reset();
         }

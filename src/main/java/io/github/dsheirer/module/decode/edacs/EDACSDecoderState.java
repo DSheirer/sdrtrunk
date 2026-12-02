@@ -163,11 +163,9 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     }
 
     /**
-     * Reports activity of this traffic channel to the traffic channel manager of the control channel, which owns the
-     * call event.  Nothing is reported once this traffic channel has stopped, and that is checked while the lock of
-     * the manager is held.  The manager stops a traffic channel, and gives its working channel and perhaps the
-     * traffic channel itself to the next call, while it holds its lock.  A report that waited for the lock while
-     * that happened would otherwise be taken for the next call.
+     * Reports activity of this traffic channel to the traffic channel manager, which owns the call event.  A report
+     * that waited for the manager while it stopped this traffic channel is not made: the manager may have given the
+     * traffic channel to the next call.
      * @param report to make to the manager
      */
     private void report(Consumer<EDACSTrafficChannelManager> report)
@@ -242,10 +240,8 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             manager.processTrafficVoice(mChannel, message.getTimestamp());
         });
 
-        //The ENCRYPTED state squelches the channel.  The channel state does not change from ENCRYPTED to CALL, and a
-        //state that it refuses does not count as activity: the traffic channel would be stopped for inactivity in
-        //the middle of a clear transmission that followed an encrypted one.  So once the channel is in the ENCRYPTED
-        //state, voice keeps it there.  The audio module decides by itself what to play, and plays the clear voice.
+        //The channel state does not change from ENCRYPTED to CALL, and a state that it refuses does not renew its
+        //fade timer.  So once ENCRYPTED has been reported, voice keeps reporting it.
         mChannelStateEncrypted |= encrypted;
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION,
             mChannelStateEncrypted ? State.ENCRYPTED : State.CALL));

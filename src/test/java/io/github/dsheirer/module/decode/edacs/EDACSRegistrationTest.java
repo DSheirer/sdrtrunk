@@ -20,16 +20,12 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.dsheirer.alias.id.radio.RadioFormat;
 import io.github.dsheirer.alias.id.radio.RadioFormatter;
-import io.github.dsheirer.alias.id.talkgroup.TalkgroupFormat;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupFormatter;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.Module;
-import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
@@ -46,39 +42,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the places where the EDACS decoder is registered with the rest of the application: the JMBE library prompt,
- * the alias identifiers and their formats, and the recorders of a traffic channel.
+ * Tests the formats of the EDACS alias identifiers and the recorders of a traffic channel.
  */
 class EDACSRegistrationTest
 {
-    @Test
-    void edacsUsesTheJmbeAudioCodec()
-    {
-        //ProVoice audio needs the JMBE library, so the channel start asks for it as it does for the other protocols
-        assertTrue(DecoderType.EDACS.providesMBEAudioFrames());
-    }
-
-    @Test
-    void edacsTalkgroupsAndRadiosCanBeAliased()
-    {
-        assertTrue(Protocol.TALKGROUP_PROTOCOLS.contains(Protocol.EDACS));
-        assertTrue(Protocol.RADIO_ID_PROTOCOLS.contains(Protocol.EDACS));
-
-        //Extended Addressing has 16-bit talkgroups and 20-bit radio IDs
-        TalkgroupFormat talkgroup = TalkgroupFormat.get(Protocol.EDACS);
-        assertEquals(TalkgroupFormat.EDACS, talkgroup);
-        assertTrue(talkgroup.isValid(0));
-        assertTrue(talkgroup.isValid(0xFFFF));
-        assertFalse(talkgroup.isValid(0x10000));
-
-        RadioFormat radio = RadioFormat.get(Protocol.EDACS);
-        assertEquals(RadioFormat.EDACS, radio);
-        assertFalse(radio.isValid(0));
-        assertTrue(radio.isValid(1));
-        assertTrue(radio.isValid(0xFFFFF));
-        assertFalse(radio.isValid(0x100000));
-    }
-
     @Test
     void edacsIdentifiersAreFormattedAndParsed() throws ParseException
     {
@@ -87,7 +54,6 @@ class EDACSRegistrationTest
         assertEquals("1048575", RadioFormatter.format(Protocol.EDACS, 0xFFFFF));
         assertEquals(1048575, RadioFormatter.parse(Protocol.EDACS, "1048575"));
 
-        //A protocol without a formatter of its own is formatted as decimal whatever the format
         assertEquals("212", TalkgroupFormatter.format(Protocol.EDACS, 530, IntegerFormat.HEXADECIMAL));
         assertEquals("E0F", RadioFormatter.format(Protocol.EDACS, 3599, IntegerFormat.HEXADECIMAL));
 

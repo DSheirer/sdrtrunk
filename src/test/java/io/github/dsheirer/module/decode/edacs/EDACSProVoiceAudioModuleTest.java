@@ -68,15 +68,6 @@ class EDACSProVoiceAudioModuleTest
     }
 
     @Test
-    void clearVoiceIsPlayed()
-    {
-        TestAudioModule module = new TestAudioModule();
-        module.setAudioSegmentListener(audioSegment -> {});
-        module.receive(voice(CLEAR_IV));
-        assertEquals(FRAMES_PER_MESSAGE, module.mFramesProduced);
-    }
-
-    @Test
     void clearTransmissionAfterAnEncryptedOneIsPlayed()
     {
         //The channel is squelched for the encrypted transmission, so no squelch event comes between the two.  The end

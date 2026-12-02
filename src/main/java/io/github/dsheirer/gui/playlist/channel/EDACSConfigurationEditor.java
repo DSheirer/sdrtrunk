@@ -116,7 +116,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             label.setWrapText(true);
             vbox.getChildren().add(label);
 
-            //Lists the lines that are not a frequency.  The decoder can't follow a call on the LCN of such a line.
             mLcnFrequencyProblemLabel = new Label();
             mLcnFrequencyProblemLabel.setWrapText(true);
             mLcnFrequencyProblemLabel.setStyle("-fx-text-fill: red;");
@@ -187,11 +186,11 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     }
 
     /**
-     * The LCN frequency list as it is stored.
+     * The LCN frequency list as it is stored: each line is one LCN, and an empty line is an LCN without a frequency.
      */
     private String getLcnFrequencies()
     {
-        return DecodeConfigEDACS.lcnFrequenciesFromLines(mLcnFrequencyEditor.getText());
+        return mLcnFrequencyEditor.getText().stripTrailing().replaceAll("\\r?\\n", ",").replaceAll("\\s", "");
     }
 
     /**
@@ -392,7 +391,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             config = new DecodeConfigEDACS();
         }
 
-        //Each line is one LCN, and an empty line is an LCN without a frequency
         config.setLcnFrequencies(getLcnFrequencies());
         config.setVoiceMode(getVoiceModeComboBox().getSelectionModel().getSelectedItem());
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
@@ -426,15 +424,13 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     @Override
     protected void setAuxDecoderConfiguration(AuxDecodeConfiguration config)
     {
-        //An auxiliary decoder works on the audio of the channel, and the control channel has none.  The traffic
-        //channels are not given the configuration.
+        //no-op
     }
 
     @Override
     protected void saveAuxDecoderConfiguration()
     {
-        //The channel ignores a null configuration, so an empty one replaces any that was saved before
-        getItem().setAuxDecodeConfiguration(new AuxDecodeConfiguration());
+        //no-op
     }
 
     @Override

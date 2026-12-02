@@ -33,7 +33,6 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
-import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
@@ -61,17 +60,10 @@ import org.slf4j.LoggerFactory;
  * Traffic channel manager for EDACS.  Maintains a pool of reusable traffic channels, allocates one for each voice
  * call that the control channel assigns to a working channel, and returns it to the pool when the channel stops.
  *
- * The control channel repeats the assignment as updates for as long as a call runs.  The manager keeps one call event
- * for each working channel, which the control channel's updates and the traffic channel's voice both update.  Either
- * one keeps the call alive, so a call that still carries voice is not ended when the control channel fades.  Without
- * the control channel the manager can't tell whose voice it is: the call lasts until the site drops the channel or
- * the voice stops.
+ * A call is one talkgroup, or called radio, from one calling radio.  The manager keeps one call event for each
+ * working channel, which the control channel's updates and the traffic channel's voice both update.
  *
- * A call is one talkgroup, or called radio, from one calling radio.  Another radio that is assigned the same working
- * channel for the same talkgroup is a new call with its own traffic channel, call event, audio and recording.
- *
- * The call state is changed by the control channel, the traffic channels, the stale call timer and channel stop
- * notifications, each on its own thread.  Every method that changes it synchronizes on this manager.
+ * Every method that changes the call state synchronizes on this manager.
  */
 public class EDACSTrafficChannelManager extends TrafficChannelManager implements IDecodeEventProvider,
     IChannelEventListener, IChannelEventProvider
@@ -107,7 +99,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
     private final int mTrafficChannelPoolSize;
     private final Queue<Channel> mAvailableTrafficChannelQueue = new ConcurrentLinkedQueue<>();
-    private final Set<Channel> mAvailableTrafficChannelSet = ConcurrentHashMap.newKeySet();
     private final Map<EDACSChannel, Channel> mAllocatedTrafficChannelMap = new ConcurrentHashMap<>();
     private final Map<EDACSChannel, DecodeEvent> mChannelGrantEventMap = new ConcurrentHashMap<>();
 
@@ -119,14 +110,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private final Map<EDACSChannel, PendingChannelGrant> mPendingChannelGrantMap = new ConcurrentHashMap<>();
 
     /**
-     * The calls that ended on each working channel within the hold-off time: the site dropped the channel, or another
-     * call took the channel or the place of a call that was waiting for it
+     * The last call that ended on each working channel
      */
-    private final Map<EDACSChannel, List<EndedCall>> mEndedCallMap = new ConcurrentHashMap<>();
+    private final Map<EDACSChannel, EndedCall> mEndedCallMap = new ConcurrentHashMap<>();
 
     /**
-     * Working channels whose traffic channel is stopping because its call ended or was replaced, or because the
-     * control channel stopped.  Each has a traffic channel: the mark is removed with the traffic channel.
+     * Working channels whose traffic channel is stopping
      */
     private final Set<EDACSChannel> mStoppingSet = ConcurrentHashMap.newKeySet();
     private final Set<EDACSChannel> mStaleCallSet = ConcurrentHashMap.newKeySet();
@@ -184,26 +173,18 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     public synchronized void processChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
                                                  EDACSChannel edacsChannel)
     {
-        //A stopped control channel starts no traffic channels: nothing is left to stop them
         if(mStopped || edacsChannel == null || identifierCollection == null)
         {
             return;
         }
 
-        //The control channel sends an assignment for a new call and then updates for as long as it runs, and the last
-        //update or two arrive up to a second after the site has dropped the working channel.  Those are not a new
-        //call: ignore them, or the traffic channel is started again on a frequency that has gone quiet, or is taken
-        //back from the call that followed on the same LCN.  The update has to be for the same talkgroup from the
-        //same radio: an update from another radio is a new call whose assignment was missed.  The same radio keying
-        //again on the same LCN within the hold-off, after its call ended or another radio took the LCN, with its
-        //assignment missed, cannot be told apart from a trailing update and is joined when the hold-off ends.
+        //The last updates for a call arrive up to a second after the call has ended.  They are not a new call.
         if(message.isUpdate() && isEndedCall(edacsChannel, identifierCollection, message.getTimestamp()))
         {
             return;
         }
 
-        //A call on this LCN while the traffic channel of the call before it is still stopping: start it when the
-        //stop completes.  Left to fall through it would update the call that just ended, and be lost with it.
+        //The traffic channel of the previous call is still stopping: start this call when it has stopped
         Channel stoppingTrafficChannel = mStoppingSet.contains(edacsChannel) ?
             mAllocatedTrafficChannelMap.get(edacsChannel) : null;
 
@@ -211,8 +192,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         {
             setPendingChannelGrant(message, identifierCollection, edacsChannel);
 
-            //A traffic channel that the site dropped stops by itself.  It is asked to stop as well, once, so that
-            //the call can't be left waiting for it.
+            //A traffic channel that the site dropped stops by itself.  It is asked to stop as well, once.
             if(mPendingTeardownSet.add(edacsChannel))
             {
                 broadcast(new ChannelEvent(stoppingTrafficChannel, ChannelEvent.Event.REQUEST_DISABLE));
@@ -238,16 +218,14 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                 return;
             }
 
-            //Another talkgroup, or another radio on the same talkgroup, on the same LCN: a new call.  The call
-            //that it replaces has ended, and its trailing updates must not take the LCN back.
+            //Another talkgroup, or another radio on the same talkgroup, is a new call that ends this one
             if(!sameCall)
             {
                 addEndedCall(edacsChannel, existingEvent.getIdentifierCollection(), message.getTimestamp());
             }
             else if(getIdentifier(identifierCollection, Role.FROM) == null)
             {
-                //The same call after a gap, from an update that does not name the calling radio: the call keeps
-                //the radio that it had
+                //An update that does not name the calling radio: the call keeps the radio that it had
                 identifierCollection = existingEvent.getIdentifierCollection();
             }
 
@@ -255,9 +233,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
             if(previousTrafficChannel != null)
             {
-                //Stop the previous call's traffic channel and start this call when the stop completes.  A traffic
-                //channel has the identifiers of one call, so the next radio to talk gets its own traffic channel,
-                //call event, audio and recording.
+                //A traffic channel has the identifiers of one call, so stop it and start this call when it has
+                //stopped
                 mStoppingSet.add(edacsChannel);
                 setPendingChannelGrant(message, identifierCollection, edacsChannel);
                 mPendingTeardownSet.add(edacsChannel);
@@ -265,13 +242,19 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                 return;
             }
 
-            //The previous call had no traffic channel, so no stop notification will broadcast its event for the last
-            //time.  Updates are not all broadcast, so this is the broadcast that is sure to carry its end time.
+            //The previous call had no traffic channel, so this is the last broadcast of its event
             broadcast(existingEvent);
         }
 
-        //A call that ended on this LCN is starting again, so its updates are no longer trailing updates
-        removeEndedCall(edacsChannel, identifierCollection);
+        //A call that ended on this LCN and is assigned again is a call to follow.  The radio has to be the same: a
+        //call that names no radio does not clear the way for the trailing updates of one that did.
+        EndedCall endedCall = mEndedCallMap.get(edacsChannel);
+
+        if(endedCall != null && Objects.equals(endedCall.to(), getIdentifier(identifierCollection, Role.TO)) &&
+            Objects.equals(endedCall.from(), getIdentifier(identifierCollection, Role.FROM)))
+        {
+            mEndedCallMap.remove(edacsChannel);
+        }
 
         String callKey = CallOutcomes.key(edacsChannel.getChannelNumber(), 0);
 
@@ -297,7 +280,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             return;
         }
 
-        Channel trafficChannel = pollAvailableTrafficChannel();
+        Channel trafficChannel = mAvailableTrafficChannelQueue.poll();
 
         if(trafficChannel == null)
         {
@@ -314,8 +297,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         trafficChannel.setDecodeConfiguration(getTrafficDecodeConfiguration(message));
         mAllocatedTrafficChannelMap.put(edacsChannel, trafficChannel);
 
-        //Counted before the request: a start that no tuner can take is rejected while the request is posted, and the
-        //rejection moves the call to no source.
+        //Counted before the request, because a rejected start is reported while the request is posted
         calls().tally(callKey, true, CallOutcome.RECORDED);
         getInterModuleEventBus().post(new ChannelStartProcessingRequest(trafficChannel, edacsChannel,
             identifierCollection, this));
@@ -325,9 +307,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
     /**
      * Holds a call that is waiting for the traffic channel of the previous call on its working channel to stop.  A
-     * call that was already waiting and is replaced by another call never gets a traffic channel, so it is counted as
-     * a call without a recorder.  It is counted under its own key, so that the outcome of the call that
-     * still has the traffic channel is not replaced.
+     * waiting call that is replaced by another is counted as a call without a recorder, under its own key.
      */
     private void setPendingChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
                                         EDACSChannel edacsChannel)
@@ -346,7 +326,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             }
             else
             {
-                //The call that was waiting has ended, and its trailing updates must not take the place back
                 addEndedCall(edacsChannel, waiting.identifierCollection(), message.getTimestamp());
                 calls().tally(CallOutcomes.key(edacsChannel.getChannelNumber(), PENDING_CALL_TIMESLOT), true,
                     CallOutcome.NO_RECORDER);
@@ -366,15 +345,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         if(decodeConfig instanceof DecodeConfigEDACS edacsConfig)
         {
             mDecodeConfig = edacsConfig;
-
-            //A call on an LCN without a frequency can't be followed, so say which entries could not be read
-            List<String> problems = edacsConfig.getLcnFrequencyProblems();
-
-            if(!problems.isEmpty())
-            {
-                mLog.warn("EDACS channel [{}] LCN frequencies - {}", parentChannel.getName(),
-                    String.join(", ", problems));
-            }
         }
 
         //Traffic channels use the control channel's preferred tuner, and this control channel's calls are counted for
@@ -397,36 +367,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             trafficChannelList.add(trafficChannel);
         }
 
-        for(Channel trafficChannel: trafficChannelList)
-        {
-            offerAvailableTrafficChannel(trafficChannel);
-        }
-
+        mAvailableTrafficChannelQueue.addAll(trafficChannelList);
         mManagedTrafficChannels = Collections.unmodifiableList(trafficChannelList);
-    }
-
-    private Channel pollAvailableTrafficChannel()
-    {
-        Channel channel = mAvailableTrafficChannelQueue.poll();
-
-        if(channel != null)
-        {
-            mAvailableTrafficChannelSet.remove(channel);
-        }
-
-        return channel;
-    }
-
-    private void offerAvailableTrafficChannel(Channel channel)
-    {
-        if(mAvailableTrafficChannelSet.add(channel))
-        {
-            mAvailableTrafficChannelQueue.add(channel);
-        }
-        else
-        {
-            mLog.debug("Ignoring duplicate EDACS traffic channel pool return: {}", channel);
-        }
     }
 
     /**
@@ -435,18 +377,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private DecodeConfigEDACS getTrafficDecodeConfiguration(VoiceChannelGrant message)
     {
         DecodeConfigEDACS config = new DecodeConfigEDACS();
-
-        if(mDecodeConfig != null)
-        {
-            config.setLcnFrequencies(mDecodeConfig.getLcnFrequencies());
-            config.setVoiceMode(mDecodeConfig.resolveVoiceMode(message.isDigital()));
-            config.setProVoiceVoiceMarker(mDecodeConfig.getProVoiceVoiceMarker());
-        }
-        else
-        {
-            config.setVoiceMode(message.isDigital() ? VoiceMode.PROVOICE : VoiceMode.ANALOG);
-        }
-
+        config.setVoiceMode(mDecodeConfig.resolveVoiceMode(message.isDigital()));
+        config.setProVoiceVoiceMarker(mDecodeConfig.getProVoiceVoiceMarker());
         return config;
     }
 
@@ -500,16 +432,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     {
         mStopped = false;
 
-        //A stop empties the pool, and only the traffic channels that were in use return to it as they stop.  Every
-        //traffic channel that is not in use is available again.
-        for(Channel channel : mManagedTrafficChannels)
-        {
-            if(!mAvailableTrafficChannelSet.contains(channel) && !mAllocatedTrafficChannelMap.containsValue(channel))
-            {
-                offerAvailableTrafficChannel(channel);
-            }
-        }
-
         if(mStaleCallMonitorFuture == null || mStaleCallMonitorFuture.isCancelled())
         {
             mStaleCallMonitorFuture = ThreadPool.SCHEDULED.scheduleAtFixedRate(this::checkStaleCalls,
@@ -526,16 +448,9 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             mStaleCallMonitorFuture = null;
         }
 
-        //Stopped before the traffic channels are told to stop, and with no call left waiting for one of them.  A
-        //traffic channel can report that it has stopped while it is being told to, and a call that was waiting for
-        //it would then start a traffic channel that nothing is left to stop.
+        //No call starts a traffic channel after the stop, and none is left waiting for one
         mStopped = true;
         mPendingChannelGrantMap.clear();
-        mAvailableTrafficChannelQueue.clear();
-        mAvailableTrafficChannelSet.clear();
-
-        //Each traffic channel is stopping until it reports that it has stopped.  A call on its LCN after a start
-        //waits for it.
         mStoppingSet.addAll(mAllocatedTrafficChannelMap.keySet());
         mPendingTeardownSet.addAll(mAllocatedTrafficChannelMap.keySet());
         List<Channel> channels = new ArrayList<>(mAllocatedTrafficChannelMap.values());
@@ -574,8 +489,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
                 if(event != null)
                 {
-                    //The traffic channel may have reported the end of the voice, or the channel drop, after the
-                    //last activity.  The end does not move back.
+                    //The traffic channel may have reported the end of the voice after the last activity
                     event.end(Math.max(lastActivityTimestamp, event.getTimeEnd()));
                     broadcast(event);
                 }
@@ -617,13 +531,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
-     * Finds the working channel and call event that a traffic channel reports its activity for.  The traffic channel
-     * reports to this manager so that the control channel and the traffic channel share one call event.
-     *
-     * A report counts only from the traffic channel that is allocated to the working channel, and not once that one
-     * is stopping: the site dropped the channel, another call took it, or the control channel stopped.  By then its
-     * call has ended, and what it decodes may be the next call's.  A report from a traffic channel that has stopped
-     * is for a call that is gone, and must not be taken for the call that followed on the working channel.
+     * Finds the working channel and call event that a traffic channel reports its activity for.  A traffic channel
+     * that is not allocated, or that is stopping, has none: its call has ended.
      * @param trafficChannel that reports
      * @return working channel and its call event, or null
      */
@@ -642,8 +551,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
     /**
      * Updates the call event for a traffic channel that decoded voice.  Voice keeps the call alive as a control
-     * channel update does, so that a call that still carries voice is not ended, and its traffic channel stopped,
-     * when the control channel fades.  Voice revives a call that had gone quiet.
+     * channel update does.
      * @param trafficChannel that decoded the voice
      * @param timestamp of the voice message
      */
@@ -749,59 +657,20 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     private void addEndedCall(EDACSChannel edacsChannel, IdentifierCollection identifierCollection, long timestamp)
     {
-        List<EndedCall> endedCalls = mEndedCallMap.computeIfAbsent(edacsChannel, channel -> new ArrayList<>());
-        endedCalls.removeIf(endedCall -> timestamp - endedCall.timestamp() > ENDED_CALL_UPDATE_HOLDOFF_MS);
-        endedCalls.add(new EndedCall(getIdentifier(identifierCollection, Role.TO),
+        mEndedCallMap.put(edacsChannel, new EndedCall(getIdentifier(identifierCollection, Role.TO),
             getIdentifier(identifierCollection, Role.FROM), timestamp));
     }
 
     /**
-     * Indicates if the identifiers of a message are the ones of a call that ended on the working channel within the
-     * hold-off time.  Forgets the calls that ended before it.
+     * Indicates if the identifiers of a message are the ones of the call that ended on the working channel within
+     * the hold-off time.
      */
     private boolean isEndedCall(EDACSChannel edacsChannel, IdentifierCollection identifierCollection, long timestamp)
     {
-        List<EndedCall> endedCalls = mEndedCallMap.get(edacsChannel);
+        EndedCall endedCall = mEndedCallMap.get(edacsChannel);
 
-        if(endedCalls == null)
-        {
-            return false;
-        }
-
-        endedCalls.removeIf(endedCall -> timestamp - endedCall.timestamp() > ENDED_CALL_UPDATE_HOLDOFF_MS);
-
-        if(endedCalls.isEmpty())
-        {
-            mEndedCallMap.remove(edacsChannel);
-            return false;
-        }
-
-        for(EndedCall endedCall : endedCalls)
-        {
-            if(isSameCall(identifierCollection, endedCall.to(), endedCall.from()))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Forgets that a call ended on the working channel.  Only the call with the same calling radio is forgotten: a
-     * call that names no radio must not clear the way for the trailing updates of the calls that named one.
-     */
-    private void removeEndedCall(EDACSChannel edacsChannel, IdentifierCollection identifierCollection)
-    {
-        List<EndedCall> endedCalls = mEndedCallMap.get(edacsChannel);
-
-        if(endedCalls != null)
-        {
-            Identifier to = getIdentifier(identifierCollection, Role.TO);
-            Identifier from = getIdentifier(identifierCollection, Role.FROM);
-            endedCalls.removeIf(endedCall -> Objects.equals(endedCall.to(), to) &&
-                Objects.equals(endedCall.from(), from));
-        }
+        return endedCall != null && timestamp - endedCall.timestamp() <= ENDED_CALL_UPDATE_HOLDOFF_MS &&
+            isSameCall(identifierCollection, endedCall.to(), endedCall.from());
     }
 
     /**
@@ -877,9 +746,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         {
             Channel channel = channelEvent.getChannel();
 
-            //Channel events for every channel arrive here, on the thread of whichever channel is starting or
-            //stopping.  Only take the manager's lock for one of this manager's traffic channels: a thread that is
-            //starting an unrelated channel must not wait for a lock that is held while this manager starts a call.
+            //Channel events for every channel arrive here.  The lock is only taken for this manager's own traffic
+            //channels.
             if(channel.isTrafficChannel() && mManagedTrafficChannels.contains(channel) &&
                 (channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP ||
                  channelEvent.getEvent() == ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED))
@@ -904,15 +772,11 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                     {
                         PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(toRemove);
                         clearCompletedChannelState(toRemove);
-                        offerAvailableTrafficChannel(channel);
+                        mAvailableTrafficChannelQueue.add(channel);
 
                         DecodeEvent event = mChannelGrantEventMap.remove(toRemove);
 
-                        //The event ends at the last control channel update or voice of the call, or where the
-                        //traffic channel reported the end of the voice.  Ending it here would add the time the
-                        //channel took to stop, up to the teardown time.  A call that was only ever assigned, with
-                        //no update or voice after it, has no end time.  This is the last broadcast of the event,
-                        //and updates are not all broadcast, so it is the one that is sure to carry the end time.
+                        //The event keeps the end time of its last activity.  This is its last broadcast.
                         if(event != null)
                         {
                             broadcast(event);
@@ -934,11 +798,10 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                         mAllocatedTrafficChannelMap.remove(rejected);
                         mStoppingSet.remove(rejected);
                         PendingChannelGrant pendingGrant = mPendingChannelGrantMap.remove(rejected);
-                        offerAvailableTrafficChannel(channel);
+                        mAvailableTrafficChannelQueue.add(channel);
 
-                        //Leave the call event and its timestamps in place so that the updates that follow for
-                        //this call update the event instead of creating another.  The stale call check ends
-                        //the event.
+                        //The call event stays, so that the updates that follow for this call do not create another.
+                        //The stale call check ends it.
                         DecodeEvent event = mChannelGrantEventMap.get(rejected);
 
                         if(event != null)

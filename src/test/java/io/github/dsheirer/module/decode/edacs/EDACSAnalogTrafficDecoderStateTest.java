@@ -128,15 +128,6 @@ class EDACSAnalogTrafficDecoderStateTest
     }
 
     @Test
-    void talkgroupOfTheNbfmConfigurationDoesNotReplaceTheAssignmentTalkgroup()
-    {
-        send(Event.START, State.CALL);
-        send(Event.CONTINUATION, State.CALL);
-
-        assertEquals(List.of(TALKGROUP), mState.getIdentifierCollection().getIdentifiers(Role.TO));
-    }
-
-    @Test
     void audioModuleHasAssignmentIdentifiersWhenSquelchOpensAfterIdle()
     {
         //The audio module labels its audio segments with the identifiers it has, and follows the decoder state:

@@ -39,6 +39,15 @@ public class EDACSTalkgroup extends TalkgroupIdentifier
         super(value, Role.TO);
     }
 
+    /**
+     * Every value is a talkgroup: 0 is the system all call.
+     */
+    @Override
+    public boolean isValid()
+    {
+        return true;
+    }
+
     @Override
     public Protocol getProtocol()
     {

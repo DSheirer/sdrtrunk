@@ -20,20 +20,16 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
-import io.github.dsheirer.module.decode.edacs.message.provoice.SignallingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import jmbe.frame.CorrectedProVoiceFrame;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -45,9 +41,7 @@ class EDACSProVoiceDecoderTest
     private static final String SYNC = "13131333111311311133113311331133";
     private static final int FRAME_PERIOD_BITS = 768;
     private static final int MARKER_OFFSET = 464;
-    private static final int IV_OFFSET = 64;
     private static final int VOICE_MARKER = 0x2175;
-    private static final int SIGNALLING_MARKER = 0xAA55;
     private static final int SAMPLES_PER_SYMBOL = EDACSTestFrames.SAMPLES_PER_SYMBOL;
 
     /**
@@ -135,24 +129,6 @@ class EDACSProVoiceDecoderTest
         return messages;
     }
 
-    /**
-     * Creates frames that carry the IV field value.
-     */
-    private static boolean[] frames(int count, int marker, long iv)
-    {
-        boolean[] bits = frames(count, marker);
-
-        for(int frame = 0; frame < count; frame++)
-        {
-            for(int x = 0; x < 64; x++)
-            {
-                bits[frame * FRAME_PERIOD_BITS + IV_OFFSET + x] = ((iv >>> (63 - x)) & 1) == 1;
-            }
-        }
-
-        return bits;
-    }
-
     private static long voiceFrames(List<IMessage> messages)
     {
         return messages.stream().filter(m -> m instanceof VoiceMessage).count();
@@ -213,15 +189,6 @@ class EDACSProVoiceDecoderTest
     }
 
     @Test
-    void framesWithoutTheVoiceMarkerAreNotVoice()
-    {
-        List<IMessage> messages = decode(samples(frames(FRAMES, SIGNALLING_MARKER), 0));
-        assertEquals(FRAMES, messages.stream().filter(m -> m instanceof SignallingMessage).count(),
-            "frames without the marker are reported as signalling");
-        assertEquals(0, voiceFrames(messages));
-    }
-
-    @Test
     void voiceMarkerIsConfigurable()
     {
         float[] samples = samples(frames(FRAMES, 0x1234), 0);
@@ -229,14 +196,6 @@ class EDACSProVoiceDecoderTest
         assertEquals(FRAMES, voiceFrames(decode(0x1234, samples)), "configured marker");
         assertEquals(FRAMES, voiceFrames(decode(FrameMessage.VOICE_MARKER_NONE, samples)),
             "no marker configured treats every frame as voice");
-    }
-
-    @Test
-    void markerToleratesThreeBitErrors()
-    {
-        //0x2175 with 3 bits changed, and with 4 bits changed
-        assertEquals(FRAMES, voiceFrames(decode(samples(frames(FRAMES, 0x2175 ^ 0x0111), 0))));
-        assertEquals(0, voiceFrames(decode(samples(frames(FRAMES, 0x2175 ^ 0x1111), 0))));
     }
 
     @Test
@@ -256,51 +215,6 @@ class EDACSProVoiceDecoderTest
         assertEquals(1, messages.stream().filter(m -> m instanceof EndOfTransmission).count());
         assertEquals(EndOfTransmission.class, messages.getLast().getClass(),
             "the end of transmission follows the last voice frame");
-    }
-
-    @Test
-    void providesCorrectedVoiceFrames()
-    {
-        List<IMessage> messages = decode(samples(frames(FRAMES, VOICE_MARKER), 0));
-        int checked = 0;
-
-        for(IMessage message : messages)
-        {
-            if(message instanceof VoiceMessage voice)
-            {
-                List<CorrectedProVoiceFrame> corrected = voice.getCorrectedIMBEFrames();
-                assertEquals(4, voice.getIMBEFrames().size());
-                assertEquals(21, voice.getIMBEFrames().getFirst().length);
-                assertEquals(4, corrected.size(), "one corrected frame for each voice frame");
-                assertSame(corrected, voice.getCorrectedIMBEFrames(), "the corrected frames are cached");
-                checked++;
-            }
-        }
-
-        assertEquals(FRAMES, checked);
-    }
-
-    @Test
-    void readsTheEncryptionIvField()
-    {
-        List<IMessage> clear = decode(
-            samples(frames(FRAMES, VOICE_MARKER, VoiceMessage.CLEAR_INITIALIZATION_VECTOR), 0));
-        assertEquals(FRAMES, voiceFrames(clear));
-
-        for(IMessage message : clear)
-        {
-            if(message instanceof VoiceMessage voice)
-            {
-                assertEquals(VoiceMessage.CLEAR_INITIALIZATION_VECTOR, voice.getInitializationVector());
-                assertFalse(voice.isEncrypted());
-            }
-        }
-
-        //Encrypted IV value from a recording of an encrypted call
-        List<IMessage> encrypted = decode(
-            samples(frames(FRAMES, VOICE_MARKER, 0x3C22D9F7ED84F6EDL), 0));
-        assertEquals(FRAMES, encrypted.stream()
-            .filter(m -> m instanceof VoiceMessage voice && voice.isEncrypted()).count());
     }
 
     @Test

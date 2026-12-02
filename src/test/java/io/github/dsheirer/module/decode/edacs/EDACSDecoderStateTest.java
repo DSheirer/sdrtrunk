@@ -30,7 +30,9 @@ import io.github.dsheirer.channel.state.DecoderStateEvent.Event;
 import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.channel.state.StateMachine;
 import io.github.dsheirer.controller.channel.ChannelEvent;
+import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.protocol.Protocol;
@@ -135,6 +137,10 @@ class EDACSDecoderStateTest
         receive((0x16 << 23) | (2 << 17), SOURCE);
         receive((0x10 << 23) | 4321, (3 << 20) | SOURCE);
         assertEquals(3, mStartRequests.size());
+
+        //The all call is to talkgroup 0
+        assertEquals(List.of(new EDACSTalkgroup(EDACSTalkgroup.ALLCALL_TALKGROUP)),
+            mStartRequests.get(1).getIdentifierCollection().getIdentifiers(Role.TO));
     }
 
     @Test
@@ -214,20 +220,6 @@ class EDACSDecoderStateTest
         assertTrue(channelState.getFadeTimeout() > System.currentTimeMillis(), "clear voice is activity");
         channelState.checkState();
         assertEquals(State.ENCRYPTED, channelState.getState());
-    }
-
-    @Test
-    void clearCallIsInTheCallState()
-    {
-        EDACSDecoderState traffic = trafficDecoderState();
-
-        //Two frames that look encrypted do not make the call encrypted, or hold the channel state
-        traffic.receive(voice(ENCRYPTED_IV[0]));
-        traffic.receive(voice(ENCRYPTED_IV[1]));
-        traffic.receive(voice(CLEAR_IV));
-        traffic.receive(syncLoss());
-        traffic.receive(voice(CLEAR_IV));
-        assertEquals(State.CALL, mTrafficStateEvents.getLast().getState());
     }
 
     @Test

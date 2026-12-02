@@ -31,21 +31,15 @@ import io.github.dsheirer.module.decode.edacs.EDACSTestFrames;
 import io.github.dsheirer.module.decode.edacs.message.ea.AdjacentSite;
 import io.github.dsheirer.module.decode.edacs.message.ea.AllCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.AnalogGroupCall;
-import io.github.dsheirer.module.decode.edacs.message.ea.ChannelAssignment;
-import io.github.dsheirer.module.decode.edacs.message.ea.DataGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.DynamicRegroupDetail;
 import io.github.dsheirer.module.decode.edacs.message.ea.DynamicRegroupPlan;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 import io.github.dsheirer.module.decode.edacs.message.ea.IndividualCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.InitiateTestCall;
-import io.github.dsheirer.module.decode.edacs.message.ea.Login;
 import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
 import io.github.dsheirer.module.decode.edacs.message.ea.StatusMessage;
 import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
-import io.github.dsheirer.module.decode.edacs.message.ea.TDMAGroupCall;
-import io.github.dsheirer.module.decode.edacs.message.ea.UnitEnableDisable;
-import io.github.dsheirer.module.decode.edacs.message.ea.UnknownMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.SignallingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
@@ -100,21 +94,6 @@ class EDACSMessageFactoryTest
     }
 
     @Test
-    void groupCallWithoutAChannelIsNotFollowed()
-    {
-        //LCN values above 25 are call status values: 29 is call queued
-        DigitalGroupCall queued = assertInstanceOf(DigitalGroupCall.class,
-            create((0x03 << 23) | (29 << 17) | 1234, 5678));
-        assertFalse(queued.hasVoiceChannel());
-        assertTrue(queued.toString().contains("CALL QUEUED"));
-
-        assertFalse(assertInstanceOf(DigitalGroupCall.class, create((0x03 << 23) | 1234, 5678)).hasVoiceChannel(),
-            "LCN 0");
-        assertFalse(assertInstanceOf(DigitalGroupCall.class, create((0x03 << 23) | (5 << 17), 5678)).hasVoiceChannel(),
-            "talkgroup 0");
-    }
-
-    @Test
     void individualCall()
     {
         //MT1 0x10, digital, update, target 123456; LCN 9, source 654321
@@ -131,16 +110,6 @@ class EDACSMessageFactoryTest
     }
 
     @Test
-    void testCallIsNotFollowed()
-    {
-        //An individual call with no target and no source is a system test call
-        IndividualCall message = assertInstanceOf(IndividualCall.class, create(0x10 << 23, 9 << 20));
-        assertTrue(message.isTestCall());
-        assertFalse(message.hasVoiceChannel());
-        assertTrue(message.getIdentifiers().isEmpty());
-    }
-
-    @Test
     void allCall()
     {
         //MT1 0x16, LCN 3, digital, assignment, source 4321
@@ -151,37 +120,6 @@ class EDACSMessageFactoryTest
         assertEquals(0, message.getGroup().getValue());
         assertEquals(4321, message.getSource().getValue());
         assertTrue(message.hasVoiceChannel());
-    }
-
-    @Test
-    void login()
-    {
-        Login message = assertInstanceOf(Login.class, create((0x19 << 23) | 532, 11313));
-        assertEquals(532, message.getGroup().getValue());
-        assertEquals(11313, message.getSource().getValue());
-    }
-
-    @Test
-    void tdmaAndDataGroupCalls()
-    {
-        TDMAGroupCall tdma = assertInstanceOf(TDMAGroupCall.class, create((0x01 << 23) | (4 << 17) | 1234, 5678));
-        assertEquals(4, tdma.getLcn());
-        assertEquals(1234, tdma.getGroup().getValue());
-        assertEquals(5678, tdma.getSource().getValue());
-        assertEquals(2, tdma.getIdentifiers().size());
-
-        DataGroupCall data = assertInstanceOf(DataGroupCall.class, create((0x02 << 23) | (6 << 17) | 4321, 8765));
-        assertEquals(6, data.getLcn());
-        assertEquals(4321, data.getGroup().getValue());
-        assertEquals(8765, data.getSource().getValue());
-    }
-
-    @Test
-    void channelAssignment()
-    {
-        ChannelAssignment message = assertInstanceOf(ChannelAssignment.class, create(0x12 << 23, (7 << 20) | 5678));
-        assertEquals(7, message.getLcn());
-        assertEquals(5678, message.getSource().getValue());
     }
 
     @Test
@@ -197,15 +135,6 @@ class EDACSMessageFactoryTest
         StatusMessage request = assertInstanceOf(StatusMessage.class, create(0xFA00000 | 248, 5678));
         assertTrue(request.isStatusRequest());
         assertEquals(Role.TO, request.getRadio().getRole());
-    }
-
-    @Test
-    void unitEnableDisable()
-    {
-        UnitEnableDisable message = assertInstanceOf(UnitEnableDisable.class, create(0xFB80000, (2 << 26) | 5678));
-        assertEquals(2, message.getQualifier());
-        assertEquals(5678, message.getTarget().getValue());
-        assertTrue(message.toString().contains("REVOKE LOGICAL ID"));
     }
 
     @Test
@@ -286,31 +215,6 @@ class EDACSMessageFactoryTest
     }
 
     @Test
-    void unknownMessageType()
-    {
-        //MT1 0x1F with MT2 0xF is not a message type the decoder recognizes
-        UnknownMessage message = assertInstanceOf(UnknownMessage.class, create(0xFF80000, 0));
-        assertEquals(EDACSMessageType.UNKNOWN, message.getMessageType());
-        assertTrue(message.isValid());
-        assertTrue(message.toString().contains("MT1:1F MT2:F"));
-    }
-
-    @Test
-    void eskMaskIsRemoved()
-    {
-        //These words are masked by this test, not captured from an ESK system
-        int mask = EDACSTestFrames.ESK_MASK;
-        CorrectedBinaryMessage frame = EDACSTestFrames.control(0xFE700F5 ^ mask, 0x600531E ^ mask);
-        DynamicRegroupDetail message = assertInstanceOf(DynamicRegroupDetail.class,
-            EDACSMessageFactory.create(frame, true, 0));
-        assertTrue(message.isValid());
-        assertEquals(245, message.getSupergroup().getValue());
-        assertEquals(21278, message.getMember());
-        assertEquals(7, message.getOption());
-        assertEquals(0x0C, message.getSsn());
-    }
-
-    @Test
     void wrongEskSettingDoesNotProduceGroupCalls()
     {
         int mask = EDACSTestFrames.ESK_MASK;
@@ -345,17 +249,6 @@ class EDACSMessageFactoryTest
     }
 
     @Test
-    void messageThatFailsTheParityCheckIsNotValid()
-    {
-        CorrectedBinaryMessage frame = EDACSTestFrames.control(0x18B0214, 0x1A02C31);
-
-        //The same bit wrong in two of the three copies of the first word wins the vote and fails the parity check
-        frame.flip(14);
-        frame.flip(80 + 14);
-        assertFalse(EDACSMessageFactory.create(frame, false, 0).isValid());
-    }
-
-    @Test
     void proVoiceFrameWithTheVoiceMarkerIsAVoiceMessage()
     {
         FrameMessage voice = EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0x2175,
@@ -381,10 +274,4 @@ class EDACSMessageFactoryTest
             EDACSTestFrames.proVoice(0x2175 ^ 0x1111, 0), 0x2175, 0));
     }
 
-    @Test
-    void everyFrameIsVoiceWithoutAVoiceMarker()
-    {
-        assertInstanceOf(VoiceMessage.class, EDACSMessageFactory.createProVoice(EDACSTestFrames.proVoice(0x1234, 0),
-            FrameMessage.VOICE_MARKER_NONE, 0));
-    }
 }

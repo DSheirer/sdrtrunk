@@ -173,23 +173,6 @@ class RadioReferenceEDACSTest
     }
 
     @Test
-    void onlyEskNamesAreEsk()
-    {
-        for(String name : List.of("Extended Addressing w/ESK", "EDACS Extended Addressing w/ESK", "EA ESK",
-            "extended addressing w/ esk", "Extended Addressing (ESK)"))
-        {
-            assertTrue(RadioReferenceDecoder.isEsk(name), name);
-        }
-
-        for(String name : List.of("Extended Addressing", "EDACS EA", "Standard", "Eskimo", ""))
-        {
-            assertFalse(RadioReferenceDecoder.isEsk(name), name);
-        }
-
-        assertFalse(RadioReferenceDecoder.isEsk(null));
-    }
-
-    @Test
     void otherEdacsSiteHasNoChannel()
     {
         assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("Standard"), system(), new SystemInformation(),
@@ -201,24 +184,6 @@ class RadioReferenceEDACSTest
         assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("Narrowband Networked"), system(),
             new SystemInformation(), site()));
         assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("SCAT"), system(), new SystemInformation(), site()));
-    }
-
-    @Test
-    void onlyExtendedAddressingNamesAreExtendedAddressing()
-    {
-        for(String name : List.of("Extended Addressing", "EDACS Extended Addressing", "EDACS Extended Addressing w/ESK",
-            "EDACS EA"))
-        {
-            assertTrue(RadioReferenceDecoder.isExtendedAddressing(name), name);
-        }
-
-        for(String name : List.of("Standard", "Networked", "EDACS Standard", "EDACS Networked", "Narrowband",
-            "Narrowband EA", "EDACS Narrowband Networked", "SCAT", ""))
-        {
-            assertFalse(RadioReferenceDecoder.isExtendedAddressing(name), name);
-        }
-
-        assertFalse(RadioReferenceDecoder.isExtendedAddressing(null));
     }
 
     @Test

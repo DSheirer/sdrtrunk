@@ -29,20 +29,19 @@ import io.github.dsheirer.identifier.IdentifierUpdateNotification;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.settings.Settings;
+import io.github.dsheirer.util.ByteUtil;
 
 /**
  * Records EDACS ProVoice IMBE 7100 voice frames as MBE call sequences.  Each voice frame is recorded as the 21 bytes
  * that the JMBE PROVOICE codec uses: see VoiceMessage.getIMBEFrames().
  *
  * A ProVoice frame does not identify the talkgroup or the radio.  The control channel does, and the traffic
- * channel's identifiers are received as identifier updates.  There is one call sequence for each traffic
- * channel, written when the channel stops.  The traffic channel manager starts another traffic channel when the
- * control channel assigns the working channel to another radio, so that the sequence is one call from one radio.
- * It can't do that for a radio that the control channel did not name, or while the control channel is not decoded.
- * A sequence that has an encrypted transmission is marked encrypted as a whole.
+ * channel's identifiers are received as identifier updates.  There is one call sequence for each transmission.
  *
  * An encrypted call sequence is marked encrypted, and each ProVoice frame's 64-bit encryption initialization vector is
  * written as the message indicator of the first of its 4 voice frames.  The ProVoice algorithm and key ID are not
@@ -79,6 +78,10 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder i
         if(message instanceof VoiceMessage voice)
         {
             process(voice);
+        }
+        else if(message instanceof SyncLossMessage || message instanceof EndOfTransmission)
+        {
+            flush();
         }
     }
 
@@ -128,7 +131,7 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder i
 
         for(byte[] frame : message.getIMBEFrames())
         {
-            VoiceFrame voiceFrame = new VoiceFrame(timestamp, toHex(frame));
+            VoiceFrame voiceFrame = new VoiceFrame(timestamp, ByteUtil.toHexString(frame));
 
             if(first && message.isEncrypted())
             {
@@ -150,15 +153,5 @@ public class EDACSProVoiceCallSequenceRecorder extends MBECallSequenceRecorder i
         }
 
         mEncryptionTracker.reset();
-    }
-
-    private static String toHex(byte[] bytes)
-    {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for(byte b : bytes)
-        {
-            sb.append(String.format("%02X", b & 0xFF));
-        }
-        return sb.toString();
     }
 }
