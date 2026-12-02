@@ -40,7 +40,7 @@ public class EncryptionParameters extends FullLCMessage
             38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55};
     private static final int[] DESTINATION_GROUP = new int[]{56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
             71, 72, 73, 74, 75, 76, 77, 78, 79};
-    //CRC-CCITT with 0x9696 initial fill, bits: 80-95
+    //CRC-CCITT with the PI header data type CRC mask 0x6969 (ETSI TS 102 361-1 B.3.12), bits: 80-95
 
     private DMRTalkgroup mTalkgroup;
     private List<Identifier> mIdentifiers;
@@ -54,7 +54,7 @@ public class EncryptionParameters extends FullLCMessage
     public EncryptionParameters(CorrectedBinaryMessage message, long timestamp, int timeslot)
     {
         super(message, timestamp, timeslot);
-        int bitErrors = CRCDMR.correctCCITT80(message, 0, 80, 0x9696);
+        int bitErrors = CRCDMR.correctCCITT80(message, 0, 80, 0x6969);
         setValid(bitErrors < 2);
     }
 

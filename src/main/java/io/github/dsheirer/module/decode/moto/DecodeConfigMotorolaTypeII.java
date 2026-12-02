@@ -1,0 +1,154 @@
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+
+package io.github.dsheirer.module.decode.moto;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
+import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.moto.type.BandplanType;
+import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
+
+/**
+ * Decode configuration for Motorola Type II (SmartNet/SmartZone) trunking systems.
+ */
+public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
+{
+    public static final int CHANNEL_ROTATION_DELAY_MINIMUM_MS = 500;
+    public static final int CHANNEL_ROTATION_DELAY_DEFAULT_MS = 500;
+    public static final int CHANNEL_ROTATION_DELAY_MAXIMUM_MS = 2000;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT = 4;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM = 1;
+    public static final int TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM = 16;
+    public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
+
+    private BandplanType mBandplanType = BandplanType.EIGHT_HUNDRED_REBANDED;
+    private double mObtBaseFrequency;
+    private double mObtSpacing;
+    private int mObtOffset;
+    private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
+    private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
+
+    /**
+     * Constructs an instance
+     */
+    public DecodeConfigMotorolaTypeII()
+    {
+    }
+
+    @JacksonXmlProperty(isAttribute = true, localName = "type", namespace = "http://www.w3.org/2001/XMLSchema-instance")
+    public DecoderType getDecoderType()
+    {
+        return DecoderType.MOTOROLA_TYPE_II;
+    }
+
+    /**
+     * Band plan of the system
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "bandplan_type")
+    public BandplanType getBandplanType()
+    {
+        return mBandplanType;
+    }
+
+    public void setBandplanType(BandplanType bandplanType)
+    {
+        mBandplanType = bandplanType != null ? bandplanType : BandplanType.EIGHT_HUNDRED_REBANDED;
+    }
+
+    /**
+     * Frequency, in MHz, of the lowest channel number of an other band trunking (OBT) system.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "obt_base_frequency")
+    public double getObtBaseFrequency()
+    {
+        return mObtBaseFrequency;
+    }
+
+    public void setObtBaseFrequency(double obtBaseFrequency)
+    {
+        mObtBaseFrequency = obtBaseFrequency;
+    }
+
+    /**
+     * Channel spacing, in kHz, of an other band trunking (OBT) system.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "obt_spacing")
+    public double getObtSpacing()
+    {
+        return mObtSpacing;
+    }
+
+    public void setObtSpacing(double obtSpacing)
+    {
+        mObtSpacing = obtSpacing;
+    }
+
+    /**
+     * Lowest channel number of an other band trunking (OBT) system, which is the channel at the base frequency.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "obt_offset")
+    public int getObtOffset()
+    {
+        return mObtOffset;
+    }
+
+    public void setObtOffset(int obtOffset)
+    {
+        mObtOffset = obtOffset;
+    }
+
+    /**
+     * Number of traffic channels that can follow calls at the same time
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "traffic_channel_pool_size")
+    public int getTrafficChannelPoolSize()
+    {
+        return mTrafficChannelPoolSize;
+    }
+
+    public void setTrafficChannelPoolSize(int poolSize)
+    {
+        mTrafficChannelPoolSize = Math.clamp(poolSize, TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM,
+            TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM);
+    }
+
+    /**
+     * De-emphasis applied to analog voice on the traffic channels.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "analog_deemphasis")
+    public AnalogDeemphasis getAnalogDeemphasis()
+    {
+        return mAnalogDeemphasis;
+    }
+
+    public void setAnalogDeemphasis(AnalogDeemphasis deemphasis)
+    {
+        mAnalogDeemphasis = deemphasis != null ? deemphasis : ANALOG_DEEMPHASIS_DEFAULT;
+    }
+
+    @JsonIgnore
+    @Override
+    public ChannelSpecification getChannelSpecification()
+    {
+        return new ChannelSpecification(25000.0, 12500, 6000.0, 7000.0);
+    }
+}

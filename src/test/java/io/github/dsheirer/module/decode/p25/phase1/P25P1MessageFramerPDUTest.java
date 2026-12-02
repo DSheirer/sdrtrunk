@@ -543,7 +543,7 @@ public class P25P1MessageFramerPDUTest
             block.load(ConfirmedDataBlock.PAYLOAD_START + x * 8, 8, octets[x] & 0xFF);
         }
 
-        int crc = 0;
+        int crc = 0x1FF;
 
         for(int x = block.nextSetBit(0); x >= 0 && x < 144; x = block.nextSetBit(x + 1))
         {

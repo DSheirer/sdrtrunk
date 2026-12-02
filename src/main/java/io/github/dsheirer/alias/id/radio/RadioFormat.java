@@ -40,6 +40,8 @@ public enum RadioFormat
     FLEX("**********", 1, Integer.MAX_VALUE, "1 to 2,147,483,647",
         "<html>FLEX capcode valid range is 1 to 2,147,483,647", Labels.CAPCODE),
     MDC1200("*****", 1, 0xFFFF, "1 to 65,535", "MDC-1200 valid range is 1 to 65,535"),
+    MOTOROLA_TYPE_II("*****", 0, 0xFFFF, "0 to 65,535",
+        "<html>Motorola Type II radio id valid range is 0 to 65,535"),
     NXDN("*****", 1, 0xFFFF, "1 to 65,535", "NXDN valid range is 1 to 65,535"),
     PASSPORT("********", 0, 0x7FFFFF, "0 to 8,388,607",
         "<html>PASSPORT valid range is 0 to 8,388,607"),
@@ -153,6 +155,8 @@ public enum RadioFormat
                 return FLEX;
             case MDC1200:
                 return MDC1200;
+            case MOTOROLA_TYPE_II:
+                return MOTOROLA_TYPE_II;
             case NXDN:
                 return NXDN;
             case PASSPORT:
