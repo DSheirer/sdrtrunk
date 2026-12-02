@@ -285,6 +285,12 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processMacMessage(MacMessage message)
     {
+        //Receivers that don't support the protection method discard protected MAC PDUs (TIA-102.BBAD-A 4.3)
+        if(message.isProtected())
+        {
+            return;
+        }
+
         MacPduType macPduType = message.getMacPduType();
 
         switch(macPduType)
