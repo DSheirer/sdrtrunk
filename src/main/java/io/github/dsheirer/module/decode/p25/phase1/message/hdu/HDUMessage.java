@@ -21,7 +21,7 @@ package io.github.dsheirer.module.decode.p25.phase1.message.hdu;
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.edac.Golay18;
-import io.github.dsheirer.edac.ReedSolomon_63_47_17_P25;
+import io.github.dsheirer.edac.ReedSolomonErasureDecoder;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
@@ -73,7 +73,8 @@ public class HDUMessage extends P25P1Message
     private static final int[] RS_HEX_14 = {612, 613, 614, 615, 616, 617};
     private static final int[] RS_HEX_15 = {630, 631, 632, 633, 634, 635};
 
-    private static final ReedSolomon_63_47_17_P25 reedSolomon_63_47_17 = new ReedSolomon_63_47_17_P25();
+    //Reed-Solomon(36,20,17) code protects the header data.  Corrects v errors and e erasures where 2v + e <= 16
+    private static final ReedSolomonErasureDecoder REED_SOLOMON_36_20_17 = ReedSolomonErasureDecoder.p25_36_20_17();
 
     private HeaderData mHeaderData;
 
@@ -115,19 +116,23 @@ public class HDUMessage extends P25P1Message
     private void extractHeaderData()
     {
         //Golay(18,6,8) error detection and correction.  An uncorrectable word is left as received rather than replaced
-        //with a miscorrection, and the Reed-Solomon decode below corrects its hex bits or marks the message invalid.
-        for(int index : GOLAY_WORD_STARTS)
+        //with a miscorrection, and is an erasure for the Reed-Solomon decoder.  Hex bit x is at index 35 - x.
+        int[] erasures = new int[36];
+        int erasureCount = 0;
+
+        for(int x = 0; x < GOLAY_WORD_STARTS.length; x++)
         {
-            Golay18.checkAndCorrect(getMessage(), index);
+            if(Golay18.checkAndCorrect(getMessage(), GOLAY_WORD_STARTS[x]) == 2)
+            {
+                erasures[erasureCount++] = 35 - x;
+            }
         }
 
         /* Reed-Solomon( 36,20,17 ) error detection and correction
          * Check the Reed-Solomon parity bits. The RS decoder expects the link
-         * control data and reed solomon parity hex codewords in reverse order.
-         * The RS(24,12,13) code used by P25 removes the left-hand 47 data hex
-         * words, so we replace them with zeros. */
-        int[] input = new int[63];
-        int[] output = new int[63];
+         * control data and reed solomon parity hex codewords in reverse order. */
+        int[] input = new int[36];
+        int[] output = new int[36];
 
         input[0] = getMessage().getInt(RS_HEX_15);
         input[1] = getMessage().getInt(RS_HEX_14);
@@ -166,18 +171,9 @@ public class HDUMessage extends P25P1Message
         input[33] = getMessage().getInt(CW_HEX_2);
         input[34] = getMessage().getInt(CW_HEX_1);
         input[35] = getMessage().getInt(CW_HEX_0);
-        /* indexes 36 - 62 are defaulted to zero */
 
-        boolean irrecoverableErrors;
-
-        try
-        {
-            irrecoverableErrors = reedSolomon_63_47_17.decode(input, output);
-        }
-        catch(Exception e)
-        {
-            irrecoverableErrors = true;
-        }
+        boolean irrecoverableErrors = REED_SOLOMON_36_20_17.decodeWithErasureFallback(input, output, erasures,
+            erasureCount);
 
         BinaryMessage binaryMessage = new BinaryMessage(120);
 
@@ -185,11 +181,7 @@ public class HDUMessage extends P25P1Message
 
         for(int x = 35; x >= 16; x--)
         {
-            if(output[x] != -1)
-            {
-                binaryMessage.load(pointer, 6, output[x]);
-            }
-
+            binaryMessage.load(pointer, 6, output[x]);
             pointer += 6;
         }
 

@@ -23,7 +23,7 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.channel.IBandChannelDescriptor;
 import io.github.dsheirer.edac.Hamming10;
-import io.github.dsheirer.edac.ReedSolomon_24_12_13_P25;
+import io.github.dsheirer.edac.ReedSolomonErasureDecoder;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
@@ -87,8 +87,8 @@ public class LDU1Message extends LDUMessage implements IFrequencyBandReceiver
     private static final IntField RS_HEX_10 = IntField.length6(1228);
     private static final IntField RS_HEX_11 = IntField.length6(1238);
 
-    //Reed-Solomon(24,12,13) code protects the link control word.  Maximum correctable errors are: floor(13/2) = 6
-    private static final ReedSolomon_24_12_13_P25 REED_SOLOMON_24_12_13_P25 = new ReedSolomon_24_12_13_P25();
+    //Reed-Solomon(24,12,13) code protects the link control word.  Corrects v errors and e erasures where 2v + e <= 12
+    private static final ReedSolomonErasureDecoder REED_SOLOMON_24_12_13 = ReedSolomonErasureDecoder.p25_24_12_13();
 
     private LinkControlWord mLinkControlWord;
     private List<Identifier> mIdentifiers;
@@ -135,18 +135,23 @@ public class LDU1Message extends LDUMessage implements IFrequencyBandReceiver
      */
     private void createLinkControlWord()
     {
-        //Perform error detection and a maximum of one bit error correction using Hamming( 10,6,3 )
-        for(int index : GOLAY_WORD_STARTS)
+        //Perform error detection and a maximum of one bit error correction using Hamming( 10,6,3 ).  A word with
+        //detected but uncorrectable errors is an erasure for the Reed-Solomon decoder.  Hex bit x is at index 23 - x.
+        int[] erasures = new int[24];
+        int erasureCount = 0;
+
+        for(int x = 0; x < GOLAY_WORD_STARTS.length; x++)
         {
-            //Attempt to fix any single-bit errors
-            Hamming10.checkAndCorrect(getMessage(), index);
+            if(Hamming10.checkAndCorrect(getMessage(), GOLAY_WORD_STARTS[x]) == 2)
+            {
+                erasures[erasureCount++] = 23 - x;
+            }
         }
 
-        //Perform Reed-Solomon( 24,16,9 ) error detection and correction.  Check the Reed-Solomon parity bits. The RS
-        // decoder expects the code words and reed solomon parity hex codewords in reverse order.  Since this is a
-        // truncated RS(63) codes, we pad the code with zeros
-        int[] input = new int[63];
-        int[] output = new int[63];
+        //Perform Reed-Solomon( 24,12,13 ) error detection and correction.  Check the Reed-Solomon parity bits. The RS
+        // decoder expects the code words and reed solomon parity hex codewords in reverse order.
+        int[] input = new int[24];
+        int[] output = new int[24];
 
         input[0] = getMessage().getInt(RS_HEX_11);
         input[1] = getMessage().getInt(RS_HEX_10);
@@ -173,9 +178,9 @@ public class LDU1Message extends LDUMessage implements IFrequencyBandReceiver
         input[21] = getMessage().getInt(CW_HEX_2);
         input[22] = getMessage().getInt(CW_HEX_1);
         input[23] = getMessage().getInt(CW_HEX_0);
-        /* indexes 24 - 62 are defaulted to zero */
 
-        boolean irrecoverableErrors = REED_SOLOMON_24_12_13_P25.decode(input, output);
+        boolean irrecoverableErrors = REED_SOLOMON_24_12_13.decodeWithErasureFallback(input, output, erasures,
+            erasureCount);
 
         //Transfer error corrected output to a new binary message
         CorrectedBinaryMessage binaryMessage = new CorrectedBinaryMessage(72);
@@ -184,15 +189,7 @@ public class LDU1Message extends LDUMessage implements IFrequencyBandReceiver
 
         for(int x = 23; x >= 12; x--)
         {
-            if(output[x] != -1)
-            {
-                binaryMessage.load(pointer, 6, output[x]);
-            }
-            else
-            {
-                mLog.error("-1 output");
-            }
-
+            binaryMessage.load(pointer, 6, output[x]);
             pointer += 6;
         }
 
@@ -200,7 +197,7 @@ public class LDU1Message extends LDUMessage implements IFrequencyBandReceiver
         mLinkControlWord.setValid(!irrecoverableErrors);
 
         //If we corrected any bit errors, update the original message with the bit error count
-        for(int x = 0; x < 23; x++)
+        for(int x = 0; x < 24; x++)
         {
             if(output[x] != input[x])
             {
