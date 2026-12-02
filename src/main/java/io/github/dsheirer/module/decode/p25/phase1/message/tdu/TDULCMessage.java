@@ -21,7 +21,7 @@ package io.github.dsheirer.module.decode.p25.phase1.message.tdu;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.channel.IBandChannelDescriptor;
 import io.github.dsheirer.edac.Golay24;
-import io.github.dsheirer.edac.ReedSolomon_24_12_13_P25;
+import io.github.dsheirer.edac.ReedSolomonErasureDecoder;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
@@ -58,8 +58,8 @@ public class TDULCMessage extends P25P1Message implements IFrequencyBandReceiver
     public static final int[] RS_HEX_10 = {264, 265, 266, 267, 268, 269};
     public static final int[] RS_HEX_11 = {270, 271, 272, 273, 274, 275};
 
-    //Reed-Solomon(24,12,13) code protects the link control word.  Maximum correctable errors are:  6
-    private static final ReedSolomon_24_12_13_P25 REED_SOLOMON_24_12_13_P25 = new ReedSolomon_24_12_13_P25();
+    //Reed-Solomon(24,12,13) code protects the link control word.  Corrects v errors and e erasures where 2v + e <= 12
+    private static final ReedSolomonErasureDecoder REED_SOLOMON_24_12_13 = ReedSolomonErasureDecoder.p25_24_12_13();
 
     private LinkControlWord mLinkControlWord;
 
@@ -112,20 +112,25 @@ public class TDULCMessage extends P25P1Message implements IFrequencyBandReceiver
      */
     private void createLinkControlWord()
     {
-        //Check the Golay codewords
-        int codewordPointer = 0;
+        //Check the Golay codewords.  Each word carries two hex bits, and a word with detected but uncorrectable errors
+        //makes both hex bits erasures for the Reed-Solomon decoder.  Word x carries hex bits 2x and 2x + 1, at indices
+        //23 - 2x and 22 - 2x.
+        int[] erasures = new int[24];
+        int erasureCount = 0;
 
-        while(codewordPointer < getMessage().size())
+        for(int x = 0; x < 12; x++)
         {
-            int corrected = Golay24.checkAndCorrect(getMessage(), codewordPointer);
-            codewordPointer += 24;
+            if(Golay24.checkAndCorrect(getMessage(), x * 24) == 2)
+            {
+                erasures[erasureCount++] = 23 - (2 * x);
+                erasures[erasureCount++] = 22 - (2 * x);
+            }
         }
 
         //Check the Reed-Solomon parity bits. The RS decoder expects the link control data and reed solomon parity hex
-        // codewords in reverse order. The RS(24,12,13) code used by P25 removes the left-hand 47 data hex words, so we
-        // replace them with zeros. */
-        int[] input = new int[63];
-        int[] output = new int[63];
+        // codewords in reverse order.
+        int[] input = new int[24];
+        int[] output = new int[24];
 
         input[0] = getMessage().getInt(RS_HEX_11);
         input[1] = getMessage().getInt(RS_HEX_10);
@@ -151,9 +156,9 @@ public class TDULCMessage extends P25P1Message implements IFrequencyBandReceiver
         input[21] = getMessage().getInt(LC_HEX_2);
         input[22] = getMessage().getInt(LC_HEX_1);
         input[23] = getMessage().getInt(LC_HEX_0);
-        /* indexes 24 - 62 are defaulted to zero */
 
-        boolean irrecoverableErrors = REED_SOLOMON_24_12_13_P25.decode(input, output);
+        boolean irrecoverableErrors = REED_SOLOMON_24_12_13.decodeWithErasureFallback(input, output, erasures,
+            erasureCount);
 
         //Transfer error corrected output to a new binary message
         CorrectedBinaryMessage binaryMessage = new CorrectedBinaryMessage(72);
@@ -162,11 +167,7 @@ public class TDULCMessage extends P25P1Message implements IFrequencyBandReceiver
 
         for(int x = 23; x >= 12; x--)
         {
-            if(output[x] != -1)
-            {
-                binaryMessage.load(pointer, 6, output[x]);
-            }
-
+            binaryMessage.load(pointer, 6, output[x]);
             pointer += 6;
         }
 
@@ -174,7 +175,7 @@ public class TDULCMessage extends P25P1Message implements IFrequencyBandReceiver
         mLinkControlWord.setValid(!irrecoverableErrors);
 
         //If we corrected any bit errors, update the original message with the bit error count
-        for(int x = 0; x < 23; x++)
+        for(int x = 0; x < 24; x++)
         {
             if(output[x] != input[x])
             {

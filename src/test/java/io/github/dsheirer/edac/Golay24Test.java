@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class Golay24Test
 {
-    private static int encode(int data)
+    public static int encode(int data)
     {
         int checksum = 0;
 

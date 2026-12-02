@@ -80,6 +80,14 @@ import io.github.dsheirer.module.decode.ltrstandard.LTRStandardMessageFilter;
 import io.github.dsheirer.module.decode.mdc1200.MDCDecoder;
 import io.github.dsheirer.module.decode.mdc1200.MDCDecoderState;
 import io.github.dsheirer.module.decode.mdc1200.MDCMessageFilter;
+import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIAnalogAudioFilter;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoderState;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIMessageFilter;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficChannelManager;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficDecoderState;
+import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
 import io.github.dsheirer.module.decode.mpt1327.DecodeConfigMPT1327;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327Decoder;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327DecoderState;
@@ -223,6 +231,9 @@ public class DecoderFactory
             case P25_PHASE2:
                 processP25Phase2(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
+            case MOTOROLA_TYPE_II:
+                processMotorolaTypeII(channel, modules, aliasList, (DecodeConfigMotorolaTypeII)decodeConfig);
+                break;
             case TETRA:
                 processTetra(channel, settings, modules, aliasList, (DecodeConfigTetra)decodeConfig,
                     trafficChannelManager, channelDescriptor);
@@ -234,6 +245,51 @@ public class DecoderFactory
         configureTalkerAliasAutoAdd(channel, modules, aliasModel);
 
         return modules;
+    }
+
+    /**
+     * Creates decoder modules for a Motorola Type II (SmartNet/SmartZone) control channel or analog traffic channel
+     * @param channel configuration
+     * @param modules collection to add to
+     * @param aliasList for the channel
+     * @param decodeConfig for the channel
+     */
+    private static void processMotorolaTypeII(Channel channel, List<Module> modules, AliasList aliasList,
+                                              DecodeConfigMotorolaTypeII decodeConfig)
+    {
+        if(channel.isTrafficChannel())
+        {
+            DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
+            modules.add(new NBFMDecoder(nbfmConfig));
+            modules.add(new MotorolaTypeIITrafficDecoderState(channel.getName(), nbfmConfig));
+            List<AbstractAudioFilter> filterList = new ArrayList<>();
+            filterList.add(new HighPassAudioFilter());
+
+            if(decodeConfig.getAnalogDeemphasis() != AnalogDeemphasis.NONE)
+            {
+                filterList.add(new MotorolaTypeIIAnalogAudioFilter(decodeConfig.getAnalogDeemphasis()));
+            }
+
+            modules.add(new AudioModule(aliasList, 0, 60000, filterList));
+        }
+        else
+        {
+            //The control channel carries no audio
+            modules.add(new MotorolaTypeIIDecoder(decodeConfig));
+            MotorolaTypeIITrafficChannelManager trafficChannelManager =
+                new MotorolaTypeIITrafficChannelManager(channel, decodeConfig);
+            modules.add(trafficChannelManager);
+            modules.add(new MotorolaTypeIIDecoderState(decodeConfig, trafficChannelManager));
+
+            //Add a channel rotation monitor when we have multiple control channel frequencies specified
+            if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
+                sctmf.hasMultipleFrequencies())
+            {
+                List<State> activeStates = new ArrayList<>();
+                activeStates.add(State.CONTROL);
+                modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
+            }
+        }
     }
 
     /**
@@ -908,6 +964,9 @@ public class DecoderFactory
             case MDC1200:
                 filters.add(new MDCMessageFilter());
                 break;
+            case MOTOROLA_TYPE_II:
+                filters.add(new MotorolaTypeIIMessageFilter());
+                break;
             case MPT1327:
                 filters.add(new MPT1327MessageFilter());
                 break;
@@ -962,6 +1021,8 @@ public class DecoderFactory
                 return new DecodeConfigNBFM();
             case NXDN:
                 return new DecodeConfigNXDN();
+            case MOTOROLA_TYPE_II:
+                return new DecodeConfigMotorolaTypeII();
             case PASSPORT:
                 return new DecodeConfigPassport();
             case P25_PHASE1:
@@ -1091,6 +1152,16 @@ public class DecoderFactory
                         copyP25P2.setScrambleParameters(originalP25P2.getScrambleParameters().copy());
                     }
                     return copyP25P2;
+                case MOTOROLA_TYPE_II:
+                    DecodeConfigMotorolaTypeII originalMoto = (DecodeConfigMotorolaTypeII)config;
+                    DecodeConfigMotorolaTypeII copyMoto = new DecodeConfigMotorolaTypeII();
+                    copyMoto.setBandplanType(originalMoto.getBandplanType());
+                    copyMoto.setTrafficChannelPoolSize(originalMoto.getTrafficChannelPoolSize());
+                    copyMoto.setAnalogDeemphasis(originalMoto.getAnalogDeemphasis());
+                    copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
+                    copyMoto.setObtSpacing(originalMoto.getObtSpacing());
+                    copyMoto.setObtOffset(originalMoto.getObtOffset());
+                    return copyMoto;
                 case PASSPORT:
                     return new DecodeConfigPassport();
                 default:
