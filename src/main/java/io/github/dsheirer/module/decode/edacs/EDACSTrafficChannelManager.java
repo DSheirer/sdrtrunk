@@ -217,8 +217,10 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                 mPendingTeardownSet.remove(edacsChannel);
                 existingEvent.update(message.getTimestamp());
 
-                //The call may have found no traffic channel free, or its start may have been rejected: try again
-                if(!mAllocatedTrafficChannelMap.containsKey(edacsChannel) && edacsChannel.getDownlinkFrequency() != 0)
+                //The call may have found no traffic channel free, or its start may have been rejected: try again,
+                //once each broadcast interval.  The control channel repeats the update about five times a second.
+                if(!mAllocatedTrafficChannelMap.containsKey(edacsChannel) && edacsChannel.getDownlinkFrequency() != 0 &&
+                    isBroadcastDue(edacsChannel, message.getTimestamp()))
                 {
                     startTrafficChannel(message, edacsChannel, existingEvent, false);
                 }
@@ -669,13 +671,17 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      */
     private void broadcastGrantUpdate(EDACSChannel edacsChannel, DecodeEvent event, long timestamp)
     {
-        long lastBroadcastTimestamp = mLastGrantBroadcastTimestampMap.getOrDefault(edacsChannel, 0L);
-
-        if(timestamp - lastBroadcastTimestamp >= CALL_UPDATE_BROADCAST_INTERVAL_MS)
+        if(isBroadcastDue(edacsChannel, timestamp))
         {
             mLastGrantBroadcastTimestampMap.put(edacsChannel, timestamp);
             broadcast(event);
         }
+    }
+
+    private boolean isBroadcastDue(EDACSChannel edacsChannel, long timestamp)
+    {
+        return timestamp - mLastGrantBroadcastTimestampMap.getOrDefault(edacsChannel, 0L) >=
+            CALL_UPDATE_BROADCAST_INTERVAL_MS;
     }
 
     /**

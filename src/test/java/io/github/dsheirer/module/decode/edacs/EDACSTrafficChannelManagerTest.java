@@ -140,7 +140,7 @@ class EDACSTrafficChannelManagerTest
         }
 
         assertEquals(1, events.size(), "one call should produce one event");
-        assertEquals(10, cpm.mStartRequests, "each grant tries again for a traffic channel");
+        assertEquals(2, cpm.mStartRequests, "the start is tried again once a second, not on each update");
         assertEquals("TUNER UNAVAILABLE - Traffic Channel Grant - LCN 1", events.iterator().next().getDetails());
     }
 
