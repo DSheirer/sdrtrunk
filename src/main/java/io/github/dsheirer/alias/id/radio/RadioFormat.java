@@ -35,6 +35,8 @@ public enum RadioFormat
         "<html>APCO25 valid range is 0 to 16,777,215"),
     DMR("********", 0, 0xFFFFFF, "0 to 16,777,215",
         "<html>DMR unit id valid range is 0 to 16,777,215"),
+    EDACS("*******", 1, 0xFFFFF, "1 to 1,048,575",
+        "<html>EDACS radio id valid range is 1 to 1,048,575"),
     FLEX("**********", 1, Integer.MAX_VALUE, "1 to 2,147,483,647",
         "<html>FLEX capcode valid range is 1 to 2,147,483,647", Labels.CAPCODE),
     MDC1200("*****", 1, 0xFFFF, "1 to 65,535", "MDC-1200 valid range is 1 to 65,535"),
@@ -145,6 +147,8 @@ public enum RadioFormat
                 return APCO25;
             case DMR:
                 return DMR;
+            case EDACS:
+                return EDACS;
             case FLEX:
                 return FLEX;
             case MDC1200:

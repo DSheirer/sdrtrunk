@@ -20,9 +20,11 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -122,5 +124,61 @@ class DecodeConfigEDACSTest
         config.setLcnFrequencies(null);
         assertEquals("", config.getLcnFrequencies());
         assertEquals(0L, config.getFrequency(1));
+    }
+
+    @Test
+    void frequencyIsHertzOrMegahertzWithADecimalPoint()
+    {
+        assertEquals(851175000L, DecodeConfigEDACS.parseFrequency("851175000"));
+        assertEquals(851175000L, DecodeConfigEDACS.parseFrequency(" 851.175 "));
+        assertEquals(851012500L, DecodeConfigEDACS.parseFrequency("851.0125"));
+        assertEquals(866000000L, DecodeConfigEDACS.parseFrequency("866.0"));
+        assertEquals(0L, DecodeConfigEDACS.parseFrequency(""));
+        assertEquals(0L, DecodeConfigEDACS.parseFrequency(null));
+        assertEquals(0L, DecodeConfigEDACS.parseFrequency("0"));
+
+        //Megahertz without a decimal point, kilohertz, and anything else are not a frequency, and are never taken for
+        //a small number of Hertz
+        for(String entry : List.of("851", "851175", "851.175 MHz", "851,175", "851.1750001", "-851175000", "abc",
+            "0x32BC0558", "99999999999"))
+        {
+            assertEquals(DecodeConfigEDACS.NOT_A_FREQUENCY, DecodeConfigEDACS.parseFrequency(entry), entry);
+        }
+
+        DecodeConfigEDACS config = new DecodeConfigEDACS();
+        config.setLcnFrequencies("851.175,851225000");
+        assertEquals(851175000L, config.getFrequency(1));
+        assertEquals(851225000L, config.getFrequency(2));
+    }
+
+    @Test
+    void typedLinesAreStoredAsACommaSeparatedList()
+    {
+        assertEquals("851175000,,851.225,851.2375",
+            DecodeConfigEDACS.lcnFrequenciesFromLines("851175000\n\n 851.225 \r\n851,2375\n\n"));
+        assertEquals("851175000", DecodeConfigEDACS.lcnFrequenciesFromLines("851 175 000"));
+
+        //A stored list that is pasted on one line keeps its entries
+        assertEquals("851175000,851225000", DecodeConfigEDACS.lcnFrequenciesFromLines("851175000, 851225000"));
+        assertEquals("851.175,851.225,851.2375", DecodeConfigEDACS.lcnFrequenciesFromLines("851.175,851.225,851.2375"));
+        assertEquals("", DecodeConfigEDACS.lcnFrequenciesFromLines(null));
+    }
+
+    @Test
+    void entriesThatCanNotBeUsedAreReported()
+    {
+        DecodeConfigEDACS config = new DecodeConfigEDACS();
+        config.setLcnFrequencies("851175000,,851.225");
+        assertTrue(config.getLcnFrequencyProblems().isEmpty(), "an empty entry is an LCN that is not used");
+        assertTrue(new DecodeConfigEDACS().getLcnFrequencyProblems().isEmpty());
+
+        config.setLcnFrequencies("851175000, 851 ,,abc");
+        assertEquals(List.of("LCN 2: [851] is not a frequency", "LCN 4: [abc] is not a frequency"),
+            config.getLcnFrequencyProblems());
+        assertEquals(0L, config.getFrequency(2));
+
+        //An EDACS site has at most 25 LCNs
+        config.setLcnFrequencies("851175000,".repeat(26));
+        assertEquals(List.of("26 entries: only LCN 1 to 25 are used"), config.getLcnFrequencyProblems());
     }
 }

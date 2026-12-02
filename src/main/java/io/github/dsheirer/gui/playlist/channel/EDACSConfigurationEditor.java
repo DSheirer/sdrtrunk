@@ -20,7 +20,6 @@
 package io.github.dsheirer.gui.playlist.channel;
 
 import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
-import io.github.dsheirer.gui.playlist.decoder.AuxDecoderConfigurationEditor;
 import io.github.dsheirer.gui.playlist.eventlog.EventLogConfigurationEditor;
 import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
@@ -60,16 +59,15 @@ import org.controlsfx.control.ToggleSwitch;
  */
 public class EDACSConfigurationEditor extends ChannelConfigurationEditor
 {
-    private TitledPane mAuxDecoderPane;
     private TitledPane mDecoderPane;
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
     private TitledPane mSourcePane;
     private SourceConfigurationEditor mSourceConfigurationEditor;
-    private AuxDecoderConfigurationEditor mAuxDecoderConfigurationEditor;
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
     private RecordConfigurationEditor mRecordConfigurationEditor;
     private TextArea mLcnFrequencyEditor;
+    private Label mLcnFrequencyProblemLabel;
     private ComboBox<VoiceMode> mVoiceModeComboBox;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private TextField mVoiceMarkerTextField;
@@ -81,7 +79,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
-        getTitledPanesBox().getChildren().add(getAuxDecoderPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
     }
@@ -114,15 +111,29 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             VBox vbox = new VBox(5);
             vbox.setPadding(new Insets(10, 10, 10, 10));
 
-            Label label = new Label("LCN Frequencies (one per line, Hz, LCN 1 first):");
+            Label label = new Label("LCN Frequencies (one per line, LCN 1 first, in Hz or as MHz with a decimal " +
+                "point; an empty line is an LCN that is not used):");
+            label.setWrapText(true);
             vbox.getChildren().add(label);
+
+            //Lists the lines that are not a frequency.  The decoder can't follow a call on the LCN of such a line.
+            mLcnFrequencyProblemLabel = new Label();
+            mLcnFrequencyProblemLabel.setWrapText(true);
+            mLcnFrequencyProblemLabel.setStyle("-fx-text-fill: red;");
+            mLcnFrequencyProblemLabel.setVisible(false);
+            mLcnFrequencyProblemLabel.setManaged(false);
 
             mLcnFrequencyEditor = new TextArea();
             mLcnFrequencyEditor.setPrefRowCount(12);
             mLcnFrequencyEditor.setPrefColumnCount(20);
             mLcnFrequencyEditor.setPromptText("851175000\n851225000\n851425000\n...");
-            mLcnFrequencyEditor.textProperty().addListener((obs, old, val) -> modifiedProperty().set(true));
+            mLcnFrequencyEditor.textProperty().addListener((obs, old, val) ->
+            {
+                modifiedProperty().set(true);
+                updateLcnFrequencyProblems();
+            });
             vbox.getChildren().add(mLcnFrequencyEditor);
+            vbox.getChildren().add(mLcnFrequencyProblemLabel);
 
             GridPane voiceGrid = new GridPane();
             voiceGrid.setHgap(10);
@@ -173,6 +184,25 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         }
 
         return mDecoderPane;
+    }
+
+    /**
+     * The LCN frequency list as it is stored.
+     */
+    private String getLcnFrequencies()
+    {
+        return DecodeConfigEDACS.lcnFrequenciesFromLines(mLcnFrequencyEditor.getText());
+    }
+
+    /**
+     * Shows which lines of the LCN frequency list are not a frequency, if any.
+     */
+    private void updateLcnFrequencyProblems()
+    {
+        List<String> problems = DecodeConfigEDACS.getLcnFrequencyProblems(getLcnFrequencies());
+        mLcnFrequencyProblemLabel.setText(String.join("\n", problems));
+        mLcnFrequencyProblemLabel.setVisible(!problems.isEmpty());
+        mLcnFrequencyProblemLabel.setManaged(!problems.isEmpty());
     }
 
     private ComboBox<VoiceMode> getVoiceModeComboBox()
@@ -247,17 +277,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         return mEventLogPane;
     }
 
-    private TitledPane getAuxDecoderPane()
-    {
-        if(mAuxDecoderPane == null)
-        {
-            mAuxDecoderPane = new TitledPane("Additional Decoders", getAuxDecoderConfigurationEditor());
-            mAuxDecoderPane.setExpanded(false);
-        }
-
-        return mAuxDecoderPane;
-    }
-
     private TitledPane getRecordPane()
     {
         if(mRecordPane == null)
@@ -310,21 +329,6 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         }
 
         return mEventLogConfigurationEditor;
-    }
-
-    private AuxDecoderConfigurationEditor getAuxDecoderConfigurationEditor()
-    {
-        if(mAuxDecoderConfigurationEditor == null)
-        {
-            List<DecoderType> types = new ArrayList<>();
-            types.add(DecoderType.FLEETSYNC2);
-            types.add(DecoderType.MDC1200);
-            mAuxDecoderConfigurationEditor = new AuxDecoderConfigurationEditor(types);
-            mAuxDecoderConfigurationEditor.setPadding(new Insets(5,5,5,5));
-            mAuxDecoderConfigurationEditor.modifiedProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mAuxDecoderConfigurationEditor;
     }
 
     private RecordConfigurationEditor getRecordConfigurationEditor()
@@ -389,9 +393,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         }
 
         //Each line is one LCN, and an empty line is an LCN without a frequency
-        String text = mLcnFrequencyEditor.getText().stripTrailing();
-        String csv = text.replaceAll("\\r?\\n", ",").replaceAll("\\s", "");
-        config.setLcnFrequencies(csv);
+        config.setLcnFrequencies(getLcnFrequencies());
         config.setVoiceMode(getVoiceModeComboBox().getSelectionModel().getSelectedItem());
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setProVoiceVoiceMarker(getVoiceMarkerTextField().getText());
@@ -424,22 +426,15 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     @Override
     protected void setAuxDecoderConfiguration(AuxDecodeConfiguration config)
     {
-        getAuxDecoderConfigurationEditor().setItem(config);
+        //An auxiliary decoder works on the audio of the channel, and the control channel has none.  The traffic
+        //channels are not given the configuration.
     }
 
     @Override
     protected void saveAuxDecoderConfiguration()
     {
-        getAuxDecoderConfigurationEditor().save();
-
-        if(getAuxDecoderConfigurationEditor().getItem().getAuxDecoders().isEmpty())
-        {
-            getItem().setAuxDecodeConfiguration(null);
-        }
-        else
-        {
-            getItem().setAuxDecodeConfiguration(getAuxDecoderConfigurationEditor().getItem());
-        }
+        //The channel ignores a null configuration, so an empty one replaces any that was saved before
+        getItem().setAuxDecodeConfiguration(new AuxDecodeConfiguration());
     }
 
     @Override

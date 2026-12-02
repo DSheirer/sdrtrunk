@@ -26,13 +26,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.rrapi.type.Flavor;
 import io.github.dsheirer.rrapi.type.Site;
 import io.github.dsheirer.rrapi.type.SiteFrequency;
 import io.github.dsheirer.rrapi.type.SystemInformation;
+import io.github.dsheirer.rrapi.type.Talkgroup;
 import io.github.dsheirer.rrapi.type.Type;
 import io.github.dsheirer.rrapi.type.Voice;
 import io.github.dsheirer.service.radioreference.SiteRecord;
@@ -140,6 +143,50 @@ class RadioReferenceEDACSTest
         assertEquals(List.of(853_900_000L, 853_662_500L),
             RadioReferencePlaylistActions.getFrequencies(channel.getSourceConfiguration()), "control, then alternate");
         assertEquals("Transit", channel.getSystem());
+    }
+
+    @Test
+    void eskIsSetFromTheSystemFlavor()
+    {
+        SystemInformation systemInformation = new SystemInformation();
+        systemInformation.setFlavorId(2);
+
+        Channel esk = RadioReferenceChannelFactory.trunkedSite(decoder("Extended Addressing w/ESK"), system(),
+            systemInformation, site());
+        assertTrue(assertInstanceOf(DecodeConfigEDACS.class, esk.getDecodeConfiguration()).isEsk());
+
+        Channel plain = RadioReferenceChannelFactory.trunkedSite(decoder("Extended Addressing"), system(),
+            systemInformation, site());
+        assertFalse(assertInstanceOf(DecodeConfigEDACS.class, plain.getDecodeConfiguration()).isEsk());
+    }
+
+    @Test
+    void importedTalkgroupIsAnEdacsTalkgroup()
+    {
+        //The talkgroup format settings are applied by protocol, so the identifier has to be an EDACS one
+        Talkgroup talkgroup = new Talkgroup();
+        talkgroup.setDecimalValue(530);
+        TalkgroupIdentifier identifier = decoder("Extended Addressing").getIdentifier(talkgroup, system());
+        assertInstanceOf(EDACSTalkgroup.class, identifier);
+        assertEquals(Protocol.EDACS, identifier.getProtocol());
+        assertEquals(530, identifier.getValue());
+    }
+
+    @Test
+    void onlyEskNamesAreEsk()
+    {
+        for(String name : List.of("Extended Addressing w/ESK", "EDACS Extended Addressing w/ESK", "EA ESK",
+            "extended addressing w/ esk", "Extended Addressing (ESK)"))
+        {
+            assertTrue(RadioReferenceDecoder.isEsk(name), name);
+        }
+
+        for(String name : List.of("Extended Addressing", "EDACS EA", "Standard", "Eskimo", ""))
+        {
+            assertFalse(RadioReferenceDecoder.isEsk(name), name);
+        }
+
+        assertFalse(RadioReferenceDecoder.isEsk(null));
     }
 
     @Test

@@ -100,8 +100,7 @@ public class RecorderFactory
                 case TRAFFIC_DEMODULATED_BIT_STREAM:
                     //An EDACS traffic channel for an analog call uses the NBFM decoder, which has no bit stream
                     if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream() &&
-                        !(channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
-                            edacs.getVoiceMode() == VoiceMode.ANALOG))
+                        !isEdacsAnalog(channel))
                     {
                         recorderModules.add(new BinaryRecorder(getRecordingBasePath(settings),
                                 StringUtils.replaceIllegalCharacters(channel.toString()),
@@ -145,8 +144,12 @@ public class RecorderFactory
                                         channel.getSystem(), channel.getSite()));
                                 break;
                             case EDACS:
-                                recorderModules.add(new EDACSProVoiceCallSequenceRecorder(settings, frequency,
-                                    channel.getSystem(), channel.getSite()));
+                                //An EDACS traffic channel for an analog call has no voice frames to record
+                                if(!isEdacsAnalog(channel))
+                                {
+                                    recorderModules.add(new EDACSProVoiceCallSequenceRecorder(settings, frequency,
+                                        channel.getSystem(), channel.getSite()));
+                                }
                                 break;
                             case NXDN:
                                 recorderModules.add(new NXDNCallSequenceRecorder(settings, frequency,
@@ -167,6 +170,15 @@ public class RecorderFactory
         }
 
         return recorderModules;
+    }
+
+    /**
+     * Indicates if the channel is an EDACS channel for analog voice, which uses the NBFM decoder.
+     */
+    private static boolean isEdacsAnalog(Channel channel)
+    {
+        return channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
+            edacs.getVoiceMode() == VoiceMode.ANALOG;
     }
 
     /**

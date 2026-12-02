@@ -33,7 +33,7 @@ import java.util.List;
  */
 public class UnitEnableDisable extends EDACSExtendedAddressingMessage
 {
-    private static final IntField QUALIFIER = IntField.length2(WORD_2 + 4);
+    private static final IntField QUALIFIER = IntField.length2(WORD_2);
     private EDACSRadio mTarget;
     private List<Identifier> mIdentifiers;
 

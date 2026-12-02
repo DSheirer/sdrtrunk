@@ -202,7 +202,7 @@ class EDACSMessageFactoryTest
     @Test
     void unitEnableDisable()
     {
-        UnitEnableDisable message = assertInstanceOf(UnitEnableDisable.class, create(0xFB80000, (2 << 22) | 5678));
+        UnitEnableDisable message = assertInstanceOf(UnitEnableDisable.class, create(0xFB80000, (2 << 26) | 5678));
         assertEquals(2, message.getQualifier());
         assertEquals(5678, message.getTarget().getValue());
         assertTrue(message.toString().contains("REVOKE LOGICAL ID"));

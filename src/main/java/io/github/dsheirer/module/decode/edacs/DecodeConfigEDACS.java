@@ -27,6 +27,10 @@ import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressing
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * EDACS decode configuration.
@@ -52,7 +56,21 @@ public class DecodeConfigEDACS extends DecodeConfiguration
      * Default ProVoice voice marker.  Other systems may use another value.
      */
     public static final String PROVOICE_VOICE_MARKER_DEFAULT = "2175";
+
+    /**
+     * Value of an LCN frequency entry that is not a frequency
+     */
+    public static final long NOT_A_FREQUENCY = -1;
+
+    /**
+     * Lowest value that is taken for a frequency.  A lower value is a frequency in other units, or a mistake.
+     */
+    public static final long MINIMUM_FREQUENCY_HZ = 1_000_000;
     private static final String FREQUENCY_SEPARATOR = ",";
+
+    //Frequencies in Hertz are at most 10 digits, which also keeps the value within the range of a long
+    private static final Pattern HERTZ = Pattern.compile("\\d{1,10}");
+    private static final Pattern MEGAHERTZ = Pattern.compile("\\d{1,4}\\.\\d{1,6}");
 
     private String mLcnFrequencies = "";
     private long[] mFrequencies = new long[0];
@@ -75,8 +93,9 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     }
 
     /**
-     * Frequency in Hertz of each logical channel number (LCN), as a comma separated list that starts with LCN 1.  An
-     * LCN without a frequency is an empty or zero entry.
+     * Frequency of each logical channel number (LCN), as a comma separated list that starts with LCN 1.  An entry is
+     * a whole number of Hertz, or megahertz with a decimal point.  An LCN without a frequency is an empty or zero
+     * entry.
      */
     @JacksonXmlProperty(isAttribute = false, localName = "lcnFrequencies")
     public String getLcnFrequencies()
@@ -85,8 +104,9 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     }
 
     /**
-     * Sets the frequency of each logical channel number (LCN).
-     * @param frequencies in Hertz as a comma separated list that starts with LCN 1
+     * Sets the frequency of each logical channel number (LCN).  An entry that is not a frequency leaves its LCN
+     * without one: see getLcnFrequencyProblems().
+     * @param frequencies as a comma separated list that starts with LCN 1
      */
     public void setLcnFrequencies(String frequencies)
     {
@@ -96,16 +116,106 @@ public class DecodeConfigEDACS extends DecodeConfiguration
 
         for(int x = 0; x < parsed.length; x++)
         {
-            String value = values[x].trim();
-
-            //Frequencies are at most 10 digits, which also keeps the value within the range of a long
-            if(value.matches("\\d{1,10}"))
-            {
-                parsed[x] = Long.parseLong(value);
-            }
+            parsed[x] = Math.max(0, parseFrequency(values[x]));
         }
 
         mFrequencies = parsed;
+    }
+
+    /**
+     * Parses one entry of the LCN frequency list.
+     * @param entry to parse: a whole number of Hertz, or megahertz with a decimal point
+     * @return frequency in Hertz, 0 for an empty or zero entry, or NOT_A_FREQUENCY
+     */
+    public static long parseFrequency(String entry)
+    {
+        String value = entry != null ? entry.trim() : "";
+        long frequency;
+
+        if(value.isEmpty())
+        {
+            return 0;
+        }
+        else if(HERTZ.matcher(value).matches())
+        {
+            frequency = Long.parseLong(value);
+        }
+        else if(MEGAHERTZ.matcher(value).matches())
+        {
+            frequency = new BigDecimal(value).movePointRight(6).longValueExact();
+        }
+        else
+        {
+            return NOT_A_FREQUENCY;
+        }
+
+        return (frequency == 0 || frequency >= MINIMUM_FREQUENCY_HZ) ? frequency : NOT_A_FREQUENCY;
+    }
+
+    /**
+     * Converts an LCN frequency list that is typed one entry to a line, LCN 1 first, to the list as it is stored.
+     * Spaces are removed.  A line that is megahertz with a decimal comma is stored with a decimal point.  Any other
+     * comma separates entries, as it does in the stored list, so that a list pasted on one line is read as it would
+     * be from the playlist.
+     * @param text with one entry on each line
+     * @return frequencies as a comma separated list
+     */
+    public static String lcnFrequenciesFromLines(String text)
+    {
+        String[] lines = (text != null ? text : "").stripTrailing().split("\\r?\\n", -1);
+        List<String> entries = new ArrayList<>();
+
+        for(String line : lines)
+        {
+            String entry = line.replaceAll("\\s", "");
+            entries.add(entry.matches("\\d{1,4},\\d{1,6}") ? entry.replace(',', '.') : entry);
+        }
+
+        return String.join(FREQUENCY_SEPARATOR, entries);
+    }
+
+    /**
+     * Describes each entry of an LCN frequency list that can't be used: an entry that is not a frequency, which
+     * leaves its LCN without one, and entries beyond the highest LCN.
+     * @param frequencies as a comma separated list that starts with LCN 1
+     * @return descriptions, empty when every entry can be used
+     */
+    public static List<String> getLcnFrequencyProblems(String frequencies)
+    {
+        List<String> problems = new ArrayList<>();
+
+        if(frequencies == null || frequencies.isBlank())
+        {
+            return problems;
+        }
+
+        String[] values = frequencies.split(FREQUENCY_SEPARATOR);
+
+        for(int x = 0; x < values.length && x < EDACSExtendedAddressingMessage.MAXIMUM_LCN; x++)
+        {
+            if(parseFrequency(values[x]) == NOT_A_FREQUENCY)
+            {
+                problems.add("LCN " + (x + 1) + ": [" + values[x].trim() + "] is not a frequency");
+            }
+        }
+
+        if(values.length > EDACSExtendedAddressingMessage.MAXIMUM_LCN)
+        {
+            problems.add(values.length + " entries: only LCN 1 to " + EDACSExtendedAddressingMessage.MAXIMUM_LCN +
+                " are used");
+        }
+
+        return problems;
+    }
+
+    /**
+     * Describes each entry of this configuration's LCN frequency list that can't be used.
+     * @return descriptions, empty when every entry can be used
+     */
+    @JsonIgnore
+    public List<String> getLcnFrequencyProblems()
+    {
+        return getLcnFrequencyProblems(mLcnFrequencies);
     }
 
     /**

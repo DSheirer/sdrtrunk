@@ -48,6 +48,12 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     private final ChannelType mChannelType;
     private final DecodeConfigEDACS mDecodeConfig;
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
+
+    /**
+     * True once this traffic channel has been put in the ENCRYPTED state, which the channel state does not leave for
+     * the CALL state
+     */
+    private boolean mChannelStateEncrypted;
     private int mSystemId;
     private int mSiteId;
     private int mArea;
@@ -154,7 +160,8 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
 
     /**
      * The voice frames of a ProVoice transmission stopped.  Ends the call event and leaves the CALL state, which
-     * closes the audio segment.
+     * closes the audio segment.  The traffic channel stays up for the next transmission of the call.  Whether that
+     * one is encrypted is found from its own frames.
      */
     private void processProVoiceEnd(long timestamp)
     {
@@ -168,6 +175,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             mTrafficChannelManager.processTrafficCallEnd(getCurrentFrequency(), timestamp);
         }
 
+        mEncryptionTracker.reset();
         broadcast(new DecoderStateEvent(this, Event.DECODE, State.ACTIVE));
     }
 
@@ -215,8 +223,13 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             mTrafficChannelManager.processTrafficVoice(getCurrentFrequency(), message.getTimestamp());
         }
 
-        //The ENCRYPTED state squelches the channel
-        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, encrypted ? State.ENCRYPTED : State.CALL));
+        //The ENCRYPTED state squelches the channel.  The channel state does not change from ENCRYPTED to CALL, and a
+        //state that it refuses does not count as activity: the traffic channel would be stopped for inactivity in
+        //the middle of a clear transmission that followed an encrypted one.  So once the channel is in the ENCRYPTED
+        //state, voice keeps it there.  The audio module decides by itself what to play, and plays the clear voice.
+        mChannelStateEncrypted |= encrypted;
+        broadcast(new DecoderStateEvent(this, Event.CONTINUATION,
+            mChannelStateEncrypted ? State.ENCRYPTED : State.CALL));
     }
 
     /**
@@ -300,5 +313,6 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     {
         super.resetState();
         mEncryptionTracker.reset();
+        mChannelStateEncrypted = false;
     }
 }

@@ -23,6 +23,7 @@ import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -163,6 +164,8 @@ public class RadioReferenceDecoder
                 return APCO25Talkgroup.create(value);
             case DMR:
                 return DMRTalkgroup.create(value);
+            case EDACS:
+                return new EDACSTalkgroup(value);
             case LTR:
                 return LTRTalkgroup.create(value);
             case MPT1327:
@@ -664,6 +667,11 @@ public class RadioReferenceDecoder
                 //The RadioReference site frequencies carry the logical channel number (LCN) of each frequency
                 DecodeConfigEDACS edacs = new DecodeConfigEDACS();
 
+                //EDACS Security Key (ESK) can't be detected from the control channel, and without the setting the
+                //messages of an ESK system are decoded as other messages.  The system flavor says if it is used.
+                Flavor edacsFlavor = getFlavor(systemInformation);
+                edacs.setEsk(edacsFlavor != null && isEsk(edacsFlavor.getName()));
+
                 if(site != null)
                 {
                     int maximumLcn = 0;
@@ -789,5 +797,16 @@ public class RadioReferenceDecoder
         String lower = name.toLowerCase();
         return (lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*")) &&
             !lower.contains("narrowband") && !lower.contains("scat");
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for a system that uses EDACS Security Key (ESK),
+     * for example Extended Addressing w/ESK.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an ESK system
+     */
+    public static boolean isEsk(String name)
+    {
+        return name != null && name.toLowerCase().matches(".*\\besk\\b.*");
     }
 }

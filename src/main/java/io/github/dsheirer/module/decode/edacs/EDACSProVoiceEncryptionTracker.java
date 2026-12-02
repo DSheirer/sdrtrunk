@@ -27,7 +27,7 @@ import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
  * A single frame's IV can be corrupted, and on a clear call the last frames of a transmission can carry a non-clear
  * IV field, so the call is only treated as encrypted after 3 consecutive encrypted frames.  Every frame of an
  * encrypted call is encrypted, so the call is detected within 240 milliseconds.  The decision holds until the tracker
- * is reset at the end of the call.
+ * is reset at the end of the transmission: when the voice frames stop or the site drops the channel.
  */
 public class EDACSProVoiceEncryptionTracker
 {
@@ -68,7 +68,7 @@ public class EDACSProVoiceEncryptionTracker
     }
 
     /**
-     * Resets for the next call.
+     * Resets for the next transmission.
      */
     public void reset()
     {

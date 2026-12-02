@@ -38,7 +38,11 @@ import io.github.dsheirer.settings.Settings;
  * that the JMBE PROVOICE codec uses: see VoiceMessage.getIMBEFrames().
  *
  * A ProVoice frame does not identify the talkgroup or the radio.  The control channel does, and the traffic
- * channel's identifiers are received as identifier updates.
+ * channel's identifiers are received as identifier updates.  There is one call sequence for each traffic
+ * channel, written when the channel stops.  The traffic channel manager starts another traffic channel when the
+ * control channel assigns the working channel to another radio, so that the sequence is one call from one radio.
+ * It can't do that for a radio that the control channel did not name, or while the control channel is not decoded.
+ * A sequence that has an encrypted transmission is marked encrypted as a whole.
  *
  * An encrypted call sequence is marked encrypted, and each ProVoice frame's 64-bit encryption initialization vector is
  * written as the message indicator of the first of its 4 voice frames.  The ProVoice algorithm and key ID are not

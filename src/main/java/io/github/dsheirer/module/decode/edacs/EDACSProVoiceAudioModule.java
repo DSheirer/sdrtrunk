@@ -24,6 +24,8 @@ import io.github.dsheirer.audio.codec.mbe.JmbeAudioModule;
 import io.github.dsheirer.audio.squelch.SquelchState;
 import io.github.dsheirer.audio.squelch.SquelchStateEvent;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.settings.Settings;
@@ -72,7 +74,15 @@ public class EDACSProVoiceAudioModule extends JmbeAudioModule
     @Override
     public void receive(IMessage message)
     {
-        if(hasAudioCodec() && message instanceof VoiceMessage voice)
+        if(message instanceof SyncLossMessage || message instanceof EndOfTransmission)
+        {
+            //The transmission ended, and the next one on this traffic channel can be clear.  The squelch does not
+            //say so: the channel state stays ENCRYPTED, and squelched, after an encrypted transmission, so no
+            //squelch event follows that transmission or the ones after it.  Audio is not held back by the squelch.
+            closeAudioSegment();
+            mEncryptionTracker.reset();
+        }
+        else if(hasAudioCodec() && message instanceof VoiceMessage voice)
         {
             //Encrypted voice is never played: neither a frame whose IV field is encrypted (before the call has enough
             //consecutive encrypted frames to be called encrypted) nor any frame once the call is found encrypted.
