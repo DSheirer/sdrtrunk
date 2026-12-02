@@ -72,6 +72,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
     public static final String ENCRYPTED = "ENCRYPTED";
+    private static final String TRAFFIC_CHANNEL_GRANT = "Traffic Channel Grant - LCN ";
 
     /**
      * Time without a control channel update or voice after which a call event is ended, and after which an update
@@ -214,6 +215,13 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                 mStaleCallSet.remove(edacsChannel);
                 mPendingTeardownSet.remove(edacsChannel);
                 existingEvent.update(message.getTimestamp());
+
+                //The call may have found no traffic channel free, or its start may have been rejected: try again
+                if(!mAllocatedTrafficChannelMap.containsKey(edacsChannel) && edacsChannel.getDownlinkFrequency() != 0)
+                {
+                    startTrafficChannel(message, edacsChannel, existingEvent, false);
+                }
+
                 broadcastGrantUpdate(edacsChannel, existingEvent, message.getTimestamp());
                 return;
             }
@@ -260,7 +268,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
         DecodeEvent grantEvent = DecodeEvent.builder(DecodeEventType.CALL, message.getTimestamp())
                 .channel(edacsChannel)
-                .details("Traffic Channel Grant - LCN " + edacsChannel.getChannelNumber())
+                .details(TRAFFIC_CHANNEL_GRANT + edacsChannel.getChannelNumber())
                 .identifiers(identifierCollection)
                 .protocol(Protocol.EDACS)
                 .build();
@@ -280,14 +288,31 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             return;
         }
 
+        if(!startTrafficChannel(message, edacsChannel, grantEvent, true))
+        {
+            grantEvent.setDetails(MAX_TRAFFIC_CHANNELS_EXCEEDED);
+            calls().tally(callKey, true, CallOutcome.NO_RECORDER);
+        }
+
+        broadcast(grantEvent);
+    }
+
+    /**
+     * Starts a traffic channel for a call, if the pool has one.
+     * @param message assignment or update of the call
+     * @param edacsChannel working channel
+     * @param event of the call
+     * @param newCall true to count a new call, false for a call that has been counted
+     * @return true if a traffic channel was started
+     */
+    private boolean startTrafficChannel(VoiceChannelGrant message, EDACSChannel edacsChannel, DecodeEvent event,
+                                        boolean newCall)
+    {
         Channel trafficChannel = mAvailableTrafficChannelQueue.poll();
 
         if(trafficChannel == null)
         {
-            grantEvent.setDetails(MAX_TRAFFIC_CHANNELS_EXCEEDED);
-            calls().tally(callKey, true, CallOutcome.NO_RECORDER);
-            broadcast(grantEvent);
-            return;
+            return false;
         }
 
         SourceConfigTuner sourceConfig = new SourceConfigTuner();
@@ -296,13 +321,13 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         trafficChannel.setSourceConfiguration(sourceConfig);
         trafficChannel.setDecodeConfiguration(getTrafficDecodeConfiguration(message));
         mAllocatedTrafficChannelMap.put(edacsChannel, trafficChannel);
+        event.setDetails(TRAFFIC_CHANNEL_GRANT + edacsChannel.getChannelNumber());
 
         //Counted before the request, because a rejected start is reported while the request is posted
-        calls().tally(callKey, true, CallOutcome.RECORDED);
+        calls().tally(CallOutcomes.key(edacsChannel.getChannelNumber(), 0), newCall, CallOutcome.RECORDED);
         getInterModuleEventBus().post(new ChannelStartProcessingRequest(trafficChannel, edacsChannel,
-            identifierCollection, this));
-
-        broadcast(grantEvent);
+            event.getIdentifierCollection(), this));
+        return true;
     }
 
     /**

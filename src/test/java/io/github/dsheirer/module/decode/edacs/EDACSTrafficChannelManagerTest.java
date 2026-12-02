@@ -120,7 +120,7 @@ class EDACSTrafficChannelManagerTest
     }
 
     @Test
-    void repeatedGrantsAfterRejectedStartUpdateOneEvent()
+    void repeatedGrantsAfterRejectedStartUpdateOneEventAndTryAgain()
     {
         Set<IDecodeEvent> events = Collections.newSetFromMap(new IdentityHashMap<>());
         EDACSTrafficChannelManager manager = manager(events);
@@ -139,7 +139,8 @@ class EDACSTrafficChannelManagerTest
         }
 
         assertEquals(1, events.size(), "one call should produce one event");
-        assertEquals(1, cpm.mStartRequests, "repeated grants should not request another traffic channel");
+        assertEquals(10, cpm.mStartRequests, "each grant tries again for a traffic channel");
+        assertEquals("TUNER UNAVAILABLE - Traffic Channel Grant - LCN 1", events.iterator().next().getDetails());
     }
 
     @Test
