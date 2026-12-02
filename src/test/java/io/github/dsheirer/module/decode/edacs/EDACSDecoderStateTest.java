@@ -20,6 +20,8 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
@@ -38,6 +40,7 @@ import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
+import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,12 +63,21 @@ class EDACSDecoderStateTest
     @BeforeEach
     void setUp()
     {
+        setUp(4);
+    }
+
+    /**
+     * Creates the control channel decoder state and its traffic channel manager.
+     * @param trafficChannelPoolSize number of traffic channels
+     */
+    private void setUp(int trafficChannelPoolSize)
+    {
         DecodeConfigEDACS config = new DecodeConfigEDACS();
         config.setLcnFrequencies("851175000,851225000,851425000,851475000,851937500");
         Channel channel = new Channel("EDACS", Channel.ChannelType.STANDARD);
         channel.setDecodeConfiguration(config);
 
-        mManager = new EDACSTrafficChannelManager(4);
+        mManager = new EDACSTrafficChannelManager(trafficChannelPoolSize);
         mManager.createTrafficChannels(channel, config);
         EventBus eventBus = new EventBus();
         eventBus.register(this);
@@ -82,7 +94,6 @@ class EDACSDecoderStateTest
     {
         receive((0x03 << 23) | (1 << 17) | TALKGROUP, SOURCE);
         EDACSDecoderState traffic = new EDACSDecoderState(mStartRequests.getFirst().getChannel(), mManager);
-        traffic.setCurrentFrequency(851175000L);
         traffic.setDecoderStateListener(mTrafficStateEvents::add);
         return traffic;
     }
@@ -235,6 +246,45 @@ class EDACSDecoderStateTest
         assertEquals(1, mStartRequests.size());
         receive((0x03 << 23) | (1 << 17) | TALKGROUP, SOURCE);
         assertEquals(2, mStartRequests.size());
+    }
+
+    @Test
+    void trafficChannelThatHasStoppedDoesNotReportForTheCallThatFollowsOnIt()
+    {
+        //One traffic channel, so that the next call gets the one that the first call had
+        setUp(1);
+        List<IDecodeEvent> events = new ArrayList<>();
+        mManager.addDecodeEventListener(events::add);
+        EDACSDecoderState first = trafficDecoderState();
+        Channel trafficChannel = mStartRequests.getFirst().getChannel();
+        first.receive(voice(CLEAR_IV));
+
+        //Another radio is assigned the LCN.  The traffic channel stops, and is started again for that radio's call.
+        receive((0x03 << 23) | (1 << 17) | TALKGROUP, SOURCE + 1);
+        first.stop();
+        mManager.getChannelEventListener().receive(new ChannelEvent(trafficChannel,
+            ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP));
+        assertEquals(2, mStartRequests.size());
+        assertSame(trafficChannel, mStartRequests.get(1).getChannel());
+        IDecodeEvent second = events.getLast();
+        assertEquals(0, second.getDuration());
+
+        //The decoder of the first call still delivers what it had decoded: encrypted voice and the channel drop
+        for(long initializationVector : ENCRYPTED_IV)
+        {
+            first.receive(voice(initializationVector));
+        }
+
+        first.receive(new EndOfTransmission(new CorrectedBinaryMessage(EndOfTransmission.DOTTING_LENGTH),
+            System.currentTimeMillis() + 1000));
+        assertEquals(0, second.getDuration(), "the second call has not ended");
+        assertFalse(second.getDetails().startsWith(EDACSTrafficChannelManager.ENCRYPTED));
+
+        //The decoder state that was started for the second call does report for it
+        EDACSDecoderState secondState = new EDACSDecoderState(trafficChannel, mManager);
+        secondState.receive(new EndOfTransmission(new CorrectedBinaryMessage(EndOfTransmission.DOTTING_LENGTH),
+            System.currentTimeMillis() + 2000));
+        assertTrue(second.getDuration() > 0);
     }
 
     @Test

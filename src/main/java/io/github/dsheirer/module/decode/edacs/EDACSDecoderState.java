@@ -38,6 +38,7 @@ import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
 import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
+import java.util.function.Consumer;
 
 /**
  * Decoder state for an EDACS control channel or ProVoice working (traffic) channel.
@@ -45,15 +46,17 @@ import io.github.dsheirer.module.decode.event.ActivitySummary;
 public class EDACSDecoderState extends DecoderState implements IMessageListener
 {
     private final EDACSTrafficChannelManager mTrafficChannelManager;
+    private final Channel mChannel;
     private final ChannelType mChannelType;
     private final DecodeConfigEDACS mDecodeConfig;
     private final EDACSProVoiceEncryptionTracker mEncryptionTracker = new EDACSProVoiceEncryptionTracker();
 
     /**
-     * True once this traffic channel has been put in the ENCRYPTED state, which the channel state does not leave for
+     * True once this traffic channel has asked for the ENCRYPTED state, which the channel state does not leave for
      * the CALL state
      */
     private boolean mChannelStateEncrypted;
+    private volatile boolean mStopped;
     private int mSystemId;
     private int mSiteId;
     private int mArea;
@@ -69,6 +72,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     public EDACSDecoderState(Channel channel, EDACSTrafficChannelManager trafficChannelManager)
     {
         mTrafficChannelManager = trafficChannelManager;
+        mChannel = channel;
         mChannelType = channel.isTrafficChannel() ? ChannelType.TRAFFIC : ChannelType.STANDARD;
 
         mDecodeConfig = channel.getDecodeConfiguration() instanceof DecodeConfigEDACS config ? config : null;
@@ -159,9 +163,32 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     }
 
     /**
-     * The voice frames of a ProVoice transmission stopped.  Ends the call event and leaves the CALL state, which
-     * closes the audio segment.  The traffic channel stays up for the next transmission of the call.  Whether that
-     * one is encrypted is found from its own frames.
+     * Reports activity of this traffic channel to the traffic channel manager of the control channel, which owns the
+     * call event.  Nothing is reported once this traffic channel has stopped, and that is checked while the lock of
+     * the manager is held.  The manager stops a traffic channel, and gives its working channel and perhaps the
+     * traffic channel itself to the next call, while it holds its lock.  A report that waited for the lock while
+     * that happened would otherwise be taken for the next call.
+     * @param report to make to the manager
+     */
+    private void report(Consumer<EDACSTrafficChannelManager> report)
+    {
+        if(mTrafficChannelManager != null)
+        {
+            synchronized(mTrafficChannelManager)
+            {
+                if(!mStopped)
+                {
+                    report.accept(mTrafficChannelManager);
+                }
+            }
+        }
+    }
+
+    /**
+     * The voice frames of a ProVoice transmission stopped.  Ends the call event and asks for the ACTIVE state, which
+     * a channel in the CALL state changes to.  The audio module closes the audio segment by itself.  The traffic
+     * channel stays up for the next transmission of the call.  Whether that one is encrypted is found from its own
+     * frames.
      */
     private void processProVoiceEnd(long timestamp)
     {
@@ -170,11 +197,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             return;
         }
 
-        if(mTrafficChannelManager != null)
-        {
-            mTrafficChannelManager.processTrafficCallEnd(getCurrentFrequency(), timestamp);
-        }
-
+        report(manager -> manager.processTrafficCallEnd(mChannel, timestamp));
         mEncryptionTracker.reset();
         broadcast(new DecoderStateEvent(this, Event.DECODE, State.ACTIVE));
     }
@@ -190,11 +213,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
             return;
         }
 
-        if(mTrafficChannelManager != null)
-        {
-            mTrafficChannelManager.processTrafficChannelDrop(getCurrentFrequency(), timestamp);
-        }
-
+        report(manager -> manager.processTrafficChannelDrop(mChannel, timestamp));
         mEncryptionTracker.reset();
         broadcast(new DecoderStateEvent(this, Event.END, State.FADE));
     }
@@ -211,17 +230,17 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
 
         boolean wasEncrypted = mEncryptionTracker.isEncrypted();
         boolean encrypted = mEncryptionTracker.process(message);
+        boolean foundEncrypted = encrypted && !wasEncrypted;
 
-        //The control channel's traffic channel manager owns the call event, so report the activity to it
-        if(mTrafficChannelManager != null)
+        report(manager ->
         {
-            if(encrypted && !wasEncrypted)
+            if(foundEncrypted)
             {
-                mTrafficChannelManager.processTrafficEncrypted(getCurrentFrequency());
+                manager.processTrafficEncrypted(mChannel);
             }
 
-            mTrafficChannelManager.processTrafficVoice(getCurrentFrequency(), message.getTimestamp());
-        }
+            manager.processTrafficVoice(mChannel, message.getTimestamp());
+        });
 
         //The ENCRYPTED state squelches the channel.  The channel state does not change from ENCRYPTED to CALL, and a
         //state that it refuses does not count as activity: the traffic channel would be stopped for inactivity in
@@ -298,8 +317,16 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     }
 
     @Override
+    public void stop()
+    {
+        mStopped = true;
+        super.stop();
+    }
+
+    @Override
     public void start()
     {
+        mStopped = false;
         super.start();
 
         if(mChannelType == ChannelType.TRAFFIC)

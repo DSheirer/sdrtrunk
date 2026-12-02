@@ -125,7 +125,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private final Map<EDACSChannel, List<EndedCall>> mEndedCallMap = new ConcurrentHashMap<>();
 
     /**
-     * Working channels whose traffic channel is stopping because its call ended or was replaced
+     * Working channels whose traffic channel is stopping because its call ended or was replaced, or because the
+     * control channel stopped.  Each has a traffic channel: the mark is removed with the traffic channel.
      */
     private final Set<EDACSChannel> mStoppingSet = ConcurrentHashMap.newKeySet();
     private final Set<EDACSChannel> mStaleCallSet = ConcurrentHashMap.newKeySet();
@@ -284,7 +285,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         mChannelGrantEventMap.put(edacsChannel, grantEvent);
         mLastActivityTimestampMap.put(edacsChannel, message.getTimestamp());
         mLastGrantBroadcastTimestampMap.put(edacsChannel, message.getTimestamp());
-        mStoppingSet.remove(edacsChannel);
         mStaleCallSet.remove(edacsChannel);
         mPendingTeardownSet.remove(edacsChannel);
 
@@ -599,18 +599,17 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
-     * Finds the working channel and call event at the frequency.  A traffic channel reports its activity to this
-     * manager by frequency, so that the control channel and the traffic channel share one call event.
-     * @param frequency of the traffic channel
-     * @return working channel and its call event, or null
+     * Finds the working channel that the traffic channel is allocated to.
+     * @param trafficChannel to find
+     * @return working channel, or null
      */
-    private Map.Entry<EDACSChannel, DecodeEvent> getCall(long frequency)
+    private EDACSChannel getEDACSChannel(Channel trafficChannel)
     {
-        for(Map.Entry<EDACSChannel, DecodeEvent> entry : mChannelGrantEventMap.entrySet())
+        for(Map.Entry<EDACSChannel, Channel> entry : mAllocatedTrafficChannelMap.entrySet())
         {
-            if(entry.getKey().getDownlinkFrequency() == frequency)
+            if(entry.getValue() == trafficChannel)
             {
-                return entry;
+                return entry.getKey();
             }
         }
 
@@ -618,19 +617,41 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
+     * Finds the working channel and call event that a traffic channel reports its activity for.  The traffic channel
+     * reports to this manager so that the control channel and the traffic channel share one call event.
+     *
+     * A report counts only from the traffic channel that is allocated to the working channel, and not once that one
+     * is stopping: the site dropped the channel, another call took it, or the control channel stopped.  By then its
+     * call has ended, and what it decodes may be the next call's.  A report from a traffic channel that has stopped
+     * is for a call that is gone, and must not be taken for the call that followed on the working channel.
+     * @param trafficChannel that reports
+     * @return working channel and its call event, or null
+     */
+    private Map.Entry<EDACSChannel, DecodeEvent> getCall(Channel trafficChannel)
+    {
+        EDACSChannel edacsChannel = getEDACSChannel(trafficChannel);
+
+        if(edacsChannel == null || mStoppingSet.contains(edacsChannel))
+        {
+            return null;
+        }
+
+        DecodeEvent event = mChannelGrantEventMap.get(edacsChannel);
+        return event != null ? Map.entry(edacsChannel, event) : null;
+    }
+
+    /**
      * Updates the call event for a traffic channel that decoded voice.  Voice keeps the call alive as a control
      * channel update does, so that a call that still carries voice is not ended, and its traffic channel stopped,
-     * when the control channel fades.
-     * @param frequency of the traffic channel
+     * when the control channel fades.  Voice revives a call that had gone quiet.
+     * @param trafficChannel that decoded the voice
      * @param timestamp of the voice message
      */
-    public synchronized void processTrafficVoice(long frequency, long timestamp)
+    public synchronized void processTrafficVoice(Channel trafficChannel, long timestamp)
     {
-        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(trafficChannel);
 
-        //Voice revives a call that had gone quiet.  It does not revive one that ended when the site dropped the
-        //channel or another call took it: that traffic channel is stopping, and the voice may be the next call's.
-        if(call != null && !mStoppingSet.contains(call.getKey()))
+        if(call != null)
         {
             mLastActivityTimestampMap.put(call.getKey(), timestamp);
             mStaleCallSet.remove(call.getKey());
@@ -642,11 +663,11 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
     /**
      * Marks the call event for a traffic channel as encrypted, once the traffic channel finds its voice encrypted.
-     * @param frequency of the traffic channel
+     * @param trafficChannel that found the voice encrypted
      */
-    public synchronized void processTrafficEncrypted(long frequency)
+    public synchronized void processTrafficEncrypted(Channel trafficChannel)
     {
-        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(trafficChannel);
 
         if(call != null)
         {
@@ -663,12 +684,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
     /**
      * Ends the call event for a traffic channel when its voice stops.
-     * @param frequency of the traffic channel
+     * @param trafficChannel whose voice stopped
      * @param timestamp of the end of the voice
      */
-    public synchronized void processTrafficCallEnd(long frequency, long timestamp)
+    public synchronized void processTrafficCallEnd(Channel trafficChannel, long timestamp)
     {
-        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(trafficChannel);
 
         if(call != null)
         {
@@ -680,12 +701,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     /**
      * Ends the call event for a traffic channel when the site drops the channel, and remembers the drop so that the
      * updates still arriving from the control channel for that call are not taken for a new call.
-     * @param frequency of the traffic channel
+     * @param trafficChannel that decoded the channel drop
      * @param timestamp of the channel drop
      */
-    public synchronized void processTrafficChannelDrop(long frequency, long timestamp)
+    public synchronized void processTrafficChannelDrop(Channel trafficChannel, long timestamp)
     {
-        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(frequency);
+        Map.Entry<EDACSChannel, DecodeEvent> call = getCall(trafficChannel);
 
         if(call != null)
         {
@@ -877,7 +898,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             switch(channelEvent.getEvent())
             {
                 case NOTIFICATION_PROCESSING_STOP:
-                    EDACSChannel toRemove = edacsChannelForChannel(channel);
+                    EDACSChannel toRemove = getEDACSChannel(channel);
 
                     if(toRemove != null)
                     {
@@ -905,7 +926,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                     }
                     break;
                 case NOTIFICATION_PROCESSING_START_REJECTED:
-                    EDACSChannel rejected = edacsChannelForChannel(channel);
+                    EDACSChannel rejected = getEDACSChannel(channel);
 
                     if(rejected != null)
                     {
@@ -941,19 +962,6 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
                     }
                     break;
             }
-        }
-
-        private EDACSChannel edacsChannelForChannel(Channel channel)
-        {
-            for(Map.Entry<EDACSChannel, Channel> entry : mAllocatedTrafficChannelMap.entrySet())
-            {
-                if(entry.getValue() == channel)
-                {
-                    return entry.getKey();
-                }
-            }
-
-            return null;
         }
     }
 

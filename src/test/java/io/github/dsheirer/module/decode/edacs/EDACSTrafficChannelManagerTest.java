@@ -20,7 +20,9 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -147,8 +149,9 @@ class EDACSTrafficChannelManagerTest
     {
         Set<IDecodeEvent> events = Collections.newSetFromMap(new IdentityHashMap<>());
         EDACSTrafficChannelManager manager = manager(events);
+        FakeChannelProcessingManager cpm = new FakeChannelProcessingManager(manager, false);
         EventBus bus = new EventBus();
-        bus.register(new FakeChannelProcessingManager(manager, false));
+        bus.register(cpm);
         manager.setInterModuleEventBus(bus);
 
         EDACSChannel channel = lcn1();
@@ -156,7 +159,7 @@ class EDACSTrafficChannelManagerTest
         grant(manager, channel, 530, start);
         IDecodeEvent grantEvent = events.iterator().next();
 
-        manager.processTrafficVoice(FREQUENCY, start + 1500);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1500);
 
         assertEquals(1, events.size(), "traffic voice should update the grant event, not add one");
         assertSame(grantEvent, events.iterator().next());
@@ -193,10 +196,10 @@ class EDACSTrafficChannelManagerTest
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, start);
-        manager.processTrafficVoice(FREQUENCY, start + 1000);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1000);
 
         //The site drops the channel and the traffic channel is torn down
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         manager.getChannelEventListener().receive(new ChannelEvent(cpm.mLastChannel,
             ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP));
 
@@ -210,13 +213,13 @@ class EDACSTrafficChannelManagerTest
         grant(manager, channel, 531, start + 3000, true);
         assertEquals(2, cpm.mStartRequests, "an update for another talkgroup is a call in progress to join");
 
-        manager.processTrafficChannelDrop(FREQUENCY, start + 4000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 4000);
         manager.getChannelEventListener().receive(new ChannelEvent(cpm.mLastChannel,
             ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP));
         grant(manager, channel, 531, start + 4500, false);
         assertEquals(3, cpm.mStartRequests, "a new assignment straight after a drop is a new call");
 
-        manager.processTrafficChannelDrop(FREQUENCY, start + 6000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 6000);
         manager.getChannelEventListener().receive(new ChannelEvent(cpm.mLastChannel,
             ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP));
         grant(manager, channel, 531, start + 9000, true);
@@ -244,8 +247,8 @@ class EDACSTrafficChannelManagerTest
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, 102, start, false);
-        manager.processTrafficVoice(FREQUENCY, start + 1000);
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         manager.getChannelEventListener().receive(new ChannelEvent(cpm.mLastChannel,
             ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP));
 
@@ -272,8 +275,8 @@ class EDACSTrafficChannelManagerTest
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, 102, start, false);
-        manager.processTrafficVoice(FREQUENCY, start + 1000);
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         Channel dropped = cpm.mLastChannel;
 
         //The next over on the same LCN and talkgroup is assigned before the dropped channel has finished stopping
@@ -291,15 +294,16 @@ class EDACSTrafficChannelManagerTest
     {
         Set<IDecodeEvent> events = Collections.newSetFromMap(new IdentityHashMap<>());
         EDACSTrafficChannelManager manager = manager(events);
+        FakeChannelProcessingManager cpm = new FakeChannelProcessingManager(manager, false);
         EventBus bus = new EventBus();
-        bus.register(new FakeChannelProcessingManager(manager, false));
+        bus.register(cpm);
         manager.setInterModuleEventBus(bus);
 
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, start);
-        manager.processTrafficVoice(FREQUENCY, start + 1000);
-        manager.processTrafficCallEnd(FREQUENCY, start + 1400);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1000);
+        manager.processTrafficCallEnd(cpm.mLastChannel, start + 1400);
 
         IDecodeEvent event = events.iterator().next();
         assertEquals(1, events.size());
@@ -364,7 +368,7 @@ class EDACSTrafficChannelManagerTest
         assertEquals(1, tally.get(CallOutcome.NO_FREQUENCY));
 
         //The traffic channel finds the first call encrypted
-        manager.processTrafficEncrypted(FREQUENCY);
+        manager.processTrafficEncrypted(cpm[0].mLastChannel);
         assertEquals(3, tally.getStarted());
         assertEquals(0, tally.get(CallOutcome.RECORDED));
         assertEquals(1, tally.get(CallOutcome.ENCRYPTED));
@@ -467,7 +471,7 @@ class EDACSTrafficChannelManagerTest
         long start = System.currentTimeMillis() - 60000;
         grant(manager, channel, 530, 102, start, false);
         grant(manager, channel, 530, 102, start + 500, true);
-        manager.processTrafficVoice(FREQUENCY, start + 1200);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1200);
         IDecodeEvent event = events.iterator().next();
 
         //Nothing more is heard.  The call goes stale, and its traffic channel is told to stop 5 seconds after the
@@ -502,7 +506,7 @@ class EDACSTrafficChannelManagerTest
         //The control channel is lost after the assignment, and the traffic channel decodes voice for 8 seconds
         for(int elapsed = 500; elapsed <= 8000; elapsed += 500)
         {
-            manager.processTrafficVoice(FREQUENCY, start + elapsed);
+            manager.processTrafficVoice(cpm.mLastChannel, start + elapsed);
             manager.checkStaleCalls(start + elapsed + 100);
         }
 
@@ -523,8 +527,9 @@ class EDACSTrafficChannelManagerTest
     {
         Set<IDecodeEvent> events = Collections.newSetFromMap(new IdentityHashMap<>());
         EDACSTrafficChannelManager manager = manager(events);
+        FakeChannelProcessingManager cpm = new FakeChannelProcessingManager(manager, false);
         EventBus bus = new EventBus();
-        bus.register(new FakeChannelProcessingManager(manager, false));
+        bus.register(cpm);
         manager.setInterModuleEventBus(bus);
         List<ChannelEvent> stopRequests = stopRequests(manager);
 
@@ -534,7 +539,7 @@ class EDACSTrafficChannelManagerTest
         long start = System.currentTimeMillis() - 60000;
         grant(manager, lcn1(), 530, 102, start, false);
         manager.checkStaleCalls(start + 4000);
-        manager.processTrafficVoice(FREQUENCY, start + 4500);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 4500);
         manager.checkStaleCalls(start + 5500);
         assertTrue(stopRequests.isEmpty(), "the call is live again");
 
@@ -673,8 +678,8 @@ class EDACSTrafficChannelManagerTest
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, 102, start, false);
-        manager.processTrafficVoice(FREQUENCY, start + 1000);
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         stopped(manager, cpm.mLastChannel);
         grant(manager, channel, 530, 3599, start + 2100, false);
         assertEquals(2, cpm.mStartRequests);
@@ -721,7 +726,7 @@ class EDACSTrafficChannelManagerTest
         eventFrom(events, 3599);
 
         //After the site drops the channel, a trailing update that names no radio is still a trailing update
-        manager.processTrafficChannelDrop(FREQUENCY, start + 3000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 3000);
         stopped(manager, cpm.mLastChannel);
         grant(manager, channel, 531, start + 3300, true);
         assertEquals(2, cpm.mStartRequests);
@@ -778,7 +783,7 @@ class EDACSTrafficChannelManagerTest
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, 102, start, false);
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         stopped(manager, cpm.mLastChannel);
         grant(manager, channel, 530, start + 2100);
         assertEquals(2, cpm.mStartRequests);
@@ -803,8 +808,8 @@ class EDACSTrafficChannelManagerTest
         //The last voice is at 1000 and the traffic channel loses sync at 1400
         long start = System.currentTimeMillis() - 60000;
         grant(manager, lcn1(), 530, 102, start, false);
-        manager.processTrafficVoice(FREQUENCY, start + 1000);
-        manager.processTrafficCallEnd(FREQUENCY, start + 1400);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1000);
+        manager.processTrafficCallEnd(cpm.mLastChannel, start + 1400);
         IDecodeEvent event = events.iterator().next();
         assertEquals(1400, event.getDuration());
 
@@ -833,15 +838,15 @@ class EDACSTrafficChannelManagerTest
         IDecodeEvent first = events.iterator().next();
         grant(manager, channel, 530, 102, start + 500, true);
         grant(manager, channel, 530, 3599, start + 1000, false);
-        manager.processTrafficVoice(FREQUENCY, start + 1100);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 1100);
         grant(manager, channel, 530, 3599, start + 1200, true);
         assertEquals(500, first.getDuration(), "the voice may be the second radio's");
         assertEquals(1, stopRequests.size(), "the traffic channel is asked to stop once");
 
         //The same after the site drops the channel
         stopped(manager, cpm.mLastChannel);
-        manager.processTrafficChannelDrop(FREQUENCY, start + 3000);
-        manager.processTrafficVoice(FREQUENCY, start + 3100);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 3000);
+        manager.processTrafficVoice(cpm.mLastChannel, start + 3100);
         assertEquals(start + 3000, eventFrom(events, 3599).getTimeEnd());
     }
 
@@ -879,7 +884,7 @@ class EDACSTrafficChannelManagerTest
         assertEquals(300, eventFrom(events, 3599).getDuration());
 
         //The site drops the channel, and the same radio is assigned it again
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         grant(manager, channel, 530, 3599, start + 2100, false);
         assertEquals(3, cpm.mStartRequests);
         assertEquals(3, events.size());
@@ -920,30 +925,43 @@ class EDACSTrafficChannelManagerTest
     }
 
     @Test
-    void channelDropForACallWithoutATrafficChannelDoesNotStopTheNextCall()
+    void reportsFromATrafficChannelThatHasStoppedAreNotTakenForTheNextCall()
     {
-        Channel parent = new Channel("EDACS", Channel.ChannelType.STANDARD);
-        FakeChannelProcessingManager[] cpm = new FakeChannelProcessingManager[1];
-        EDACSTrafficChannelManager manager = manager(parent, cpm, false);
+        Set<IDecodeEvent> events = Collections.newSetFromMap(new IdentityHashMap<>());
+        EDACSTrafficChannelManager manager = manager(events);
+        FakeChannelProcessingManager cpm = new FakeChannelProcessingManager(manager, false);
+        EventBus bus = new EventBus();
+        bus.register(cpm);
+        manager.setInterModuleEventBus(bus);
         List<ChannelEvent> stopRequests = stopRequests(manager);
+
+        //Another radio takes the LCN.  The first radio's traffic channel stops and the second radio gets another.
+        EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
+        grant(manager, channel, 530, 102, start, false);
+        Channel firstTrafficChannel = cpm.mLastChannel;
+        grant(manager, channel, 530, 3599, start + 1000, false);
+        stopped(manager, firstTrafficChannel);
+        assertEquals(2, cpm.mStartRequests);
+        assertNotSame(firstTrafficChannel, cpm.mLastChannel);
+        assertEquals(1, stopRequests.size());
 
-        //The only traffic channel is in use on LCN 1, so the call on LCN 2 has none
-        EDACSChannel lcn2 = new EDACSChannel(2, FREQUENCY + 25000);
-        grant(manager, lcn1(), 530, 102, start, false);
-        grant(manager, lcn2, 531, 200, start + 100, false);
-        assertEquals(1, cpm[0].mStartRequests);
+        //The first traffic channel had decoded encrypted voice, the end of it and the channel drop.  Its reports
+        //arrive after it has stopped, when the LCN has the second radio's call.
+        manager.processTrafficEncrypted(firstTrafficChannel);
+        manager.processTrafficVoice(firstTrafficChannel, start + 1100);
+        manager.processTrafficCallEnd(firstTrafficChannel, start + 1200);
+        manager.processTrafficChannelDrop(firstTrafficChannel, start + 1300);
 
-        //A channel drop is reported for the frequency of LCN 2, by a traffic channel that was on it before
-        manager.processTrafficChannelDrop(FREQUENCY + 25000, start + 200);
+        IDecodeEvent second = eventFrom(events, 3599);
+        assertEquals(0, second.getDuration(), "the call has had no update and no voice of its own");
+        assertFalse(second.getDetails().startsWith(EDACSTrafficChannelManager.ENCRYPTED));
 
-        //The traffic channel is free again, and the next call on LCN 2 gets it and keeps it
-        manager.processTrafficChannelDrop(FREQUENCY, start + 300);
-        stopped(manager, cpm[0].mLastChannel);
-        grant(manager, lcn2, 532, 300, start + 400, false);
-        assertEquals(2, cpm[0].mStartRequests);
-        grant(manager, lcn2, 532, 300, start + 600, true);
-        assertTrue(stopRequests.isEmpty());
+        //The second radio's call goes on: its update is not held off, and its traffic channel is not stopped
+        grant(manager, channel, 530, 3599, start + 1500, true);
+        assertEquals(500, second.getDuration());
+        assertEquals(1, stopRequests.size());
+        assertEquals(2, cpm.mStartRequests);
     }
 
     @Test
@@ -961,7 +979,7 @@ class EDACSTrafficChannelManagerTest
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, 102, start, false);
         Channel dropped = cpm.mLastChannel;
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         IDecodeEvent first = events.iterator().next();
 
         //The radio keys again before the dropped channel has stopped.  The assignment is not an update of the call
@@ -1146,7 +1164,7 @@ class EDACSTrafficChannelManagerTest
         EDACSChannel channel = lcn1();
         long start = System.currentTimeMillis();
         grant(manager, channel, 530, 102, start, false);
-        manager.processTrafficChannelDrop(FREQUENCY, start + 2000);
+        manager.processTrafficChannelDrop(cpm.mLastChannel, start + 2000);
         IDecodeEvent first = events.iterator().next();
         stopped(manager, cpm.mLastChannel);
 
