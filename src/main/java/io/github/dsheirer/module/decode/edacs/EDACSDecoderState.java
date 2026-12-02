@@ -33,11 +33,15 @@ import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
+import io.github.dsheirer.module.decode.edacs.message.ea.Login;
 import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
 import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
 import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
+import io.github.dsheirer.module.decode.event.DecodeEvent;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
+import io.github.dsheirer.protocol.Protocol;
 import java.util.function.Consumer;
 
 /**
@@ -104,6 +108,12 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
                     if(edacs instanceof VoiceChannelGrant grant)
                     {
                         processChannelGrant(grant);
+                    }
+                    break;
+                case LOGIN:
+                    if(edacs instanceof Login login)
+                    {
+                        processLogin(login);
                     }
                     break;
                 case SYSTEM_INFORMATION:
@@ -245,6 +255,24 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         mChannelStateEncrypted |= encrypted;
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION,
             mChannelStateEncrypted ? State.ENCRYPTED : State.CALL));
+    }
+
+    /**
+     * A radio logged in to a talkgroup.
+     */
+    private void processLogin(Login message)
+    {
+        MutableIdentifierCollection ic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
+        ic.remove(IdentifierClass.USER);
+        ic.update(message.getIdentifiers());
+
+        broadcast(DecodeEvent.builder(DecodeEventType.REGISTER, message.getTimestamp())
+            .channel(getCurrentChannel())
+            .details("LOGIN")
+            .identifiers(ic)
+            .protocol(Protocol.EDACS)
+            .build());
+        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
     }
 
     /**

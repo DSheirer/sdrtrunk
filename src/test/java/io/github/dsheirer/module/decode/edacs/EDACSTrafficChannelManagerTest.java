@@ -38,6 +38,7 @@ import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
@@ -320,6 +321,8 @@ class EDACSTrafficChannelManagerTest
         FakeChannelProcessingManager[] cpm = new FakeChannelProcessingManager[1];
         EDACSTrafficChannelManager manager = manager(parent, cpm, false);
         CallTally tally = HealthRegistry.getInstance().calls(parent);
+        List<IDecodeEvent> events = new ArrayList<>();
+        manager.addDecodeEventListener(events::add);
         long start = System.currentTimeMillis();
 
         //A call that gets the only traffic channel is recorded, and its updates are not counted again
@@ -343,6 +346,7 @@ class EDACSTrafficChannelManagerTest
         assertEquals(3, tally.getStarted());
         assertEquals(0, tally.get(CallOutcome.RECORDED));
         assertEquals(1, tally.get(CallOutcome.ENCRYPTED));
+        assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, events.getFirst().getEventType());
     }
 
     @Test

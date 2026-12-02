@@ -36,6 +36,7 @@ import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
@@ -108,6 +109,7 @@ class EDACSAnalogTrafficDecoderStateTest
 
         assertEquals(1, mEvents.size());
         assertAssignmentIdentifiers(mEvents.get(0));
+        assertEquals(Protocol.EDACS, mEvents.get(0).getProtocol());
     }
 
     @Test

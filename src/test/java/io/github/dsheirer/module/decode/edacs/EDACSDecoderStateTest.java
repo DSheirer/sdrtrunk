@@ -31,6 +31,7 @@ import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.channel.state.StateMachine;
 import io.github.dsheirer.controller.channel.ChannelEvent;
 import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
@@ -42,6 +43,7 @@ import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -133,6 +135,8 @@ class EDACSDecoderStateTest
     @Test
     void followsAnAnalogGroupCallAnAllCallAndAnIndividualCall()
     {
+        List<IDecodeEvent> events = new ArrayList<>();
+        mManager.addDecodeEventListener(events::add);
         receive((0x06 << 23) | (1 << 17) | TALKGROUP, SOURCE);
         receive((0x16 << 23) | (2 << 17), SOURCE);
         receive((0x10 << 23) | 4321, (3 << 20) | SOURCE);
@@ -141,6 +145,24 @@ class EDACSDecoderStateTest
         //The all call is to talkgroup 0
         assertEquals(List.of(new EDACSTalkgroup(EDACSTalkgroup.ALLCALL_TALKGROUP)),
             mStartRequests.get(1).getIdentifierCollection().getIdentifiers(Role.TO));
+
+        assertEquals(List.of(DecodeEventType.CALL_GROUP, DecodeEventType.CALL_GROUP, DecodeEventType.CALL_UNIT_TO_UNIT),
+            events.stream().map(IDecodeEvent::getEventType).toList());
+    }
+
+    @Test
+    void loginIsARegisterEvent()
+    {
+        List<IDecodeEvent> events = new ArrayList<>();
+        mDecoderState.addDecodeEventListener(events::add);
+        receive((0x19 << 23) | TALKGROUP, SOURCE);
+
+        assertEquals(1, events.size());
+        assertEquals(DecodeEventType.REGISTER, events.getFirst().getEventType());
+        assertEquals(List.of(new EDACSTalkgroup(TALKGROUP)),
+            events.getFirst().getIdentifierCollection().getIdentifiers(Role.TO));
+        assertEquals(List.of(new EDACSRadio(SOURCE, Role.FROM)),
+            events.getFirst().getIdentifierCollection().getIdentifiers(Role.FROM));
     }
 
     @Test

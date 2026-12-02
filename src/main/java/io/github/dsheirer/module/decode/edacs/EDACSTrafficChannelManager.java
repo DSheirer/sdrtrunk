@@ -32,6 +32,7 @@ import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
+import io.github.dsheirer.module.decode.edacs.message.ea.IndividualCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
@@ -266,7 +267,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
         String callKey = CallOutcomes.key(edacsChannel.getChannelNumber(), 0);
 
-        DecodeEvent grantEvent = DecodeEvent.builder(DecodeEventType.CALL, message.getTimestamp())
+        DecodeEvent grantEvent = DecodeEvent.builder(message instanceof IndividualCall ?
+                DecodeEventType.CALL_UNIT_TO_UNIT : DecodeEventType.CALL_GROUP, message.getTimestamp())
                 .channel(edacsChannel)
                 .details(TRAFFIC_CHANNEL_GRANT + edacsChannel.getChannelNumber())
                 .identifiers(identifierCollection)
@@ -610,6 +612,8 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             if(details == null || !details.startsWith(ENCRYPTED))
             {
                 event.setDetails(details == null ? ENCRYPTED : ENCRYPTED + " - " + details);
+                event.setDecodeEventType(event.getEventType() == DecodeEventType.CALL_UNIT_TO_UNIT ?
+                    DecodeEventType.CALL_UNIT_TO_UNIT_ENCRYPTED : DecodeEventType.CALL_GROUP_ENCRYPTED);
                 calls().tally(CallOutcomes.key(call.getKey().getChannelNumber(), 0), false, CallOutcome.ENCRYPTED);
             }
         }

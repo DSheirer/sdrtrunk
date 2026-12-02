@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.edacs;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nbfm.NBFMDecoderState;
+import io.github.dsheirer.protocol.Protocol;
 
 /**
  * Decoder state for an EDACS analog traffic channel.
@@ -52,6 +53,12 @@ public class EDACSAnalogTrafficDecoderState extends NBFMDecoderState
     protected Identifier getTalkgroupIdentifier()
     {
         return null;
+    }
+
+    @Override
+    protected Protocol getProtocol()
+    {
+        return Protocol.EDACS;
     }
 
     /**
