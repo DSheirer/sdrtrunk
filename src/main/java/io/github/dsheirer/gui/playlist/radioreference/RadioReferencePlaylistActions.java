@@ -114,6 +114,11 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.MPT1327);
         }
+        else if(protocol.startsWith("edacs") && RadioReferenceDecoder.isExtendedAddressing(protocol))
+        {
+            //Only EDACS Extended Addressing is supported
+            return EnumSet.of(DecoderType.EDACS);
+        }
         else if(protocol.startsWith("motorola") && RadioReferenceDecoder.isMotorolaTypeIIVoice(site.voice()))
         {
             //Analog voice, or analog mixed with APCO25.  A Motorola site with APCO25 voice only is not supported.
@@ -124,7 +129,7 @@ public class RadioReferencePlaylistActions
             return EnumSet.of(DecoderType.TETRA);
         }
 
-        //EDACS and other control channels aren't supported
+        //Other control channels aren't supported
         return EnumSet.noneOf(DecoderType.class);
     }
 

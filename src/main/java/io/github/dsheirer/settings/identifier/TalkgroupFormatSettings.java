@@ -29,6 +29,7 @@ import io.github.dsheirer.settings.SettingsType;
 import io.github.dsheirer.settings.identifier.talkgroup.APCO25TalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.AnalogTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.DMRTalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.EDACSTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.FleetsyncTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.LTRTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MPT1327TalkgroupFormatter;
@@ -146,6 +147,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case AM:
             case APCO25:
             case DMR:
+            case EDACS:
             case FLEX:
             case MDC1200:
             case MOTOROLA_TYPE_II:
@@ -174,6 +176,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case AM:
             case APCO25:
             case DMR:
+            case EDACS:
             case FLEX:
             case MDC1200:
             case MOTOROLA_TYPE_II:
@@ -202,6 +205,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case AM:
             case APCO25:
             case DMR:
+            case EDACS:
             case FLEETSYNC:
             case LTR:
             case LTR_NET:
@@ -325,6 +329,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case DMR:
                 return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.DMR),
                     isTalkgroupFixedWidth(Protocol.DMR));
+            case EDACS:
+                return EDACSTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.EDACS),
+                    isTalkgroupFixedWidth(Protocol.EDACS));
             case FLEETSYNC:
                 return FleetsyncTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.FLEETSYNC),
                     isTalkgroupFixedWidth(Protocol.FLEETSYNC));
@@ -388,6 +395,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case DMR:
                 return DMRTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.DMR),
                     isTalkgroupFixedWidth(Protocol.DMR));
+            case EDACS:
+                return EDACSTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.EDACS),
+                    isTalkgroupFixedWidth(Protocol.EDACS));
             case MDC1200:
                 return MDC1200RadioFormatter.format(radioIdentifier.getValue(), getTalkgroupFormat(Protocol.MDC1200),
                     isTalkgroupFixedWidth(Protocol.MDC1200));

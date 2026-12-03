@@ -24,6 +24,7 @@ import io.github.dsheirer.settings.identifier.talkgroup.MDC1200RadioFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.APCO25TalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.AbstractIntegerFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.DMRTalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.EDACSTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MotorolaTypeIITalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.NXDNTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.PagerCapcodeFormatter;
@@ -47,6 +48,7 @@ public class RadioFormatter
     {
         mFormatterMap.put(Protocol.APCO25, new APCO25TalkgroupFormatter());
         mFormatterMap.put(Protocol.DMR, new DMRTalkgroupFormatter());
+        mFormatterMap.put(Protocol.EDACS, new EDACSTalkgroupFormatter());
         mFormatterMap.put(Protocol.MDC1200, new MDC1200RadioFormatter());
         mFormatterMap.put(Protocol.MOTOROLA_TYPE_II, new MotorolaTypeIITalkgroupFormatter());
         mFormatterMap.put(Protocol.NXDN, new NXDNTalkgroupFormatter());

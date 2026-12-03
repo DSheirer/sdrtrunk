@@ -22,6 +22,8 @@ package io.github.dsheirer.gui.playlist.radioreference;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
+import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -169,6 +171,8 @@ public class RadioReferenceDecoder
                 return APCO25Talkgroup.create(value);
             case DMR:
                 return DMRTalkgroup.create(value);
+            case EDACS:
+                return new EDACSTalkgroup(value);
             case LTR:
                 return LTRTalkgroup.create(value);
             case MPT1327:
@@ -532,9 +536,15 @@ public class RadioReferenceDecoder
                 break;
             case "NXDN":
                 return Protocol.NXDN;
+            case "EDACS":
+                //Only EDACS Extended Addressing is supported
+                if(flavor == null || !isExtendedAddressing(flavor.getName()))
+                {
+                    break;
+                }
+                return Protocol.EDACS;
             case "TETRA":
                 return Protocol.TETRA;
-            case "EDACS":
             case "Midland CMS":
             case "OpenSky":
             case "iDEN":
@@ -612,9 +622,16 @@ public class RadioReferenceDecoder
                     break;
                 case "NXDN":
                     return DecoderType.NXDN;
+
+                case "EDACS":
+                    //Only EDACS Extended Addressing is supported
+                    if(flavor == null || !isExtendedAddressing(flavor.getName()))
+                    {
+                        break;
+                    }
+                    return DecoderType.EDACS;
                 case "TETRA":
                     return DecoderType.TETRA;
-                case "EDACS":
                 case "Midland CMS":
                 case "OpenSky":
                 case "iDEN":
@@ -681,6 +698,55 @@ public class RadioReferenceDecoder
                 List<ChannelFrequency> channelMap = getChannelMap(systemInformation, site);
                 nxdn.setChannelMap(channelMap);
                 return nxdn;
+            case EDACS:
+                //The RadioReference site frequencies carry the logical channel number (LCN) of each frequency
+                DecodeConfigEDACS edacs = new DecodeConfigEDACS();
+
+                //EDACS Security Key (ESK) can't be detected from the control channel, and without the setting the
+                //messages of an ESK system are decoded as other messages.  The system flavor says if it is used.
+                Flavor edacsFlavor = getFlavor(systemInformation);
+                edacs.setEsk(edacsFlavor != null && isEsk(edacsFlavor.getName()));
+
+                if(site != null)
+                {
+                    int maximumLcn = 0;
+
+                    for(SiteFrequency siteFrequency : site.getSiteFrequencies())
+                    {
+                        maximumLcn = Math.max(maximumLcn, siteFrequency.getLogicalChannelNumber());
+                    }
+
+                    if(maximumLcn > 0)
+                    {
+                        long[] lcnFrequencies = new long[maximumLcn];
+
+                        for(SiteFrequency siteFrequency : site.getSiteFrequencies())
+                        {
+                            int lcn = siteFrequency.getLogicalChannelNumber();
+
+                            if(lcn > 0)
+                            {
+                                lcnFrequencies[lcn - 1] = siteFrequency.getFrequencyHz();
+                            }
+                        }
+
+                        StringBuilder sb = new StringBuilder();
+
+                        for(int x = 0; x < maximumLcn; x++)
+                        {
+                            if(x > 0)
+                            {
+                                sb.append(",");
+                            }
+
+                            sb.append(lcnFrequencies[x]);
+                        }
+
+                        edacs.setLcnFrequencies(sb.toString());
+                    }
+                }
+
+                return edacs;
             case P25_PHASE1:
                 DecodeConfiguration p1config = DecoderFactory.getDecodeConfiguration(decoderType);
 
@@ -751,6 +817,36 @@ public class RadioReferenceDecoder
             default:
                 return DecoderFactory.getDecodeConfiguration(decoderType);
         }
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is EDACS Extended Addressing (EA) wideband, which is
+     * the only EDACS variant that the EDACS decoder supports.  EDACS Standard and Networked systems use other control
+     * channel messages, and narrowband and SCAT systems use another signal.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an Extended Addressing wideband system
+     */
+    public static boolean isExtendedAddressing(String name)
+    {
+        if(name == null)
+        {
+            return false;
+        }
+
+        String lower = name.toLowerCase();
+        return (lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*")) &&
+            !lower.contains("narrowband") && !lower.contains("scat");
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for a system that uses EDACS Security Key (ESK),
+     * for example Extended Addressing w/ESK.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an ESK system
+     */
+    public static boolean isEsk(String name)
+    {
+        return name != null && name.toLowerCase().matches(".*\\besk\\b.*");
     }
 
     /**

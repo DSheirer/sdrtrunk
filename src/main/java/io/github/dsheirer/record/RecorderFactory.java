@@ -22,6 +22,9 @@ package io.github.dsheirer.record;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.decode.dmr.audio.DMRCallSequenceRecorder;
+import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.EDACSProVoiceCallSequenceRecorder;
+import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.nxdn.audio.NXDNCallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P1CallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P2CallSequenceRecorder;
@@ -95,7 +98,9 @@ public class RecorderFactory
                     }
                     break;
                 case TRAFFIC_DEMODULATED_BIT_STREAM:
-                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream())
+                    //An EDACS traffic channel for an analog call uses the NBFM decoder, which has no bit stream
+                    if(channel.isTrafficChannel() && channel.getDecodeConfiguration().getDecoderType().providesBitstream() &&
+                        !isEdacsAnalog(channel))
                     {
                         recorderModules.add(new BinaryRecorder(getRecordingBasePath(settings),
                                 StringUtils.replaceIllegalCharacters(channel.toString()),
@@ -138,6 +143,14 @@ public class RecorderFactory
                                 recorderModules.add(new DMRCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
                                 break;
+                            case EDACS:
+                                //An EDACS traffic channel for an analog call has no voice frames to record
+                                if(!isEdacsAnalog(channel))
+                                {
+                                    recorderModules.add(new EDACSProVoiceCallSequenceRecorder(settings, frequency,
+                                        channel.getSystem(), channel.getSite()));
+                                }
+                                break;
                             case NXDN:
                                 recorderModules.add(new NXDNCallSequenceRecorder(settings, frequency,
                                         channel.getSystem(), channel.getSite()));
@@ -157,6 +170,15 @@ public class RecorderFactory
         }
 
         return recorderModules;
+    }
+
+    /**
+     * Indicates if the channel is an EDACS channel for analog voice, which uses the NBFM decoder.
+     */
+    private static boolean isEdacsAnalog(Channel channel)
+    {
+        return channel.getDecodeConfiguration() instanceof DecodeConfigEDACS edacs &&
+            edacs.getVoiceMode() == VoiceMode.ANALOG;
     }
 
     /**

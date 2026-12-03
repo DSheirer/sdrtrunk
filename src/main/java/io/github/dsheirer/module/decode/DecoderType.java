@@ -38,6 +38,7 @@ public enum DecoderType
     TETRA("TETRA", "TETRA", Protocol.TETRA),
     P25_PHASE1("P25 Phase 1", "P25-1", Protocol.APCO25),
     P25_PHASE2("P25 Phase 2", "P25-2", Protocol.APCO25_PHASE2),
+    EDACS("EDACS Extended Addressing", "EDACS EA", Protocol.EDACS),
     MOTOROLA_TYPE_II("Motorola Type II", "Moto T2", Protocol.MOTOROLA_TYPE_II),
 
     //Auxiliary Decoders
@@ -65,7 +66,7 @@ public enum DecoderType
      * Primary decoders that operate on I/Q sample streams
      */
     public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, DMR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
-            P25_PHASE1, P25_PHASE2, MOTOROLA_TYPE_II, PASSPORT, TETRA);
+            P25_PHASE1, P25_PHASE2, EDACS, MOTOROLA_TYPE_II, PASSPORT, TETRA);
 
     /**
      * Auxiliary decoders that operate on in-band signalling in the decoded audio channel
@@ -76,13 +77,14 @@ public enum DecoderType
     /**
      * Decoders that produce a (recordable) bitstream
      */
-    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, MOTOROLA_TYPE_II, MPT1327, NXDN, P25_PHASE1,
-            P25_PHASE2, TETRA);
+    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, EDACS, MOTOROLA_TYPE_II, MPT1327,
+            NXDN, P25_PHASE1, P25_PHASE2, TETRA);
 
     /**
      * Decoders that produce (recordable) MBE audio codec frames
      */
-    public static final EnumSet<DecoderType> MBE_AUDIO_CODEC_DECODERS = EnumSet.of(DMR, NXDN, P25_PHASE1, P25_PHASE2);
+    public static final EnumSet<DecoderType> MBE_AUDIO_CODEC_DECODERS = EnumSet.of(DMR, EDACS, NXDN, P25_PHASE1,
+            P25_PHASE2);
 
     /**
      * Decoders that produce talker aliases
