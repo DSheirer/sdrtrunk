@@ -19,12 +19,14 @@
 
 package io.github.dsheirer.module.decode.edacs;
 
+import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
+
 /**
  * EDACS Extended Addressing (EA) wideband (9600 baud) control channel decoder.
  */
 public class EDACSDecoder extends AbstractEDACSDecoder
 {
-    private final EDACSSymbolProcessor mSymbolProcessor;
+    private final EDACSMessageFramer mMessageFramer;
 
     /**
      * Constructs an instance
@@ -32,7 +34,7 @@ public class EDACSDecoder extends AbstractEDACSDecoder
      */
     public EDACSDecoder(boolean esk)
     {
-        mSymbolProcessor = new EDACSSymbolProcessor(this, getMessageListener(), esk);
+        mMessageFramer = new EDACSMessageFramer(esk);
     }
 
     @Override
@@ -42,14 +44,21 @@ public class EDACSDecoder extends AbstractEDACSDecoder
     }
 
     @Override
-    public void process(float[] samples)
+    protected void processSymbol(float symbol)
     {
-        mSymbolProcessor.process(samples);
+        EDACSExtendedAddressingMessage message = mMessageFramer.process(symbol);
+
+        if(message != null)
+        {
+            messageDecoded();
+            getMessageListener().receive(message);
+        }
     }
 
     @Override
     protected void resetSymbolProcessing()
     {
-        mSymbolProcessor.reset();
+        //The framer state does not depend on the sample rate.  A sample rate change interrupts the symbols, which
+        //the framer recovers from at the next sync pattern.
     }
 }

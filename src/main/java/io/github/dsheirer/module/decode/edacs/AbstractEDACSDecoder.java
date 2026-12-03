@@ -23,6 +23,7 @@ import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
+import io.github.dsheirer.dsp.filter.fir.real.RealFIRFilter;
 import io.github.dsheirer.dsp.fm.FmDemodulatorFactory;
 import io.github.dsheirer.dsp.fm.IDemodulator;
 import io.github.dsheirer.dsp.symbol.BinaryToByteBufferAssembler;
@@ -36,29 +37,45 @@ import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 
 /**
- * Base EDACS decoder for 9600 baud GFSK control and working channels.
+ * Base EDACS decoder for 9600 baud two-level FSK control and working channels.
  *
- * Decimates, filters and FM demodulates the channel, then resamples the demodulated samples to 48 kHz, or 5 samples
- * per symbol, for the subclass to slice into symbols.
+ * Decimates, filters and FM demodulates the channel, then recovers the symbols from the demodulated samples:
+ * <ul>
+ *     <li>A filter that integrates over one symbol period, matched to the symbol.</li>
+ *     <li>Fractional symbol timing: each symbol is interpolated between the samples either side of the symbol
+ *     instant, and a Gardner timing error detector adjusts the symbol instant from the half symbol sample between
+ *     each pair of symbols.</li>
+ *     <li>Decision directed level tracking: the mean positive and mean negative symbol levels give the center, which
+ *     is the carrier offset, and the amplitude that each symbol is normalized to.</li>
+ * </ul>
  *
- * As a FeedbackDecoder, this decoder measures the carrier offset from the symbols of each valid message and reports it
+ * The subclass receives each symbol as a soft value, nominally +1 for a positive and -1 for a negative frequency
+ * deviation, through processSymbol().
+ *
+ * As a FeedbackDecoder, this decoder reports the measured carrier offset when a subclass indicates a valid message,
  * for automatic tuner PPM correction, and sends the symbols to the symbol view.  As an IByteBufferProvider it provides
  * the symbols for demodulated bit stream recording.
  */
 public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IByteBufferProvider,
     IComplexSamplesListener, ISourceEventListener, Listener<ComplexSamples>
 {
-    protected static final int SAMPLES_PER_SYMBOL = 5;
     private static final double SYMBOL_RATE = 9600.0;
-    private static final double RESAMPLED_RATE = SYMBOL_RATE * SAMPLES_PER_SYMBOL;
+
+    /**
+     * Sample rate before any sample rate is set, so that demodulated samples can be processed directly.
+     */
+    private static final double DEFAULT_SAMPLE_RATE = 48000.0;
+
+    /**
+     * The channel is decimated to the lowest rate at or above this, 5 or more samples per symbol.
+     */
+    private static final double MINIMUM_DECIMATED_RATE = 48000.0;
 
     /**
      * Channel filter ahead of the FM demodulator.  98% of the signal power is within 6 kHz of the carrier and noise
-     * beyond that costs messages on weak signals.  The number of voice frames decoded from recordings falls sharply
-     * with a pass frequency below 5 kHz.
+     * beyond that costs messages on weak signals.
      */
     private static final int CHANNEL_FILTER_PASS = 6000;
     private static final int CHANNEL_FILTER_STOP = 8000;
@@ -66,54 +83,68 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     private static final int BYTE_BUFFER_SIZE = 512;
 
     /**
-     * Settled symbols of each polarity that a carrier offset measurement requires.
+     * Gardner timing loop gain, as a fraction of a symbol period per unit of timing error.  Gains of 0.02 to 0.1
+     * decode within 1% of the same number of messages from a control channel recording.  Without timing tracking,
+     * the symbol clock difference between the transmitter and the tuner costs 28% of the messages.
      */
-    private static final int MINIMUM_SYMBOL_COUNT = 8;
+    private static final double TIMING_GAIN = 0.05;
+    private static final float TIMING_ERROR_LIMIT = 1.0f;
 
     /**
-     * Symbols collected without a valid message before the collected symbols are discarded as noise.  This is longer
-     * than a control channel frame (288 symbols) and a ProVoice frame (768 symbols).
+     * Gain of the decision directed symbol level tracking, per symbol.
      */
-    private static final int MAXIMUM_SYMBOL_COUNT = 1024;
-    private static final float MEASUREMENT_GAIN = 0.1f;
-    private static final float DEVIATION_GAIN = 0.01f;
+    private static final float LEVEL_GAIN = 0.02f;
 
     /**
-     * The carrier offset tracker follows the mean of the demodulated samples.  It is slow against the symbol rate so
-     * that it does not follow the data.
+     * Nominal frequency deviation of a symbol, for the initial symbol levels before any are measured.
      */
-    private static final double OFFSET_TRACKER_GAIN = 0.001;
-    private static final double OFFSET_MAXIMUM = 2.0;
+    private static final double NOMINAL_DEVIATION = 2400.0;
 
     /**
-     * The symbol view shows a 4-level constellation at +/- PI/4 and +/- 3PI/4.  The two GFSK levels are sent to it as
+     * Symbols of the same polarity in a row after which the level of the other polarity is moved toward the level of
+     * this polarity.  Data does not have runs this long, but a carrier offset larger than the symbol levels
+     * would otherwise leave every symbol on one side of the center and the center would never follow it.
+     */
+    private static final int MAXIMUM_RUN_LENGTH = 64;
+
+    /**
+     * The symbol view shows a 4-level constellation at +/- PI/4 and +/- 3PI/4.  The two FSK levels are sent to it as
      * the outer symbols.
      */
     private static final float SYMBOL_VIEW_DEVIATION = (float)(Math.PI * 3.0 / 4.0);
     private static final float SYMBOL_VIEW_MAXIMUM = (float)Math.PI;
 
+    /**
+     * Length of the sample history for interpolating the symbol and the half symbol samples.  A power of 2.
+     */
+    private static final int HISTORY_LENGTH = 64;
+    private static final int HISTORY_MASK = HISTORY_LENGTH - 1;
+
     private final IDemodulator mDemodulator = FmDemodulatorFactory.getFmDemodulator();
     private final BinaryToByteBufferAssembler mByteBufferAssembler = new BinaryToByteBufferAssembler(BYTE_BUFFER_SIZE);
     private IRealDecimationFilter mDecimationFilterI;
     private IRealDecimationFilter mDecimationFilterQ;
-    private IRealFilter mBasebandFilterI;
-    private IRealFilter mBasebandFilterQ;
-    private double mDecimatedSampleRate;
-    private float[] mResampleBuffer = new float[0];
-    private double mResamplePointer;
-    private float mResamplePrevious;
-    private boolean mResampleStarted;
-    private float mPositiveSum;
-    private float mNegativeSum;
-    private int mPositiveCount;
-    private int mNegativeCount;
-    private int mSymbolCount;
-    private boolean mPreviousPositive;
-    private boolean mPreviousPositive2;
-    private float mPreviousSample;
-    private float mSymbolCenter;
-    private float mSymbolDeviation;
-    private boolean mSymbolCenterMeasured;
+    private IRealFilter mChannelFilterI;
+    private IRealFilter mChannelFilterQ;
+    private IRealFilter mSymbolFilter;
+    private double mSamplesPerSymbol;
+    private float mNominalLevel;
+    private final float[] mHistory = new float[HISTORY_LENGTH];
+    private long mSampleIndex;
+    private double mSymbolInstant;
+    private float mPreviousSymbol;
+    private float mPositiveLevel;
+    private float mNegativeLevel;
+    private int mRunLength;
+    private boolean mRunPositive;
+
+    /**
+     * Constructs an instance that processes demodulated samples at 48 kHz until a sample rate is set.
+     */
+    protected AbstractEDACSDecoder()
+    {
+        configureSymbolRecovery(DEFAULT_SAMPLE_RATE);
+    }
 
     @Override
     public DecoderType getDecoderType()
@@ -122,11 +153,10 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     }
 
     /**
-     * Processes demodulated samples at 48 kHz, or 5 samples per symbol.  This method is public so that the decoder
-     * can be tested with demodulated sample recordings.
-     * @param samples to process
+     * Processes a symbol.
+     * @param symbol soft value, nominally +1 for a positive and -1 for a negative frequency deviation
      */
-    public abstract void process(float[] samples);
+    protected abstract void processSymbol(float symbol);
 
     /**
      * Resets the symbol processing, for example when the sample rate of the source changes.
@@ -141,39 +171,49 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     {
         int decimation = 1;
 
-        while((sampleRate / decimation) >= (2 * RESAMPLED_RATE))
+        while((sampleRate / decimation) >= (2 * MINIMUM_DECIMATED_RATE))
         {
             decimation *= 2;
         }
 
         mDecimationFilterI = DecimationFilterFactory.getRealDecimationFilter(decimation);
         mDecimationFilterQ = DecimationFilterFactory.getRealDecimationFilter(decimation);
-        mDecimatedSampleRate = sampleRate / decimation;
+        double decimatedSampleRate = sampleRate / decimation;
 
-        //The demodulated sample values are radians per sample at the decimated rate.  Resampling does not change them.
-        setDecimatedSampleRate(mDecimatedSampleRate);
-
-        float[] taps = FilterFactory.getLowPass(mDecimatedSampleRate, CHANNEL_FILTER_PASS, CHANNEL_FILTER_STOP,
+        float[] taps = FilterFactory.getLowPass(decimatedSampleRate, CHANNEL_FILTER_PASS, CHANNEL_FILTER_STOP,
             CHANNEL_FILTER_ATTENUATION, WindowType.HAMMING, true);
-        mBasebandFilterI = FilterFactory.getRealFilter(taps);
-        mBasebandFilterQ = FilterFactory.getRealFilter(taps);
-        mResamplePointer = 0;
-        mResampleStarted = false;
-        resetCarrierOffsetMeasurement();
+        mChannelFilterI = FilterFactory.getRealFilter(taps);
+        mChannelFilterQ = FilterFactory.getRealFilter(taps);
+        configureSymbolRecovery(decimatedSampleRate);
         resetSymbolProcessing();
     }
 
     /**
-     * Updates a tracked carrier offset with a demodulated sample.  The symbol slicers subtract the tracked offset
-     * from each sample.
-     * @param offset tracked so far
-     * @param sample demodulated sample
-     * @return updated offset
+     * Configures the symbol filter and timing for the sample rate of the demodulated samples.
+     * @param sampleRate of the demodulated samples
      */
-    protected static double trackCarrierOffset(double offset, float sample)
+    private void configureSymbolRecovery(double sampleRate)
     {
-        return Math.clamp(offset * (1.0 - OFFSET_TRACKER_GAIN) + sample * OFFSET_TRACKER_GAIN, -OFFSET_MAXIMUM,
-            OFFSET_MAXIMUM);
+        //The demodulated sample values are radians per sample at this rate
+        setDecimatedSampleRate(sampleRate);
+        mSamplesPerSymbol = sampleRate / SYMBOL_RATE;
+        mSymbolFilter = new RealFIRFilter(FilterFactory.getIntegrateAndDump(sampleRate, SYMBOL_RATE));
+        mNominalLevel = (float)(2.0 * Math.PI * NOMINAL_DEVIATION / sampleRate);
+        mSampleIndex = -1;
+        mSymbolInstant = mSamplesPerSymbol;
+        mPreviousSymbol = 0;
+        resetLevels();
+    }
+
+    /**
+     * Discards the measured symbol levels and carrier offset, which no longer apply when the frequency of the source
+     * changes.
+     */
+    private void resetLevels()
+    {
+        mPositiveLevel = mNominalLevel;
+        mNegativeLevel = -mNominalLevel;
+        mRunLength = 0;
     }
 
     @Override
@@ -184,150 +224,131 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
             return;
         }
 
-        float[] i = mDecimationFilterI.decimateReal(samples.i());
-        float[] q = mDecimationFilterQ.decimateReal(samples.q());
-        i = mBasebandFilterI.filter(i);
-        q = mBasebandFilterQ.filter(q);
-        process(resample(mDemodulator.demodulate(i, q)));
+        float[] i = mChannelFilterI.filter(mDecimationFilterI.decimateReal(samples.i()));
+        float[] q = mChannelFilterQ.filter(mDecimationFilterQ.decimateReal(samples.q()));
+        process(mDemodulator.demodulate(i, q));
     }
 
     /**
-     * Resamples the demodulated samples from the decimated sample rate to 48 kHz by linear interpolation.
-     * @param samples at the decimated sample rate
-     * @return samples at 48 kHz
+     * Processes demodulated samples at the decimated sample rate, or at 48 kHz when no sample rate is set.  This
+     * method is public so that the decoder can be tested with demodulated samples.
+     * @param samples to process
      */
-    private float[] resample(float[] samples)
+    public void process(float[] samples)
     {
-        if(samples.length == 0)
+        float[] filtered = mSymbolFilter.filter(samples);
+
+        for(float sample : filtered)
         {
-            return samples;
+            mSampleIndex++;
+            mHistory[(int)(mSampleIndex & HISTORY_MASK)] = sample;
+
+            //Linear interpolation between the samples either side of the symbol instant needs the sample after it
+            while(mSymbolInstant <= mSampleIndex - 1)
+            {
+                symbol();
+            }
         }
-
-        if(!mResampleStarted)
-        {
-            mResamplePrevious = samples[0];
-            mResamplePointer = 1.0;
-            mResampleStarted = true;
-        }
-
-        double step = mDecimatedSampleRate / RESAMPLED_RATE;
-        int capacity = (int)(samples.length / step) + 2;
-
-        if(mResampleBuffer.length < capacity)
-        {
-            mResampleBuffer = new float[capacity];
-        }
-
-        int count = 0;
-
-        while(mResamplePointer < samples.length)
-        {
-            int index = (int)mResamplePointer;
-            float previous = index == 0 ? mResamplePrevious : samples[index - 1];
-            mResampleBuffer[count++] = (float)(previous + (samples[index] - previous) * (mResamplePointer - index));
-            mResamplePointer += step;
-        }
-
-        mResamplePointer -= samples.length;
-        mResamplePrevious = samples[samples.length - 1];
-        return Arrays.copyOf(mResampleBuffer, count);
     }
 
     /**
-     * Processes a symbol from the sample phase that is producing messages: adds it to the demodulated bit stream,
-     * to the carrier offset measurement and sends it to the symbol view.
-     *
-     * The carrier offset is measured from settled symbols only: a symbol with the same polarity as the symbols either
-     * side of it.  The level of a symbol next to a transition depends on its neighbors, and the bias that adds to the
-     * measurement changes with the message content.
-     * @param bit value of the symbol
-     * @param positive true if the symbol is a positive frequency deviation
-     * @param sample demodulated sample value of the symbol
+     * Recovers the symbol at the current symbol instant and advances the symbol instant by one symbol period, plus
+     * the timing correction.
      */
-    protected void symbol(boolean bit, boolean positive, float sample)
+    private void symbol()
     {
-        mByteBufferAssembler.process(bit);
+        float sample = interpolate(mSymbolInstant);
+        float halfSymbolSample = interpolate(mSymbolInstant - mSamplesPerSymbol / 2.0);
+        float center = getCenter();
+        float amplitude = Math.max((mPositiveLevel - mNegativeLevel) / 2.0f, mNominalLevel * 0.01f);
+        float symbol = (sample - center) / amplitude;
+        float halfSymbol = (halfSymbolSample - center) / amplitude;
+        boolean positive = symbol >= 0;
 
-        if(++mSymbolCount > MAXIMUM_SYMBOL_COUNT)
+        updateLevels(sample, positive);
+
+        //Gardner timing error: the half symbol sample between two symbols of opposite polarity is zero when the
+        //symbols are sampled at the symbol center.  A positive error means the symbols are sampled late.
+        float error = Math.clamp(halfSymbol * (mPreviousSymbol - symbol) / 2.0f, -TIMING_ERROR_LIMIT,
+            TIMING_ERROR_LIMIT);
+        mPreviousSymbol = symbol;
+        mSymbolInstant += mSamplesPerSymbol * (1.0 + TIMING_GAIN * error);
+
+        //A negative frequency deviation is a one bit in the demodulated bit stream
+        mByteBufferAssembler.process(!positive);
+        broadcast(Math.clamp(symbol * SYMBOL_VIEW_DEVIATION, -SYMBOL_VIEW_MAXIMUM, SYMBOL_VIEW_MAXIMUM));
+        processSymbol(symbol);
+    }
+
+    /**
+     * Updates the level of the symbol's polarity with the symbol sample.
+     * @param sample value of the symbol
+     * @param positive polarity of the symbol
+     */
+    private void updateLevels(float sample, boolean positive)
+    {
+        if(positive)
         {
-            resetSymbolMeasurement();
+            mPositiveLevel += (sample - mPositiveLevel) * LEVEL_GAIN;
+        }
+        else
+        {
+            mNegativeLevel += (sample - mNegativeLevel) * LEVEL_GAIN;
         }
 
-        if(mSymbolCount > 2 && positive == mPreviousPositive && positive == mPreviousPositive2)
+        if(positive == mRunPositive)
+        {
+            mRunLength++;
+        }
+        else
+        {
+            mRunPositive = positive;
+            mRunLength = 1;
+        }
+
+        if(mRunLength > MAXIMUM_RUN_LENGTH)
         {
             if(positive)
             {
-                mPositiveSum += mPreviousSample;
-                mPositiveCount++;
+                mNegativeLevel += (sample - mNegativeLevel) * LEVEL_GAIN;
             }
             else
             {
-                mNegativeSum += mPreviousSample;
-                mNegativeCount++;
+                mPositiveLevel += (sample - mPositiveLevel) * LEVEL_GAIN;
             }
-        }
-
-        mPreviousPositive2 = mPreviousPositive;
-        mPreviousPositive = positive;
-        mPreviousSample = sample;
-
-        //Scale the symbol to the symbol view from the mean deviation of the symbols
-        float deviation = sample - mSymbolCenter;
-        mSymbolDeviation += (Math.abs(deviation) - mSymbolDeviation) * DEVIATION_GAIN;
-
-        if(mSymbolDeviation > 0)
-        {
-            broadcast(Math.clamp(deviation / mSymbolDeviation * SYMBOL_VIEW_DEVIATION, -SYMBOL_VIEW_MAXIMUM,
-                SYMBOL_VIEW_MAXIMUM));
         }
     }
 
     /**
-     * Indicates that a valid message was decoded from the symbols processed since the previous message.  The carrier
-     * offset is the midpoint between the mean positive and mean negative settled symbol, which does not depend on
-     * the mix of ones and zeros in the message.  It is reported, as the phase locked loop error of other decoders is,
-     * for automatic tuner PPM correction.
+     * Interpolates the filtered demodulated sample at a fractional sample index.
+     * @param index of the sample, no later than the sample before the most recent sample
+     * @return interpolated sample
+     */
+    private float interpolate(double index)
+    {
+        long integral = (long)Math.floor(index);
+        float mu = (float)(index - integral);
+        float first = mHistory[(int)(integral & HISTORY_MASK)];
+        float second = mHistory[(int)((integral + 1) & HISTORY_MASK)];
+        return first + (second - first) * mu;
+    }
+
+    /**
+     * Center between the positive and negative symbol levels, which is the carrier offset in radians per sample.
+     */
+    private float getCenter()
+    {
+        return (mPositiveLevel + mNegativeLevel) / 2.0f;
+    }
+
+    /**
+     * Indicates that a valid message was decoded, so that the symbol levels are of a signal.  Reports the carrier
+     * offset, as the phase locked loop error of other decoders is, for automatic tuner PPM correction.
      */
     protected void messageDecoded()
     {
-        if(mPositiveCount >= MINIMUM_SYMBOL_COUNT && mNegativeCount >= MINIMUM_SYMBOL_COUNT)
-        {
-            float center = (mPositiveSum / mPositiveCount + mNegativeSum / mNegativeCount) / 2.0f;
-
-            //The first measurement is used as is and later measurements are averaged in, to reduce the noise of a
-            //measurement from one message.
-            mSymbolCenter = mSymbolCenterMeasured ? mSymbolCenter + (center - mSymbolCenter) * MEASUREMENT_GAIN : center;
-            mSymbolCenterMeasured = true;
-
-            //The correction that removes the offset has the opposite sign to the offset
-            processPLLError(-mSymbolCenter);
-        }
-
-        resetSymbolMeasurement();
-    }
-
-    /**
-     * Discards the symbols collected for the next carrier offset measurement.
-     */
-    private void resetSymbolMeasurement()
-    {
-        mPositiveSum = 0;
-        mNegativeSum = 0;
-        mPositiveCount = 0;
-        mNegativeCount = 0;
-        mSymbolCount = 0;
-    }
-
-    /**
-     * Discards the measured carrier offset, which no longer applies when the sample rate or the frequency of the
-     * source changes.
-     */
-    private void resetCarrierOffsetMeasurement()
-    {
-        resetSymbolMeasurement();
-        mSymbolCenter = 0;
-        mSymbolDeviation = 0;
-        mSymbolCenterMeasured = false;
+        //The correction that removes the offset has the opposite sign to the offset
+        processPLLError(-getCenter());
     }
 
     @Override
@@ -347,7 +368,7 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
         switch(sourceEvent.getEvent())
         {
             case NOTIFICATION_FREQUENCY_CHANGE:
-                resetCarrierOffsetMeasurement();
+                resetLevels();
                 break;
             case NOTIFICATION_SAMPLE_RATE_CHANGE:
                 setSampleRate(sourceEvent.getValue().doubleValue());

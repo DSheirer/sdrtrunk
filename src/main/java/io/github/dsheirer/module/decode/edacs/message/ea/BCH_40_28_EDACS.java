@@ -25,8 +25,9 @@ import io.github.dsheirer.bits.BinaryMessage;
  * EDACS control channel BCH(40,28) error detection.  The code is BCH(63,51,5) shortened by 23 bits: 28 message bits
  * followed by 12 parity bits.
  *
- * This class detects errors and does not correct them.  The control channel sends each word three times and the
- * copies are majority voted before this check.
+ * The minimum distance of 5 corrects up to 2 bit errors.  Correcting uses most of the code's ability to detect
+ * errors: a word with 3 or more errors is often within 2 bits of another codeword.  The control channel framer only
+ * accepts a correction when the corrected bits are among the least reliable bits of the word.
  */
 public class BCH_40_28_EDACS
 {
@@ -39,6 +40,25 @@ public class BCH_40_28_EDACS
      * alpha (x6 + x + 1) and alpha cubed (x6 + x4 + x2 + x + 1) in GF(64).
      */
     private static final long GENERATOR = 0x1539;
+
+    /**
+     * Error pattern for each syndrome of a 1 or 2 bit error, or 0 when the syndrome is not one of those.
+     */
+    private static final long[] ERROR_PATTERNS = new long[1 << PARITY_LENGTH];
+
+    static
+    {
+        for(int a = 0; a < CODEWORD_LENGTH; a++)
+        {
+            ERROR_PATTERNS[getSyndrome(1L << a)] = 1L << a;
+
+            for(int b = a + 1; b < CODEWORD_LENGTH; b++)
+            {
+                long pattern = (1L << a) | (1L << b);
+                ERROR_PATTERNS[getSyndrome(pattern)] = pattern;
+            }
+        }
+    }
 
     /**
      * Calculates the parity bits for a message.
@@ -70,5 +90,35 @@ public class BCH_40_28_EDACS
     {
         int parity = message.getInt(offset + MESSAGE_LENGTH, offset + CODEWORD_LENGTH - 1);
         return getParity(message.getInt(offset, offset + MESSAGE_LENGTH - 1)) == parity;
+    }
+
+    /**
+     * Calculates the syndrome of a codeword.
+     * @param codeword of 40 bits, the first bit (most significant message bit) in bit 39
+     * @return syndrome, 0 for a valid codeword
+     */
+    private static int getSyndrome(long codeword)
+    {
+        int message = (int)(codeword >>> PARITY_LENGTH) & ((1 << MESSAGE_LENGTH) - 1);
+        return getParity(message) ^ (int)(codeword & ((1 << PARITY_LENGTH) - 1));
+    }
+
+    /**
+     * Finds the bit errors in a codeword, up to 2.
+     * @param codeword of 40 bits, the first bit (most significant message bit) in bit 39
+     * @return 0 for a valid codeword, the error pattern to XOR with the codeword to correct 1 or 2 bit errors, or -1
+     * when the codeword has more errors than can be corrected.
+     */
+    public static long getErrorPattern(long codeword)
+    {
+        int syndrome = getSyndrome(codeword);
+
+        if(syndrome == 0)
+        {
+            return 0;
+        }
+
+        long pattern = ERROR_PATTERNS[syndrome];
+        return pattern == 0 ? -1 : pattern;
     }
 }
