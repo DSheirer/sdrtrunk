@@ -74,6 +74,8 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
     private IntegerProperty mMonitorPriority = new SimpleIntegerProperty(Priority.DEFAULT_PRIORITY);
     private ObservableSet<BroadcastChannel> mBroadcastChannels = FXCollections.observableSet(new HashSet<>());
     private MutableIdentifierCollection mIdentifierCollection = new MutableIdentifierCollection();
+    private List<Alias> mAliases = new CopyOnWriteArrayList<>();
+    private volatile int mPlaybackStartIndex = 0;
     private Broadcaster<IdentifierUpdateNotification> mIdentifierUpdateNotificationBroadcaster = new Broadcaster<>();
     private List<float[]> mAudioBuffers = new CopyOnWriteArrayList();
     private AtomicInteger mConsumerCount = new AtomicInteger();
@@ -232,10 +234,40 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
 
     /**
      * Indicates if at least one of the identifier associated aliases for this segments specifies Do Not Monitor.
+     *
+     * Each alias is checked for its current setting, so that turning an alias's Listen setting off or on while the
+     * segment is playing or queued for playback takes effect on this segment.
      */
     public boolean isDoNotMonitor()
     {
-        return mMonitorPriority.get() <= Priority.DO_NOT_MONITOR;
+        for(Alias alias: mAliases)
+        {
+            if(alias.priorityProperty().get() <= Priority.DO_NOT_MONITOR)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Index of the audio buffer where playback of this segment starts.  This is zero, the start of the segment, unless
+     * the segment was muted (do not monitor) and then unmuted while still in progress, when playback resumes with the
+     * audio from the time that it was unmuted.
+     */
+    public int getPlaybackStartIndex()
+    {
+        return mPlaybackStartIndex;
+    }
+
+    /**
+     * Sets the index of the audio buffer where playback of this segment starts.
+     * @param index of the first audio buffer to play
+     */
+    public void setPlaybackStartIndex(int index)
+    {
+        mPlaybackStartIndex = Math.max(0, index);
     }
 
     /**
@@ -358,6 +390,7 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
         mDisposing = true;
         mAudioBuffers.clear();
         mIdentifierCollection.clear();
+        mAliases.clear();
         mIdentifierUpdateNotificationBroadcaster.clear();
         mLinkedAudioSegment = null;
     }
@@ -484,6 +517,11 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
 
         for(Alias alias: aliases)
         {
+            if(!mAliases.contains(alias))
+            {
+                mAliases.add(alias);
+            }
+
             if(alias.isRecordable())
             {
                 mRecordAudio.set(true);

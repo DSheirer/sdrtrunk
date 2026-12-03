@@ -137,6 +137,7 @@ public class AliasItemEditor extends Editor<Alias>
     private PlaylistManager mPlaylistManager;
     private Settings mSettings;
     private EditorModificationListener mEditorModificationListener = new EditorModificationListener();
+    private ChangeListener<Number> mPriorityListener = (observable, oldValue, newValue) -> priorityChanged();
     private IdentifierEditorModificationListener mIdentifierEditorModificationListener = new IdentifierEditorModificationListener();
     private ActionEditorModificationListener mActionEditorModificationListener = new ActionEditorModificationListener();
     private TextField mGroupField;
@@ -237,7 +238,19 @@ public class AliasItemEditor extends Editor<Alias>
     @Override
     public void setItem(Alias alias)
     {
+        Alias previous = getItem();
+
+        if(previous != null)
+        {
+            previous.priorityProperty().removeListener(mPriorityListener);
+        }
+
         super.setItem(alias);
+
+        if(alias != null)
+        {
+            alias.priorityProperty().addListener(mPriorityListener);
+        }
 
         refreshAutoCompleteBindings();
 
@@ -273,19 +286,7 @@ public class AliasItemEditor extends Editor<Alias>
             }
             getIconNodeComboBox().getSelectionModel().select(icon);
 
-            int monitorPriority = alias.getPlaybackPriority();
-
-            boolean canMonitor = (monitorPriority != io.github.dsheirer.alias.id.priority.Priority.DO_NOT_MONITOR);
-            getMonitorAudioToggleSwitch().setSelected(canMonitor);
-
-            if(canMonitor && monitorPriority != io.github.dsheirer.alias.id.priority.Priority.DEFAULT_PRIORITY)
-            {
-                getMonitorPriorityComboBox().getSelectionModel().select(monitorPriority);
-            }
-            else
-            {
-                getMonitorPriorityComboBox().getSelectionModel().select(null);
-            }
+            updateMonitorControls(alias);
 
             Color color = ColorUtil.fromInteger(alias.getColor());
             getColorPicker().setValue(color);
@@ -336,6 +337,42 @@ public class AliasItemEditor extends Editor<Alias>
         }
 
         modifiedProperty().set(false);
+    }
+
+    /**
+     * Sets the Listen toggle and the priority selection from the alias.
+     * @param alias to show
+     */
+    private void updateMonitorControls(Alias alias)
+    {
+        int monitorPriority = alias.getPlaybackPriority();
+
+        boolean canMonitor = (monitorPriority != io.github.dsheirer.alias.id.priority.Priority.DO_NOT_MONITOR);
+        getMonitorAudioToggleSwitch().setSelected(canMonitor);
+
+        if(canMonitor && monitorPriority != io.github.dsheirer.alias.id.priority.Priority.DEFAULT_PRIORITY)
+        {
+            getMonitorPriorityComboBox().getSelectionModel().select(monitorPriority);
+        }
+        else
+        {
+            getMonitorPriorityComboBox().getSelectionModel().select(null);
+        }
+    }
+
+    /**
+     * Shows a change to the Listen setting of the alias being edited that was made outside of this editor, by the
+     * Now Playing channel table's Mute/Unmute menu item.  An editor with unsaved changes is left as it is.
+     */
+    private void priorityChanged()
+    {
+        Alias alias = getItem();
+
+        if(alias != null && !modifiedProperty().get())
+        {
+            updateMonitorControls(alias);
+            modifiedProperty().set(false);
+        }
     }
 
     @Override
