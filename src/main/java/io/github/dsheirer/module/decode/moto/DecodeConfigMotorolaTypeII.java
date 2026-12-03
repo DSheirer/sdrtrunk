@@ -46,6 +46,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     private int mObtOffset;
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
+    private boolean mDigitalVoice;
 
     /**
      * Constructs an instance
@@ -145,10 +146,33 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         mAnalogDeemphasis = deemphasis != null ? deemphasis : ANALOG_DEEMPHASIS_DEFAULT;
     }
 
+    /**
+     * Indicates if this is the configuration of a traffic channel for a digital voice call, which is P25 Phase 1
+     * (IMBE) voice.  The traffic channel manager sets this from the channel grant.  It is not a setting and is not
+     * saved.
+     */
+    @JsonIgnore
+    public boolean isDigitalVoice()
+    {
+        return mDigitalVoice;
+    }
+
+    @JsonIgnore
+    public void setDigitalVoice(boolean digitalVoice)
+    {
+        mDigitalVoice = digitalVoice;
+    }
+
     @JsonIgnore
     @Override
     public ChannelSpecification getChannelSpecification()
     {
+        if(mDigitalVoice)
+        {
+            //Same as a P25 Phase 1 channel
+            return new ChannelSpecification(24000.0, 12500, 5750.0, 6500.0);
+        }
+
         return new ChannelSpecification(25000.0, 12500, 6000.0, 7000.0);
     }
 }

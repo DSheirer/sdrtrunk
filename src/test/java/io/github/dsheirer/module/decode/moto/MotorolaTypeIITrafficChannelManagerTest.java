@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.moto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.eventbus.EventBus;
@@ -219,7 +220,7 @@ class MotorolaTypeIITrafficChannelManagerTest
             Harness harness = new Harness();
             harness.grant(digital, TALKGROUP | STATUS_ENCRYPTED);
 
-            assertTrue(harness.mStarted.isEmpty(), "encrypted voice is not sent to the analog decoder");
+            assertTrue(harness.mStarted.isEmpty(), "an encrypted call is not followed");
             assertEquals(1, harness.mEvents.size());
             assertEquals("ENCRYPTED", harness.lastDetails());
             assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, harness.mEvents.get(0).getEventType());
@@ -280,32 +281,80 @@ class MotorolaTypeIITrafficChannelManagerTest
     }
 
     @Test
-    void digitalGrantIsReportedAndNotFollowed()
+    void digitalGrantStartsADigitalTrafficChannel()
     {
         Harness harness = new Harness();
         harness.grant(true, TALKGROUP);
 
-        assertTrue(harness.mStarted.isEmpty(), "digital voice is not sent to the analog decoder");
+        assertEquals(1, harness.mStarted.size());
+        assertTrue(decodeConfiguration(harness.mStartedChannels.get(0)).isDigitalVoice());
         assertEquals(1, harness.mEvents.size());
-        assertEquals(MotorolaTypeIITrafficChannelManager.DIGITAL_VOICE_NOT_SUPPORTED, harness.lastDetails());
 
         //Repeated grants for the same call update the one event
         harness.grant(true, TALKGROUP);
-        assertTrue(harness.mStarted.isEmpty());
+        assertEquals(1, harness.mStarted.size());
         assertEquals(2, harness.mEvents.size());
         assertEquals(harness.mEvents.get(0), harness.mEvents.get(1));
     }
 
     @Test
-    void digitalCallThatTurnsAnalogIsFollowed()
+    void analogGrantStartsAnAnalogTrafficChannel()
+    {
+        Harness harness = new Harness();
+        harness.analogGrant();
+        assertFalse(decodeConfiguration(harness.mStartedChannels.get(0)).isDigitalVoice());
+    }
+
+    @Test
+    void trafficChannelReusedAfterADigitalCallIsAnalogForAnAnalogCall()
     {
         Harness harness = new Harness();
         harness.grant(true, TALKGROUP);
-        assertTrue(harness.mStarted.isEmpty());
+        Channel trafficChannel = harness.mStartedChannels.get(0);
+        harness.notify(trafficChannel, ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP);
+
+        //The pool is first in, first out.  Use the other traffic channels so that the first one comes round again.
+        for(int x = 1; x < DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT; x++)
+        {
+            harness.grant(TALKGROUP + 16 * x, CHANNEL_NUMBER + x);
+        }
 
         harness.analogGrant();
+        assertEquals(trafficChannel, harness.mStartedChannels.get(harness.mStartedChannels.size() - 1));
+        assertFalse(decodeConfiguration(trafficChannel).isDigitalVoice());
+    }
+
+    @Test
+    void trafficChannelKeepsTheSettingsOfTheControlChannel()
+    {
+        Harness harness = new Harness();
+        harness.grant(true, TALKGROUP);
+        DecodeConfigMotorolaTypeII config = decodeConfiguration(harness.mStartedChannels.get(0));
+        DecodeConfigMotorolaTypeII parent = new DecodeConfigMotorolaTypeII();
+        assertEquals(parent.getBandplanType(), config.getBandplanType());
+        assertEquals(parent.getAnalogDeemphasis(), config.getAnalogDeemphasis());
+        assertEquals(parent.getTrafficChannelPoolSize(), config.getTrafficChannelPoolSize());
+    }
+
+    private static DecodeConfigMotorolaTypeII decodeConfiguration(Channel trafficChannel)
+    {
+        return (DecodeConfigMotorolaTypeII)trafficChannel.getDecodeConfiguration();
+    }
+
+    @Test
+    void digitalCallThatTurnsAnalogIsANewCall()
+    {
+        Harness harness = new Harness();
+        harness.grant(true, TALKGROUP);
         assertEquals(1, harness.mStarted.size());
+
+        harness.analogGrant();
+        assertEquals(2, harness.mStarted.size());
+        assertFalse(decodeConfiguration(harness.mStartedChannels.get(1)).isDigitalVoice());
         assertEquals(2, harness.mEvents.stream().distinct().count(), "the analog call is a new call event");
+        assertTrue(harness.mChannelEvents.stream().anyMatch(event ->
+            event.getChannel() == harness.mStartedChannels.get(0) &&
+            event.getEvent() == ChannelEvent.Event.REQUEST_DISABLE), "the digital traffic channel is stopped");
     }
 
     @Test
@@ -382,7 +431,7 @@ class MotorolaTypeIITrafficChannelManagerTest
 
         Harness digital = new Harness();
         digital.grant(true, TALKGROUP);
-        assertEquals(1, digital.mTally.get(CallOutcome.IGNORED));
+        assertEquals(1, digital.mTally.get(CallOutcome.RECORDED));
     }
 
     @Test

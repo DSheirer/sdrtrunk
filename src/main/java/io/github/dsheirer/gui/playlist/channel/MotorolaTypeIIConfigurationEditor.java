@@ -194,9 +194,10 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             GridPane.setConstraints(mObtHelpLabel, 0, row + 1, 4, 1);
             gridPane.getChildren().add(mObtHelpLabel);
 
-            Label analogOnlyLabel = new Label("Analog voice only. Digital voice calls are listed as events and not played.");
-            GridPane.setConstraints(analogOnlyLabel, 0, row + 2, 4, 1);
-            gridPane.getChildren().add(analogOnlyLabel);
+            Label voiceLabel = new Label("Analog and digital voice. Digital voice uses the JMBE audio library, the " +
+                "same as P25.");
+            GridPane.setConstraints(voiceLabel, 0, row + 2, 4, 1);
+            gridPane.getChildren().add(voiceLabel);
 
             updateObtFieldsVisibility();
 
