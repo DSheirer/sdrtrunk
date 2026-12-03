@@ -28,31 +28,37 @@ import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * EDACS ProVoice working channel decoder.  Slices demodulated samples at 48 kHz, or 5 samples per symbol, into
- * symbols, detects the 32-bit sync pattern and creates a message from each frame.
+ * EDACS ProVoice working channel decoder.  Detects the 32-bit sync pattern in the soft symbols and creates a message
+ * from each frame.
  *
- * The symbol timing is not recovered.  A working channel starts on an arbitrary sample and the symbol clock can drift
- * during a transmission, so a framer runs on each of the 5 sample phases.  The phases near the center of the symbol
- * decode the same frame within 5 samples of each other and the frame from the best of them is sent.
+ * A frame is 772 bits from the start of its sync pattern and a new frame starts every 768 bits.  The decoder searches
+ * every symbol for a sync pattern until it finds one, then looks for each following sync pattern only at the expected
+ * position, plus or minus one symbol, and with a looser limit.  Looking only at the expected position avoids false
+ * syncs in the voice data, and the looser limit keeps a frame whose sync pattern has errors.
+ *
+ * Sync patterns are matched by soft distance: the sum, over the 32 symbols, of (1 - symbol x pattern bit) / 2, with
+ * each symbol clipped to +/-1.  For clean symbols that is the number of bit errors.  Weak symbols add part of an error,
+ * which lets a pattern with weak symbols through where hard bit errors would not, without letting more noise through.
  */
 public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
 {
-    private static final int PHASES = SAMPLES_PER_SYMBOL;
     private static final int SYNC_LENGTH = 32;
     private static final int FRAME_LENGTH = FrameMessage.FRAME_LENGTH;
+    private static final int FRAME_PERIOD = 768;
 
     /**
-     * Each phase keeps its most recent symbols in a circular buffer that is longer than a frame.
+     * The most recent symbols are kept in a circular buffer that is longer than a frame and the sync search window
+     * that follows it.
      */
-    private static final int BUFFER_LENGTH = FRAME_LENGTH + 80;
+    private static final int BUFFER_LENGTH = 1024;
 
     /**
-     * Sync patterns, as symbols of 1 and 3: ProVoice, inverted ProVoice, ProVoice Extended Addressing and inverted
-     * ProVoice Extended Addressing.  The patterns are from DSD-FME.
+     * Sync patterns, as symbols of 1 and 3: ProVoice and ProVoice Extended Addressing.  The patterns are from DSD-FME.
+     * The inverted patterns are matched by the negative of the soft distance.
      */
     private static final String[] SYNC_PATTERNS = {"13131333111311311133113311331133",
-        "31313111333133133311331133113311", "31131311331331111133131311311133", "13313133113113333311313133133311"};
-    private static final boolean[][] SYNC_PATTERN_BITS = new boolean[SYNC_PATTERNS.length][SYNC_LENGTH];
+        "31131311331331111133131311311133"};
+    private static final float[][] SYNC_PATTERN_SYMBOLS = new float[SYNC_PATTERNS.length][SYNC_LENGTH];
 
     static
     {
@@ -60,17 +66,20 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
         {
             for(int x = 0; x < SYNC_LENGTH; x++)
             {
-                SYNC_PATTERN_BITS[pattern][x] = SYNC_PATTERNS[pattern].charAt(x) == '3';
+                SYNC_PATTERN_SYMBOLS[pattern][x] = SYNC_PATTERNS[pattern].charAt(x) == '3' ? 1f : -1f;
             }
         }
     }
 
     /**
-     * Bit errors allowed in the sync pattern.  With an exact match, one wrong sync bit discards an 80 millisecond
-     * voice frame that the vocoder's error correction could have used.  The patterns differ from each other in at
-     * least 11 bits, so a match within this limit is unambiguous.
+     * Soft distance limits for a sync pattern while searching and at the expected position.  Recordings with injected
+     * noise produce no false frames from noise with these limits and 44 to 52 false frames in 4 minutes of noise with
+     * limits of 7 and 11.  Soft distance limits of 5 and 9 decoded 3 to 5% more frames than hard bit error limits of
+     * 2 and 6, the loosest hard limits without false frames.
      */
-    private static final int SYNC_MAXIMUM_BIT_ERRORS = 2;
+    private static final float SYNC_SEARCH_MAXIMUM_DISTANCE = 5;
+    private static final float SYNC_TRACKING_MAXIMUM_DISTANCE = 9;
+    private static final int SYNC_TRACKING_WINDOW = 1;
 
     /**
      * Symbols without a frame that end a transmission: 5 frames, or 400 milliseconds, which is shorter than the gap
@@ -78,33 +87,18 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
      */
     private static final int SYNC_LOSS_SYMBOLS = FRAME_LENGTH * 5;
 
-    /**
-     * A framer does not look for sync while it is reading a frame, so its frames are never closer together than this.
-     * With 5 framers the same limit is applied across all of them after a voice frame, so that a false sync on another
-     * phase cannot follow it.
-     */
-    private static final int MINIMUM_FRAME_SPACING_SAMPLES = (FRAME_LENGTH - SYNC_LENGTH) * PHASES;
-
     private final int mVoiceMarker;
-    private final boolean[][] mBuffer = new boolean[PHASES][BUFFER_LENGTH];
-    private final long[] mBitCount = new long[PHASES];
-    private final int[] mFrameBitsRemaining = new int[PHASES];
-    private final float[] mEyeOpening = new float[PHASES];
-    private final boolean[] mPreviousBit = new boolean[PHASES];
-    private final int[] mDottingLength = new int[PHASES];
-    private final float[] mSymbolSamples = new float[PHASES];
-    private int mPhase;
-    private int mActivePhase;
-    private long mSampleCount;
-    private long mVoiceFrameSampleCount;
+    private final boolean[] mBits = new boolean[BUFFER_LENGTH];
+    private final float[] mSymbols = new float[BUFFER_LENGTH];
+    private long mSymbolCount;
+    private long mFrameStart;
+    private boolean mInverted;
+    private boolean mSyncInverted;
+    private int mDottingLength;
+    private boolean mPreviousBit;
     private int mSymbolsSinceFrame;
     private boolean mSynchronized;
     private boolean mVoiceActive;
-    private double mOffset;
-    private FrameMessage mCandidate;
-    private float mCandidateEyeOpening;
-    private int mCandidatePhase;
-    private int mCandidateSamplesRemaining;
 
     /**
      * Constructs an instance
@@ -126,231 +120,192 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
     @Override
     protected void resetSymbolProcessing()
     {
-        for(int phase = 0; phase < PHASES; phase++)
-        {
-            mBitCount[phase] = 0;
-            mFrameBitsRemaining[phase] = 0;
-            mEyeOpening[phase] = 0;
-            mPreviousBit[phase] = false;
-            mDottingLength[phase] = 0;
-            mSymbolSamples[phase] = 0;
-        }
-
-        mPhase = 0;
-        mActivePhase = 0;
-        mSampleCount = 0;
-        mVoiceFrameSampleCount = -MINIMUM_FRAME_SPACING_SAMPLES;
+        mSymbolCount = 0;
+        mFrameStart = -1;
+        mDottingLength = 0;
         mSymbolsSinceFrame = 0;
         mSynchronized = false;
         mVoiceActive = false;
-        mOffset = 0.0;
-        mCandidate = null;
     }
 
     @Override
-    public void process(float[] samples)
+    protected void processSymbol(float symbol)
     {
-        for(float sample : samples)
+        //This decoder slices a positive deviation as a one bit, as the sync patterns are defined
+        boolean bit = symbol >= 0;
+        int index = (int)(mSymbolCount % BUFFER_LENGTH);
+        mBits[index] = bit;
+        mSymbols[index] = Math.clamp(symbol, -1f, 1f);
+        mSymbolCount++;
+
+        //Frames stopped arriving: report sync loss, as other decoders do
+        if(mSynchronized && ++mSymbolsSinceFrame >= SYNC_LOSS_SYMBOLS)
         {
-            mOffset = trackCarrierOffset(mOffset, sample);
+            mSynchronized = false;
+            mVoiceActive = false;
+            getMessageListener().receive(new SyncLossMessage(System.currentTimeMillis(), mSymbolsSinceFrame,
+                Protocol.EDACS));
+        }
 
-            //Each sample is the next symbol for one of the 5 phase framers
-            int phase = mPhase;
-            mPhase = (mPhase + 1) % PHASES;
-            mSampleCount++;
+        //The site ends a transmission with dotting on the working channel
+        if(bit == mPreviousBit)
+        {
+            mDottingLength = 0;
+        }
+        else if(++mDottingLength >= EndOfTransmission.DOTTING_LENGTH && mVoiceActive)
+        {
+            mVoiceActive = false;
+            mSynchronized = false;
+            mFrameStart = -1;
+            getMessageListener().receive(new EndOfTransmission(getBits(mSymbolCount - EndOfTransmission.DOTTING_LENGTH,
+                EndOfTransmission.DOTTING_LENGTH, false), System.currentTimeMillis()));
+        }
 
-            //Slice on the sum of the last 5 samples, one whole symbol.  The framer on the phase where that window
-            //lines up with the symbol has the widest eye opening.
-            mSymbolSamples[phase] = sample - (float)mOffset;
-            float sum = 0;
+        mPreviousBit = bit;
 
-            for(float symbolSample : mSymbolSamples)
+        if(mSymbolCount < SYNC_LENGTH)
+        {
+            return;
+        }
+
+        if(mFrameStart < 0)
+        {
+            if(getSyncDistance(mSymbolCount) <= SYNC_SEARCH_MAXIMUM_DISTANCE)
             {
-                sum += symbolSample;
+                mFrameStart = mSymbolCount - SYNC_LENGTH;
+                mInverted = mSyncInverted;
             }
 
-            boolean bit = sum >= 0;
+            return;
+        }
 
-            //A negative frequency deviation is a one bit in the demodulated bit stream, as on the control channel
-            if(phase == mActivePhase)
+        if(mSymbolCount == mFrameStart + FRAME_LENGTH)
+        {
+            frame(mFrameStart, mInverted);
+        }
+
+        //Once the window around the next expected sync pattern has passed, keep the best position within it
+        long expectedSyncEnd = mFrameStart + FRAME_PERIOD + SYNC_LENGTH;
+
+        if(mSymbolCount == expectedSyncEnd + SYNC_TRACKING_WINDOW)
+        {
+            float bestDistance = Float.MAX_VALUE;
+            long bestEnd = -1;
+            boolean bestInverted = mInverted;
+
+            //Check the expected position first so that it wins a tie
+            for(int offset : new int[]{0, -1, 1})
             {
-                symbol(!bit, bit, sum / PHASES + (float)mOffset);
-            }
-
-            //Frames stopped arriving: report sync loss, as other decoders do.  Counted once per symbol.
-            if(phase == 0 && mSynchronized && ++mSymbolsSinceFrame >= SYNC_LOSS_SYMBOLS)
-            {
-                mSynchronized = false;
-                mVoiceActive = false;
-                getMessageListener().receive(new SyncLossMessage(System.currentTimeMillis(), mSymbolsSinceFrame,
-                    Protocol.EDACS));
-            }
-
-            mBuffer[phase][(int)(mBitCount[phase] % BUFFER_LENGTH)] = bit;
-            mBitCount[phase]++;
-            mEyeOpening[phase] += Math.abs(sum);
-
-            //The site ends a transmission with dotting on the working channel
-            if(bit == mPreviousBit[phase])
-            {
-                mDottingLength[phase] = 0;
-            }
-            else if(++mDottingLength[phase] >= EndOfTransmission.DOTTING_LENGTH && mVoiceActive)
-            {
-                mVoiceActive = false;
-                mSynchronized = false;
-                getMessageListener().receive(new EndOfTransmission(getBits(phase, mBitCount[phase] -
-                    EndOfTransmission.DOTTING_LENGTH, EndOfTransmission.DOTTING_LENGTH, false),
-                    System.currentTimeMillis()));
-            }
-
-            mPreviousBit[phase] = bit;
-
-            if(mFrameBitsRemaining[phase] > 0 && --mFrameBitsRemaining[phase] == 0)
-            {
-                frame(phase);
-            }
-
-            if(mFrameBitsRemaining[phase] == 0 && mBitCount[phase] >= SYNC_LENGTH &&
-                getSyncPattern(phase, mBitCount[phase] - SYNC_LENGTH) >= 0)
-            {
-                mFrameBitsRemaining[phase] = FRAME_LENGTH - SYNC_LENGTH;
-                mEyeOpening[phase] = 0f;
-            }
-
-            if(mCandidate != null && --mCandidateSamplesRemaining <= 0)
-            {
-                FrameMessage message = mCandidate;
-                mCandidate = null;
-                mActivePhase = mCandidatePhase;
-                mSynchronized = true;
-                mSymbolsSinceFrame = 0;
-
-                //Only a voice frame holds off the frames that follow it.  A frame without the voice marker can be a
-                //false sync part way through a voice frame, and holding off after it would discard the voice frame
-                //that completes a few milliseconds later.
-                if(message instanceof VoiceMessage)
+                if(Math.abs(offset) > SYNC_TRACKING_WINDOW)
                 {
-                    mVoiceFrameSampleCount = mSampleCount;
-                    mVoiceActive = true;
-
-                    //Without a voice marker to check, a frame may be a false sync, so it is not used to measure
-                    //the carrier offset.
-                    if(mVoiceMarker != FrameMessage.VOICE_MARKER_NONE)
-                    {
-                        messageDecoded();
-                    }
+                    continue;
                 }
 
-                getMessageListener().receive(message);
+                float distance = getSyncDistance(expectedSyncEnd + offset);
+
+                if(distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    bestEnd = expectedSyncEnd + offset;
+                    bestInverted = mSyncInverted;
+                }
+            }
+
+            if(bestDistance <= SYNC_TRACKING_MAXIMUM_DISTANCE)
+            {
+                mFrameStart = bestEnd - SYNC_LENGTH;
+                mInverted = bestInverted;
+            }
+            else
+            {
+                mFrameStart = -1;
             }
         }
     }
 
     /**
-     * Creates a message from the frame that just completed on the phase and keeps it as the candidate to send, unless
-     * another phase has already offered a better candidate for the same frame.
-     * @param phase with the completed frame
+     * Calculates the soft distance between the 32 symbols that end before the symbol count and the closest sync
+     * pattern.
+     * @param end symbol count after the last symbol of the pattern
+     * @return distance to the closest pattern.  The polarity of the closest pattern is left in mSyncInverted.
      */
-    private void frame(int phase)
+    private float getSyncDistance(long end)
     {
-        if(mCandidate == null && mSampleCount - mVoiceFrameSampleCount < MINIMUM_FRAME_SPACING_SAMPLES)
+        float best = Float.MAX_VALUE;
+        boolean inverted = false;
+
+        for(float[] pattern : SYNC_PATTERN_SYMBOLS)
         {
-            return;
+            float distance = 0;
+
+            for(int x = 0; x < SYNC_LENGTH; x++)
+            {
+                distance += (1f - pattern[x] * mSymbols[(int)((end - SYNC_LENGTH + x) % BUFFER_LENGTH)]) / 2f;
+            }
+
+            if(distance < best)
+            {
+                best = distance;
+                inverted = false;
+            }
+
+            if(SYNC_LENGTH - distance < best)
+            {
+                best = SYNC_LENGTH - distance;
+                inverted = true;
+            }
         }
 
-        long start = mBitCount[phase] - FRAME_LENGTH;
-
-        if(start < 0)
-        {
-            return;
-        }
-
-        int pattern = getSyncPattern(phase, start);
-
-        if(pattern < 0)
-        {
-            return;
-        }
-
-        //This decoder slices a positive deviation as a one bit, which is the inverse of the bit values that the sync
-        //patterns are defined with.  A frame that matches pattern 1 or 3 here has the polarity that needs correcting.
-        boolean inverted = (pattern == 1 || pattern == 3);
-        FrameMessage message = EDACSMessageFactory.createProVoice(getBits(phase, start, FRAME_LENGTH,
-            inverted), mVoiceMarker, System.currentTimeMillis());
-
-        //A voice frame beats a frame without the voice marker, whatever the eye opening: the widest eye opening is
-        //only an estimate of the best phase and the marker is a check on the bits themselves.
-        boolean voice = message instanceof VoiceMessage;
-        boolean candidateVoice = mCandidate instanceof VoiceMessage;
-
-        if(mCandidate == null)
-        {
-            mCandidateSamplesRemaining = PHASES;
-        }
-        else if(!((voice && !candidateVoice) || (voice == candidateVoice && mEyeOpening[phase] > mCandidateEyeOpening)))
-        {
-            return;
-        }
-
-        mCandidate = message;
-        mCandidateEyeOpening = mEyeOpening[phase];
-        mCandidatePhase = phase;
+        mSyncInverted = inverted;
+        return best;
     }
 
     /**
-     * Copies bits from a phase's symbol buffer.
-     * @param phase of the buffer
-     * @param start bit count of the first bit
+     * Creates a message from the frame that just completed and sends it.
+     * @param start symbol count of the first sync symbol of the frame
+     * @param inverted true if the frame has the inverted sync pattern
+     */
+    private void frame(long start, boolean inverted)
+    {
+        FrameMessage message = EDACSMessageFactory.createProVoice(getBits(start, FRAME_LENGTH, inverted),
+            mVoiceMarker, System.currentTimeMillis());
+        mSynchronized = true;
+        mSymbolsSinceFrame = 0;
+
+        if(message instanceof VoiceMessage)
+        {
+            mVoiceActive = true;
+
+            //Without a voice marker to check, a frame may be a false sync, so it is not used to measure the carrier
+            //offset.
+            if(mVoiceMarker != FrameMessage.VOICE_MARKER_NONE)
+            {
+                messageDecoded();
+            }
+        }
+
+        getMessageListener().receive(message);
+    }
+
+    /**
+     * Copies bits from the symbol buffer.
+     * @param start symbol count of the first bit
      * @param length in bits
      * @param inverted true to invert the bits
      * @return message with the bits
      */
-    private CorrectedBinaryMessage getBits(int phase, long start, int length, boolean inverted)
+    private CorrectedBinaryMessage getBits(long start, int length, boolean inverted)
     {
         CorrectedBinaryMessage message = new CorrectedBinaryMessage(length);
 
         for(int x = 0; x < length; x++)
         {
-            if(mBuffer[phase][(int)((start + x) % BUFFER_LENGTH)] ^ inverted)
+            if(mBits[(int)((start + x) % BUFFER_LENGTH)] ^ inverted)
             {
                 message.set(x);
             }
         }
 
         return message;
-    }
-
-    /**
-     * Finds the sync pattern that matches the 32 bits that start at the bit count with the fewest bit errors.
-     * @param phase of the buffer
-     * @param start bit count of the first sync bit
-     * @return index of the pattern, or -1 if none matches within the bit error limit
-     */
-    private int getSyncPattern(int phase, long start)
-    {
-        int best = -1;
-        int bestErrors = SYNC_MAXIMUM_BIT_ERRORS + 1;
-
-        for(int pattern = 0; pattern < SYNC_PATTERN_BITS.length; pattern++)
-        {
-            int errors = 0;
-
-            for(int x = 0; x < SYNC_LENGTH && errors < bestErrors; x++)
-            {
-                if(mBuffer[phase][(int)((start + x) % BUFFER_LENGTH)] != SYNC_PATTERN_BITS[pattern][x])
-                {
-                    errors++;
-                }
-            }
-
-            if(errors < bestErrors)
-            {
-                bestErrors = errors;
-                best = pattern;
-            }
-        }
-
-        return best;
     }
 }

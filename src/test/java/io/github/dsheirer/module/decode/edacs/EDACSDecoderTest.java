@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,7 @@ import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 import io.github.dsheirer.source.SourceEvent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -86,7 +88,9 @@ class EDACSDecoderTest
 
     private static float[] samples(boolean[] frame, int frames, int leadingSamples, float offset, boolean positiveOne)
     {
-        boolean[] bits = new boolean[frames * frame.length];
+        //The frames are followed by the next sync pattern, as they are on a control channel.  The decoder holds a
+        //message for a few symbols after its frame, in case an overlapping frame decodes a better one.
+        boolean[] bits = new boolean[frames * frame.length + SYNC_LENGTH];
 
         for(int x = 0; x < bits.length; x++)
         {
@@ -147,15 +151,84 @@ class EDACSDecoderTest
         assertEquals(1234, assertInstanceOf(DigitalGroupCall.class, messages.getFirst()).getGroup().getValue());
     }
 
+    /**
+     * Flips the same bit in the first and third copies of a word, which outvotes the second copy.
+     */
+    private static void flipTwoCopies(boolean[] frame, int wordStart, int bit)
+    {
+        frame[SYNC_LENGTH + wordStart + bit] = !frame[SYNC_LENGTH + wordStart + bit];
+        frame[SYNC_LENGTH + wordStart + 80 + bit] = !frame[SYNC_LENGTH + wordStart + 80 + bit];
+    }
+
     @Test
-    void doesNotSendAFrameThatFailsTheParityCheck()
+    void correctsTwoBitErrorsInAWord()
+    {
+        //Two bits wrong in two of the three copies of each word: the combined copies have two bit errors in each word
+        boolean[] frame = frame(DIGITAL_GROUP_CALL, SOURCE);
+        flipTwoCopies(frame, 0, 3);
+        flipTwoCopies(frame, 0, 30);
+        flipTwoCopies(frame, 120, 7);
+        flipTwoCopies(frame, 120, 38);
+        List<IMessage> messages = decode(samples(frame, FRAMES, 0, 0), false);
+        assertEquals(FRAMES, messages.size());
+
+        for(IMessage message : messages)
+        {
+            DigitalGroupCall call = assertInstanceOf(DigitalGroupCall.class, message);
+            assertEquals(1234, call.getGroup().getValue());
+            assertEquals(5678, call.getSource().getValue());
+        }
+    }
+
+    @Test
+    void doesNotSendAFrameWithMoreErrorsThanTheParityCheckCorrects()
     {
         boolean[] frame = frame(DIGITAL_GROUP_CALL, SOURCE);
-
-        //The same bit wrong in two of the three copies of the first word wins the vote and fails the parity check
-        frame[SYNC_LENGTH + 3] = !frame[SYNC_LENGTH + 3];
-        frame[SYNC_LENGTH + 80 + 3] = !frame[SYNC_LENGTH + 80 + 3];
+        flipTwoCopies(frame, 0, 3);
+        flipTwoCopies(frame, 0, 17);
+        flipTwoCopies(frame, 0, 30);
         assertEquals(0, decode(samples(frame, FRAMES, 0, 0), false).size());
+    }
+
+    /**
+     * Combined values of the 3 copies of each bit of a word: all reliable (3), with the listed bits at a value.
+     */
+    private static float[] sums(float value, int... bits)
+    {
+        float[] sums = new float[40];
+        Arrays.fill(sums, 3f);
+
+        for(int bit : bits)
+        {
+            sums[bit] = value;
+        }
+
+        return sums;
+    }
+
+    @Test
+    void correctsOnlyTheLeastReliableBitsOfAWordWithFewUnreliableBits()
+    {
+        long error = 1L << (39 - 3);
+
+        //The corrected bit is the least reliable bit
+        float[] sums = sums(0.5f, 3);
+        assertTrue(EDACSMessageFramer.isCorrectable(error, sums));
+
+        //Six other bits are less reliable than the corrected bit
+        sums = sums(0.2f, 10, 11, 12, 13, 14, 15);
+        sums[3] = 0.5f;
+        assertFalse(EDACSMessageFramer.isCorrectable(error, sums));
+
+        //The corrected bit is the least reliable bit, but 10 bits of the word are unreliable (below 1)
+        sums = sums(0.8f, 10, 11, 12, 13, 14, 15, 16, 17, 18);
+        sums[3] = 0.1f;
+        assertFalse(EDACSMessageFramer.isCorrectable(error, sums));
+
+        //9 unreliable bits is the most a correctable word can have
+        sums = sums(0.8f, 10, 11, 12, 13, 14, 15, 16, 17);
+        sums[3] = 0.1f;
+        assertTrue(EDACSMessageFramer.isCorrectable(error, sums));
     }
 
     @Test

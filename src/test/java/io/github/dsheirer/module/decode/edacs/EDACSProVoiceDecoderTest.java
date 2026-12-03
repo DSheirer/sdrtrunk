@@ -174,18 +174,39 @@ class EDACSProVoiceDecoderTest
         }
     }
 
-    @Test
-    void toleratesTwoSyncBitErrorsButNotThree()
+    /**
+     * Flips the first sync bits of a frame.
+     */
+    private static boolean[] syncErrors(boolean[] bits, int frame, int errors)
     {
-        boolean[] twoErrors = frames(FRAMES, VOICE_MARKER);
-        int thirdFrame = 3 * FRAME_PERIOD_BITS;
-        twoErrors[thirdFrame + 5] = !twoErrors[thirdFrame + 5];
-        twoErrors[thirdFrame + 20] = !twoErrors[thirdFrame + 20];
-        assertEquals(FRAMES, voiceFrames(decode(samples(twoErrors, 0))));
+        boolean[] copy = bits.clone();
 
-        boolean[] threeErrors = twoErrors.clone();
-        threeErrors[thirdFrame + 29] = !threeErrors[thirdFrame + 29];
-        assertEquals(FRAMES - 1, voiceFrames(decode(samples(threeErrors, 0))));
+        for(int x = 0; x < errors; x++)
+        {
+            int index = frame * FRAME_PERIOD_BITS + x * 3;
+            copy[index] = !copy[index];
+        }
+
+        return copy;
+    }
+
+    @Test
+    void acquiresOnASyncPatternWithinTheSearchLimit()
+    {
+        //The limit is a soft distance of 5, where a bit error counts as about 1
+        boolean[] bits = frames(FRAMES, VOICE_MARKER);
+        assertEquals(FRAMES, voiceFrames(decode(samples(syncErrors(bits, 0, 4), 0))));
+        assertEquals(FRAMES - 1, voiceFrames(decode(samples(syncErrors(bits, 0, 7), 0))));
+    }
+
+    @Test
+    void tracksASyncPatternWithinTheLooserLimitOnceSynchronized()
+    {
+        //The limit at the expected position is a soft distance of 9.  A frame that is lost is followed by a search
+        //for the next sync pattern, which the next frame has.
+        boolean[] bits = frames(FRAMES, VOICE_MARKER);
+        assertEquals(FRAMES, voiceFrames(decode(samples(syncErrors(bits, 3, 8), 0))));
+        assertEquals(FRAMES - 1, voiceFrames(decode(samples(syncErrors(bits, 3, 12), 0))));
     }
 
     @Test
