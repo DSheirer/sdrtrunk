@@ -37,12 +37,12 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the control channel symbol processor against a synthesized discriminator signal: 3,600 baud two-level data at
- * 5 samples per symbol, one 84-bit word after another.
+ * Tests the control channel symbol processor against a synthesized matched filtered discriminator signal: 3,600 baud
+ * two-level data at 10 samples per symbol, one 84-bit word after another.
  */
 class MotorolaTypeIISymbolProcessorTest
 {
-    private static final int SAMPLES_PER_SYMBOL = 5;
+    private static final int SAMPLES_PER_SYMBOL = MotorolaTypeIIDecoder.SAMPLES_PER_SYMBOL;
     private static final int WORD_LENGTH = 84;
     private static final int COMMAND_SYSTEM_STATUS = 0x3C0;
 
@@ -66,19 +66,29 @@ class MotorolaTypeIISymbolProcessorTest
     }
 
     /**
-     * Creates discriminator samples for the bits.
+     * Creates discriminator samples for the bits, averaged over the symbol period that ends at each sample, as the
+     * decoder's matched filter delivers them.
      * @param offset count of idle samples ahead of the first bit, which sets the sample phase of the symbols.
      * @param samplesPerSymbol actual symbol period, to model a transmitter clock that differs from the receiver.
      * @param carrierOffset added to every sample
      */
     private static float[] modulate(boolean[] bits, int offset, double samplesPerSymbol, float carrierOffset)
     {
-        float[] samples = new float[offset + (int)(bits.length * samplesPerSymbol)];
+        float[] discriminator = new float[offset + (int)(bits.length * samplesPerSymbol)];
 
-        for(int x = offset; x < samples.length; x++)
+        for(int x = offset; x < discriminator.length; x++)
         {
             int bit = Math.min(bits.length - 1, (int)((x - offset) / samplesPerSymbol));
-            samples[x] = (bits[bit] ? 0.5f : -0.5f) + carrierOffset;
+            discriminator[x] = (bits[bit] ? 0.5f : -0.5f) + carrierOffset;
+        }
+
+        float[] samples = new float[discriminator.length];
+        float sum = 0;
+
+        for(int x = 0; x < samples.length; x++)
+        {
+            sum += discriminator[x] - (x >= SAMPLES_PER_SYMBOL ? discriminator[x - SAMPLES_PER_SYMBOL] : 0);
+            samples[x] = sum / SAMPLES_PER_SYMBOL;
         }
 
         return samples;
@@ -143,14 +153,55 @@ class MotorolaTypeIISymbolProcessorTest
         boolean[] bits = stream(count);
         int start = (corrupted - 1) * WORD_LENGTH + Words.SYNC_LENGTH;
 
-        //Three bit errors spread across the frame are more than the code corrects
-        bits[start + 3] = !bits[start + 3];
-        bits[start + 30] = !bits[start + 30];
-        bits[start + 60] = !bits[start + 60];
+        //A burst of errors that is more than the code corrects
+        for(int x = 20; x < 40; x++)
+        {
+            bits[start + x] = !bits[start + x];
+        }
 
         List<Integer> addresses = decode(modulate(bits, 2, SAMPLES_PER_SYMBOL, 0));
         assertFalse(addresses.contains(corrupted));
         assertEquals(count - HELD - 1, addresses.size(), "only the corrupted word is lost");
+        assertInOrderWithoutRepeats(addresses);
+    }
+
+    @Test
+    void flywheelDecodesWordsWhoseSyncPatternHasErrors()
+    {
+        int count = 60;
+        boolean[] bits = stream(count);
+
+        //More errors than a sync pattern is allowed: the word before the pattern is not framed, and nor is the word
+        //that the pattern starts.  The flywheel decodes both.
+        int sync = 30 * WORD_LENGTH;
+
+        for(int x = 0; x < 4; x++)
+        {
+            bits[sync + 2 * x] = !bits[sync + 2 * x];
+        }
+
+        List<Integer> addresses = decode(modulate(bits, 3, SAMPLES_PER_SYMBOL, 0));
+        assertEquals(count - HELD, addresses.size());
+        assertInOrderWithoutRepeats(addresses);
+    }
+
+    @Test
+    void decodesWordsThatArriveEarly()
+    {
+        //The control channel sometimes sends a word a few symbols before the flywheel expects it
+        int count = 60;
+        int shortened = 30;
+        boolean[] stream = stream(count);
+        boolean[] bits = new boolean[stream.length - 3];
+
+        //The word is shortened in the middle of its frame, which leaves it too many errors to correct
+        int cut = (shortened - 1) * WORD_LENGTH + Words.SYNC_LENGTH + 38;
+        System.arraycopy(stream, 0, bits, 0, cut);
+        System.arraycopy(stream, cut + 3, bits, cut, bits.length - cut);
+
+        List<Integer> addresses = decode(modulate(bits, 0, SAMPLES_PER_SYMBOL, 0));
+        assertFalse(addresses.contains(shortened), "the shortened word can't be decoded");
+        assertEquals(count - HELD - 1, addresses.size(), "only the shortened word is lost");
         assertInOrderWithoutRepeats(addresses);
     }
 
@@ -160,10 +211,11 @@ class MotorolaTypeIISymbolProcessorTest
         int count = 20;
         float[] signal = modulate(stream(count), 0, SAMPLES_PER_SYMBOL, 0);
 
-        //No signal for the time of ten words
+        //No signal for the time of ten words.  The extra word at the end of the stream, which no sync pattern
+        //follows, is where the flywheel expects a word, so it is decoded too.
         float[] samples = new float[signal.length + 10 * WORD_LENGTH * SAMPLES_PER_SYMBOL];
         System.arraycopy(signal, 0, samples, 0, signal.length);
-        assertEquals(count, decode(samples).size());
+        assertEquals(count + 1, decode(samples).size());
     }
 
     /**
@@ -233,7 +285,16 @@ class MotorolaTypeIISymbolProcessorTest
      */
     private static void decodeComplexSamples(double sampleRate)
     {
-        int count = 60;
+        decodeComplexSamples(sampleRate, 60, 0.0);
+    }
+
+    /**
+     * Frequency modulates words onto a carrier, with 3 kHz deviation at 3,600 baud, and decodes them.
+     * @param carrierOffset of the carrier in Hertz
+     * @return the last frequency correction that the decoder requested, in Hertz
+     */
+    private static double decodeComplexSamples(double sampleRate, int count, double carrierOffset)
+    {
         boolean[] bits = stream(count);
         int length = (int)(bits.length * sampleRate / 3600.0);
         float[] i = new float[length];
@@ -243,7 +304,7 @@ class MotorolaTypeIISymbolProcessorTest
         for(int x = 0; x < length; x++)
         {
             int bit = Math.min(bits.length - 1, (int)(x * 3600.0 / sampleRate));
-            phase += 2.0 * Math.PI * (bits[bit] ? 3000.0 : -3000.0) / sampleRate;
+            phase += 2.0 * Math.PI * ((bits[bit] ? 3000.0 : -3000.0) + carrierOffset) / sampleRate;
             i[x] = (float)Math.cos(phase);
             q[x] = (float)Math.sin(phase);
         }
@@ -256,6 +317,13 @@ class MotorolaTypeIISymbolProcessorTest
                 addresses.add(status.getWord(0).getAddress());
             }
         });
+        List<Double> corrections = new ArrayList<>();
+        decoder.setSourceEventListener(event -> {
+            if(event.getEvent() == SourceEvent.Event.REQUEST_FREQUENCY_CORRECTION)
+            {
+                corrections.add(event.getValue().doubleValue());
+            }
+        });
         decoder.setSampleRate(sampleRate);
 
         //In buffers of a size that does not divide the samples of a symbol or of a word
@@ -266,13 +334,29 @@ class MotorolaTypeIISymbolProcessorTest
                 0L));
         }
 
-        assertTrue(addresses.size() >= count - HELD - 2, "decoded " + addresses.size() + " of " + count + " at " +
+        //The automatic frequency control takes a few words to remove a carrier offset
+        int lost = carrierOffset == 0 ? 2 : 20;
+        assertTrue(addresses.size() >= count - HELD - lost, "decoded " + addresses.size() + " of " + count + " at " +
             sampleRate + " Hz");
         assertInOrderWithoutRepeats(addresses);
+        assertFalse(corrections.isEmpty());
+        return corrections.get(corrections.size() - 1);
     }
 
     @Test
-    void measuresTheCarrierOffsetAndProvidesTheBitStream()
+    void removesTheCarrierOffsetAndRequestsItsCorrection()
+    {
+        //The carrier offset moves the signal partly outside of the channel filter until the automatic frequency
+        //control removes it.  The decoder requests the correction of the whole offset.
+        for(double carrierOffset : new double[]{0.0, 3000.0, -5000.0})
+        {
+            double correction = decodeComplexSamples(50000.0, 200, carrierOffset);
+            assertEquals(-carrierOffset, correction, 10.0, "carrier offset " + carrierOffset);
+        }
+    }
+
+    @Test
+    void followsACarrierOffsetAndProvidesTheBitStream()
     {
         MotorolaTypeIIDecoder decoder = new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII());
         List<Double> corrections = new ArrayList<>();
@@ -285,11 +369,12 @@ class MotorolaTypeIISymbolProcessorTest
         List<ByteBuffer> buffers = new ArrayList<>();
         decoder.setBufferListener(buffers::add);
 
-        //Demodulated sample values are radians per sample.  At 50 kHz, 0.05 radians per sample is 398 Hz.
+        //Demodulated sample values are radians per sample.  At 50 kHz, 0.05 radians per sample is 398 Hz.  The
+        //samples bypass the decoder's automatic frequency control, so the symbol processor follows the offset.
         decoder.setSampleRate(50000.0);
         assertEquals(200 - HELD, decode(decoder, modulate(stream(200), 0, SAMPLES_PER_SYMBOL, 0.05f)).size());
         assertFalse(corrections.isEmpty());
-        assertEquals(-398.0, corrections.get(corrections.size() - 1), 10.0);
+        assertTrue(corrections.get(0) < 0, "the correction of a positive offset is negative");
         assertFalse(buffers.isEmpty(), "200 words of 84 bits fill the 512 byte buffer");
     }
 }

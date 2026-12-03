@@ -41,8 +41,11 @@ import java.util.Arrays;
 /**
  * Motorola Type II (SmartNet/SmartZone) control channel decoder for the 3600 baud FSK control channel.
  *
- * Decimates, filters and FM demodulates the channel, then resamples the demodulated samples to 18 kHz, or 5 samples
- * per symbol, for the symbol processor to slice into symbols.
+ * Decimates, filters and FM demodulates the channel.  An automatic frequency control loop removes the carrier offset
+ * ahead of the channel filter, so that the filter can be narrow: the FM demodulator has a threshold below which noise
+ * clicks swamp the signal, and the less noise the filter passes, the weaker the signal at the threshold.  The
+ * demodulated samples are averaged over a symbol period, which is the matched filter for the symbols and removes the
+ * noise above the symbol rate, then resampled to 36 kHz, or 10 samples per symbol, for the symbol processor.
  *
  * As a FeedbackDecoder, this decoder measures the carrier offset from the symbols of each valid word and reports it
  * for automatic tuner PPM correction, and sends the symbols to the symbol view.  As an IByteBufferProvider it provides
@@ -51,12 +54,12 @@ import java.util.Arrays;
 public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBufferProvider, IComplexSamplesListener,
     ISourceEventListener, Listener<ComplexSamples>
 {
-    protected static final int SAMPLES_PER_SYMBOL = 5;
+    protected static final int SAMPLES_PER_SYMBOL = 10;
     private static final double SYMBOL_RATE = 3600.0;
     private static final double RESAMPLED_RATE = SYMBOL_RATE * SAMPLES_PER_SYMBOL;
     private static final double MAXIMUM_DECIMATED_RATE = 96000.0;
-    private static final int CHANNEL_FILTER_PASS = 12500;
-    private static final int CHANNEL_FILTER_STOP = 14000;
+    private static final int CHANNEL_FILTER_PASS = 5000;
+    private static final int CHANNEL_FILTER_STOP = 6500;
     private static final int CHANNEL_FILTER_ATTENUATION = 60;
 
     /**
@@ -64,6 +67,25 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
      */
     private static final double CHANNEL_FILTER_MAXIMUM_STOP = 0.48;
     private static final int BYTE_BUFFER_SIZE = 512;
+
+    /**
+     * Time constant of the automatic frequency control loop while no words are decoded, in seconds.  The loop
+     * follows the mean of the demodulated samples, so it must be slow against the words.  The mean also follows the
+     * mix of ones and zeros in the words, so once words are decoded the loop follows the carrier offset that is
+     * measured from the symbols instead.
+     */
+    private static final double AFC_TIME_CONSTANT = 0.2;
+
+    /**
+     * Fraction of the carrier offset measured from a word that the automatic frequency control removes
+     */
+    private static final double AFC_WORD_GAIN = 0.2;
+
+    /**
+     * Largest carrier offset that the automatic frequency control removes, in Hertz.  It limits how far the loop
+     * wanders on noise.
+     */
+    private static final double AFC_MAXIMUM_OFFSET = 7000.0;
 
     /**
      * Settled symbols of each polarity that a carrier offset measurement requires.
@@ -93,6 +115,17 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
     private IRealFilter mBasebandFilterI;
     private IRealFilter mBasebandFilterQ;
     private double mDecimatedSampleRate;
+    private double mAfcGain;
+    private double mAfcMaximum;
+    private double mAfcFrequency;
+    private boolean mAfcWordsDecoded;
+    private double mAfcI = 1.0;
+    private double mAfcQ;
+    private float[] mMixedI = new float[0];
+    private float[] mMixedQ = new float[0];
+    private float[] mMatchedFilter = new float[1];
+    private int mMatchedFilterPointer;
+    private float mMatchedFilterSum;
     private float[] mResampleBuffer = new float[0];
     private double mResamplePointer;
     private float mResamplePrevious;
@@ -157,6 +190,15 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
             WindowType.HAMMING, true);
         mBasebandFilterI = FilterFactory.getRealFilter(taps);
         mBasebandFilterQ = FilterFactory.getRealFilter(taps);
+        mAfcGain = 1.0 / (AFC_TIME_CONSTANT * mDecimatedSampleRate);
+        mAfcMaximum = 2.0 * Math.PI * AFC_MAXIMUM_OFFSET / mDecimatedSampleRate;
+        mAfcFrequency = 0;
+        mAfcWordsDecoded = false;
+        mAfcI = 1.0;
+        mAfcQ = 0;
+        mMatchedFilter = new float[Math.max(1, (int)Math.round(mDecimatedSampleRate / SYMBOL_RATE))];
+        mMatchedFilterPointer = 0;
+        mMatchedFilterSum = 0;
         mResamplePointer = 0;
         mResampleStarted = false;
         resetCarrierOffsetMeasurement();
@@ -173,15 +215,74 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
 
         float[] i = mDecimationFilterI.decimateReal(samples.i());
         float[] q = mDecimationFilterQ.decimateReal(samples.q());
-        i = mBasebandFilterI.filter(i);
-        q = mBasebandFilterQ.filter(q);
-        mSymbolProcessor.process(resample(mDemodulator.demodulate(i, q)));
+        mix(i, q);
+        i = mBasebandFilterI.filter(mMixedI);
+        q = mBasebandFilterQ.filter(mMixedQ);
+        float[] demodulated = mDemodulator.demodulate(i, q);
+        updateAfc(demodulated);
+        mSymbolProcessor.process(resample(demodulated));
     }
 
     /**
-     * Resamples the demodulated samples from the decimated sample rate to 18 kHz by linear interpolation.
+     * Mixes the samples with the automatic frequency control oscillator, which removes the carrier offset, into the
+     * mixed sample buffers.  The input samples can belong to the source, so they are not changed.
+     * @param i samples
+     * @param q samples
+     */
+    private void mix(float[] i, float[] q)
+    {
+        if(mMixedI.length != i.length)
+        {
+            mMixedI = new float[i.length];
+            mMixedQ = new float[i.length];
+        }
+
+        double stepI = Math.cos(-mAfcFrequency);
+        double stepQ = Math.sin(-mAfcFrequency);
+
+        for(int x = 0; x < i.length; x++)
+        {
+            mMixedI[x] = (float)(i[x] * mAfcI - q[x] * mAfcQ);
+            mMixedQ[x] = (float)(i[x] * mAfcQ + q[x] * mAfcI);
+            double rotatedI = mAfcI * stepI - mAfcQ * stepQ;
+            mAfcQ = mAfcI * stepQ + mAfcQ * stepI;
+            mAfcI = rotatedI;
+        }
+
+        //Normalize the oscillator so that rounding errors don't change its amplitude
+        double magnitude = Math.sqrt(mAfcI * mAfcI + mAfcQ * mAfcQ);
+        mAfcI /= magnitude;
+        mAfcQ /= magnitude;
+    }
+
+    /**
+     * Updates the automatic frequency control from the demodulated samples, which are the residual carrier offset
+     * plus the data, in radians per sample, while no words are decoded.
+     * @param demodulated samples
+     */
+    private void updateAfc(float[] demodulated)
+    {
+        if(mAfcWordsDecoded)
+        {
+            return;
+        }
+
+        double sum = 0;
+
+        for(float sample : demodulated)
+        {
+            sum += sample;
+        }
+
+        mAfcFrequency = Math.clamp(mAfcFrequency + mAfcGain * sum, -mAfcMaximum, mAfcMaximum);
+    }
+
+    /**
+     * Averages the demodulated samples over a symbol period and resamples them from the decimated sample rate to
+     * 36 kHz by linear interpolation.  The average also removes the noise that the resampling would otherwise fold
+     * into the symbols.
      * @param samples at the decimated sample rate
-     * @return samples at 18 kHz
+     * @return samples at 36 kHz
      */
     private float[] resample(float[] samples)
     {
@@ -195,8 +296,27 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
 
         int count = 0;
 
-        for(float sample : samples)
+        for(float demodulated : samples)
         {
+            mMatchedFilterSum += demodulated - mMatchedFilter[mMatchedFilterPointer];
+            mMatchedFilter[mMatchedFilterPointer] = demodulated;
+
+            if(++mMatchedFilterPointer >= mMatchedFilter.length)
+            {
+                mMatchedFilterPointer = 0;
+
+                //Sum the filter again to stop rounding error building up in the running sum
+                float sum = 0;
+
+                for(float value : mMatchedFilter)
+                {
+                    sum += value;
+                }
+
+                mMatchedFilterSum = sum;
+            }
+
+            float sample = mMatchedFilterSum / mMatchedFilter.length;
             mResamplePointer += step;
 
             while(mResamplePointer >= 1.0)
@@ -238,6 +358,7 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
         if(++mSymbolCount > MAXIMUM_SYMBOL_COUNT)
         {
             resetSymbolMeasurement();
+            mAfcWordsDecoded = false;
         }
 
         if(mSymbolCount > 2 && positive == mPreviousPositive && positive == mPreviousPositive2)
@@ -271,23 +392,26 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
 
     /**
      * Indicates that a valid word was decoded from the symbols processed since the previous word.  The carrier offset
-     * is the midpoint between the mean positive and mean negative settled symbol, which does not depend on the mix of
-     * ones and zeros in the word.  It is reported, as the phase locked loop error of other decoders is, for automatic
-     * tuner PPM correction.
+     * that remains after the automatic frequency control is the midpoint between the mean positive and mean negative
+     * settled symbol, which does not depend on the mix of ones and zeros in the word.  The automatic frequency control
+     * removes part of it from the next samples, and the carrier offset that it then removes is reported, as the phase
+     * locked loop error of other decoders is, for automatic tuner PPM correction.
      */
     protected void wordDecoded()
     {
         if(mPositiveCount >= MINIMUM_SYMBOL_COUNT && mNegativeCount >= MINIMUM_SYMBOL_COUNT)
         {
             float center = (mPositiveSum / mPositiveCount + mNegativeSum / mNegativeCount) / 2.0f;
+            mAfcFrequency = Math.clamp(mAfcFrequency + AFC_WORD_GAIN * center, -mAfcMaximum, mAfcMaximum);
+            mAfcWordsDecoded = true;
 
-            //The first measurement is used as is and later measurements are averaged in, to reduce the noise of a
-            //measurement from one word.
+            //The symbol view is centered on the offset that remains.  The first measurement is used as is and later
+            //measurements are averaged in, to reduce the noise of a measurement from one word.
             mSymbolCenter = mSymbolCenterMeasured ? mSymbolCenter + (center - mSymbolCenter) * MEASUREMENT_GAIN : center;
             mSymbolCenterMeasured = true;
 
             //The correction that removes the offset has the opposite sign to the offset
-            processPLLError(-mSymbolCenter);
+            processPLLError((float)-mAfcFrequency);
         }
 
         resetSymbolMeasurement();
@@ -312,6 +436,7 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
     private void resetCarrierOffsetMeasurement()
     {
         resetSymbolMeasurement();
+        mAfcWordsDecoded = false;
         mSymbolCenter = 0;
         mSymbolDeviation = 0;
         mSymbolCenterMeasured = false;

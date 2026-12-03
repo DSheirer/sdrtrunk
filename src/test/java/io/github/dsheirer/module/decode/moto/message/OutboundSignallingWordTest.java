@@ -97,6 +97,76 @@ class OutboundSignallingWordTest
         assertFalse(new OutboundSignallingWord(frame).isValid());
     }
 
+    /**
+     * Soft symbols of a frame: +/-1 for each bit
+     */
+    private static float[] soft(CorrectedBinaryMessage frame)
+    {
+        float[] soft = new float[OutboundSignallingWord.FRAME_LENGTH];
+
+        for(int x = 0; x < soft.length; x++)
+        {
+            soft[x] = frame.get(x) ? 1.0f : -1.0f;
+        }
+
+        return soft;
+    }
+
+    @Test
+    void softDecodesAFrameWithoutErrors()
+    {
+        for(int[] received : RECEIVED)
+        {
+            OutboundSignallingWord word = OutboundSignallingWord.decode(soft(Words.frame(received[0],
+                received[1] == 1, received[2])));
+            assertTrue(word.isValid());
+            assertEquals(received[0], word.getAddress());
+            assertEquals(received[1] == 1, word.isGroup());
+            assertEquals(received[2], word.getCommand());
+            assertEquals(0, word.getMessage().getCorrectedBitCount());
+        }
+    }
+
+    @Test
+    void softDecodeCorrectsWeakSymbolsThatTheHardDecodeCannot()
+    {
+        //An information bit and the parity bit after it are wrong: only one parity check fails, so the hard decision
+        //decoder can't tell which bit is wrong.  The wrong symbols are weak, as noise makes them.
+        CorrectedBinaryMessage frame = Words.frame(0x81B0, true, 0x0EE);
+        float[] soft = soft(frame);
+        int information = Words.index(2 * 5);
+        int parity = Words.index(2 * 6 + 1);
+        soft[information] = -0.2f * Math.signum(soft[information]);
+        soft[parity] = -0.2f * Math.signum(soft[parity]);
+        frame.flip(information);
+        frame.flip(parity);
+        assertFalse(new OutboundSignallingWord(frame).isValid());
+
+        OutboundSignallingWord word = OutboundSignallingWord.decode(soft);
+        assertTrue(word.isValid());
+        assertEquals(0x81B0, word.getAddress());
+        assertEquals(0x0EE, word.getCommand());
+        assertEquals(2, word.getMessage().getCorrectedBitCount());
+    }
+
+    @Test
+    void softDecodeCorrectsAnErrorInEachSpanOfTheCode()
+    {
+        //Errors in information bits that are apart from each other
+        CorrectedBinaryMessage frame = Words.frame(0x5B40, true, 0x3C0);
+        float[] soft = soft(frame);
+
+        for(int x : new int[]{2, 9, 17, 25, 33})
+        {
+            soft[Words.index(2 * x)] = -soft[Words.index(2 * x)];
+        }
+
+        OutboundSignallingWord word = OutboundSignallingWord.decode(soft);
+        assertTrue(word.isValid());
+        assertEquals(0x5B40, word.getAddress());
+        assertEquals(5, word.getMessage().getCorrectedBitCount());
+    }
+
     @Test
     void missedWordMarkerIsNotValid()
     {
