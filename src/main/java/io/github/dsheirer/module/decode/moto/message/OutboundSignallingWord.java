@@ -94,6 +94,92 @@ public class OutboundSignallingWord
     }
 
     /**
+     * Decodes a word from soft symbols with a Viterbi decoder.
+     *
+     * The parity bits are a rate 1/2 convolutional code with a memory of one bit: each parity bit is the XOR of its
+     * information bit and the information bit before it.  The decoder finds the information bits with the encoding
+     * that is closest to the soft symbols, which uses the strength of each symbol, where the hard decision decoder of
+     * the frame constructor only corrects isolated bit errors.
+     *
+     * The corrected bit count of the word's message is the number of frame bits whose hard decision differs from the
+     * encoding of the decoded information bits.
+     * @param soft symbols of the 76-bit interleaved frame: positive for a one bit, with the magnitude as the strength
+     * @return word, which is valid if the decoded bits pass the checksum
+     */
+    public static OutboundSignallingWord decode(float[] soft)
+    {
+        //Metric of the best path that ends in each state: the state is the value of the previous information bit
+        float metric0 = 0;
+        float metric1 = Float.NEGATIVE_INFINITY;
+        boolean[][] fromOne = new boolean[INFORMATION_LENGTH][2];
+
+        for(int x = 0; x < INFORMATION_LENGTH; x++)
+        {
+            float information = soft[getFrameIndex(2 * x)];
+            float parity = soft[getFrameIndex(2 * x + 1)];
+
+            //Information bit 0: the parity bit equals the previous information bit
+            float zeroFromZero = metric0 - information - parity;
+            float zeroFromOne = metric1 - information + parity;
+
+            //Information bit 1: the parity bit is the inverse of the previous information bit
+            float oneFromZero = metric0 + information + parity;
+            float oneFromOne = metric1 + information - parity;
+
+            fromOne[x][0] = zeroFromOne > zeroFromZero;
+            fromOne[x][1] = oneFromOne > oneFromZero;
+            metric0 = Math.max(zeroFromZero, zeroFromOne);
+            metric1 = Math.max(oneFromZero, oneFromOne);
+        }
+
+        boolean[] information = new boolean[INFORMATION_LENGTH];
+        boolean state = metric1 > metric0;
+
+        for(int x = INFORMATION_LENGTH - 1; x >= 0; x--)
+        {
+            information[x] = state;
+            state = fromOne[x][state ? 1 : 0];
+        }
+
+        //Encode the decoded bits into a frame and count the bits that differ from the hard decisions
+        CorrectedBinaryMessage frame = new CorrectedBinaryMessage(FRAME_LENGTH);
+        boolean previous = false;
+        int corrected = 0;
+
+        for(int x = 0; x < INFORMATION_LENGTH; x++)
+        {
+            int informationIndex = getFrameIndex(2 * x);
+            int parityIndex = getFrameIndex(2 * x + 1);
+            boolean parity = information[x] ^ previous;
+            previous = information[x];
+
+            if(information[x])
+            {
+                frame.set(informationIndex);
+            }
+
+            if(parity)
+            {
+                frame.set(parityIndex);
+            }
+
+            if(information[x] != (soft[informationIndex] >= 0))
+            {
+                corrected++;
+            }
+
+            if(parity != (soft[parityIndex] >= 0))
+            {
+                corrected++;
+            }
+        }
+
+        OutboundSignallingWord word = new OutboundSignallingWord(frame);
+        word.getMessage().setCorrectedBitCount(corrected);
+        return word;
+    }
+
+    /**
      * Removes the interleaving from the frame and corrects the information bits.
      *
      * Each parity bit is the XOR of its information bit and the information bit before it, so one wrong information
