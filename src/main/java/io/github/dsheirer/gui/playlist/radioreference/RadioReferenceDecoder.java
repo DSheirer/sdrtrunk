@@ -820,6 +820,21 @@ public class RadioReferenceDecoder
     }
 
     /**
+     * Sets the site number of a Motorola Type II channel configuration from the radio reference site, so that the
+     * calls of another site that is received on the same control channel frequency are not followed.
+     * @param config to update, which is changed only when it is a Motorola Type II configuration
+     * @param site from radio reference
+     * @param importSite true to set the site number, false to leave it at any site
+     */
+    public static void setMotorolaTypeIISite(DecodeConfiguration config, Site site, boolean importSite)
+    {
+        if(importSite && site != null && config instanceof DecodeConfigMotorolaTypeII typeII)
+        {
+            typeII.setSite(site.getSiteNumber());
+        }
+    }
+
+    /**
      * Indicates if an EDACS system flavor or site protocol name is EDACS Extended Addressing (EA) wideband, which is
      * the only EDACS variant that the EDACS decoder supports.  EDACS Standard and Networked systems use other control
      * channel messages, and narrowband and SCAT systems use another signal.

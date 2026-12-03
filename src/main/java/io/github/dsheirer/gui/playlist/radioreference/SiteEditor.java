@@ -119,6 +119,7 @@ public class SiteEditor extends GridPane
     private TextField mSiteTextField;
     private TextField mNameTextField;
     private CheckBox mGoToChannelEditorCheckBox;
+    private CheckBox mImportSiteCheckBox;
     private Label mProtocolNotSupportedLabel;
     private RadioReferenceDecoder mRadioReferenceDecoder;
     private EnrichedSite mCurrentSite;
@@ -190,6 +191,10 @@ public class SiteEditor extends GridPane
         AccessibilityUtil.labelGroup(getP25ControlLabel(), getP25ControlSegmentedButton());
         getChildren().add(getP25ControlSegmentedButton());
 
+        //Shown for a Motorola Type II site, in the row that the P25 control channel type uses for a P25 site
+        GridPane.setConstraints(getImportSiteCheckBox(), 2, row);
+        getChildren().add(getImportSiteCheckBox());
+
         Label systemLabel = new Label("System");
         systemLabel.setLabelFor(getSystemTextField());
         GridPane.setConstraints(systemLabel, 1, ++row);
@@ -259,7 +264,9 @@ public class SiteEditor extends GridPane
      */
     private DecodeConfiguration getDecodeConfiguration(DecoderType decoderType, Site site, SystemInformation systemInformation)
     {
-        return mRadioReferenceDecoder.getDecodeConfiguration(decoderType, site, systemInformation);
+        DecodeConfiguration config = mRadioReferenceDecoder.getDecodeConfiguration(decoderType, site, systemInformation);
+        RadioReferenceDecoder.setMotorolaTypeIISite(config, site, getImportSiteCheckBox().isSelected());
+        return config;
     }
 
     /**
@@ -309,6 +316,7 @@ public class SiteEditor extends GridPane
         getCreateChannelConfigurationButton().setVisible(false);
         getGoToChannelEditorCheckBox().setVisible(false);
         getProtocolNotSupportedLabel().setVisible(false);
+        getImportSiteCheckBox().setVisible(false);
 
         if(site != null)
         {
@@ -355,6 +363,7 @@ public class SiteEditor extends GridPane
                     getFdmaControlToggleButton().setVisible(false);
                 }
 
+                getImportSiteCheckBox().setVisible(decoder.getDecoderType(system) == DecoderType.MOTOROLA_TYPE_II);
                 getCreateChannelConfigurationButton().setVisible(true);
                 getGoToChannelEditorCheckBox().setVisible(true);
                 getSystemTextField().setText(system.getName());
@@ -1231,6 +1240,21 @@ public class SiteEditor extends GridPane
         }
 
         return mCreateChannelConfigurationButton;
+    }
+
+    private CheckBox getImportSiteCheckBox()
+    {
+        if(mImportSiteCheckBox == null)
+        {
+            mImportSiteCheckBox = new CheckBox("Import Site ID");
+            mImportSiteCheckBox.setSelected(true);
+            mImportSiteCheckBox.setVisible(false);
+            mImportSiteCheckBox.setTooltip(new Tooltip("Sets the site of the channel to this site's number.  " +
+                "When the control channel is received from another site that uses the same frequency, the calls of " +
+                "that site are not followed.  Clear this to follow the calls of any site"));
+        }
+
+        return mImportSiteCheckBox;
     }
 
     private CheckBox getGoToChannelEditorCheckBox()
