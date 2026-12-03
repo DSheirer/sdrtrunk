@@ -106,6 +106,14 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     }
 
     /**
+     * Sample drop monitor for this tuner, or null when not supported.  Visible for testing.
+     */
+    SampleDropMonitor getSampleDropMonitor()
+    {
+        return mSampleDropMonitor;
+    }
+
+    /**
      * Tuner name for dropped sample warnings: the name set by the tuner, or the tuner type.
      */
     private String getSampleDropMonitorTunerName()
@@ -668,6 +676,13 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
 
         try
         {
+            //Tuners stop the sample stream when the last listener is removed and start it again for the first
+            //listener, so the time the stream was stopped isn't dropped samples.
+            if(mSampleDropMonitor != null && !mNativeBufferBroadcaster.hasListeners())
+            {
+                mSampleDropMonitor.reset();
+            }
+
             mNativeBufferBroadcaster.addListener(listener);
         }
         finally
