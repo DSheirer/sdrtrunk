@@ -61,10 +61,12 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import org.slf4j.Logger;
@@ -88,6 +90,8 @@ public class AliasList
     private boolean mHasAliasActions = false;
     private String mName;
     private ObservableList<Alias> mAliases = FXCollections.observableArrayList(Alias.extractor());
+    //Overlap flags detected by this alias list, tracked here so that validate() doesn't depend on the published flags
+    private final Set<AliasID> mOverlapIds = Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
      * List of aliases where all aliases share the same list name.  Contains
@@ -98,6 +102,62 @@ public class AliasList
     public AliasList(String name)
     {
         mName = name;
+    }
+
+    /**
+     * Indicates if this alias list flagged the alias identifier as overlapping, or if its overlap property is set.
+     */
+    private boolean hasOverlap(AliasID aliasID)
+    {
+        synchronized(mOverlapIds)
+        {
+            if(mOverlapIds.contains(aliasID))
+            {
+                return true;
+            }
+        }
+
+        return aliasID.overlapProperty().get();
+    }
+
+    /**
+     * Records the overlap state of the alias identifier and publishes it to the identifier's overlap property on the
+     * JavaFX thread.
+     *
+     * Channels build their alias lists on processing threads.  The overlap property is observed (via the alias
+     * extractor) by the alias model's observable list, so changing it from a processing thread fires list change
+     * events on that thread while the JavaFX thread is using the list, which corrupts the alias editor's filtered and
+     * sorted views.
+     */
+    private void setOverlap(AliasID aliasID, boolean overlap)
+    {
+        synchronized(mOverlapIds)
+        {
+            if(overlap)
+            {
+                mOverlapIds.add(aliasID);
+            }
+            else
+            {
+                mOverlapIds.remove(aliasID);
+            }
+        }
+
+        if(Platform.isFxApplicationThread())
+        {
+            aliasID.setOverlap(overlap);
+            return;
+        }
+
+        try
+        {
+            Platform.runLater(() -> aliasID.setOverlap(overlap));
+        }
+        catch(IllegalStateException ise)
+        {
+            //The JavaFX toolkit isn't running (headless/tests) so there are no JavaFX observers to protect
+            aliasID.setOverlap(overlap);
+        }
     }
 
     /**
@@ -252,7 +312,7 @@ public class AliasList
 
                         if(mUserStatusMap.containsKey(userStatus) && !mUserStatusMap.get(userStatus).equals(alias))
                         {
-                            id.setOverlap(true);
+                            setOverlap(id, true);
 
                             Alias existing = mUserStatusMap.get(userStatus);
 
@@ -260,7 +320,7 @@ public class AliasList
                             {
                                 if(aliasID instanceof UserStatusID && ((UserStatusID)aliasID).getStatus() == userStatus)
                                 {
-                                    aliasID.setOverlap(true);
+                                    setOverlap(aliasID, true);
                                 }
                             }
                         }
@@ -271,7 +331,7 @@ public class AliasList
 
                         if(mUnitStatusMap.containsKey(unitStatus) && !mUnitStatusMap.get(unitStatus).equals(alias))
                         {
-                            id.setOverlap(true);
+                            setOverlap(id, true);
 
                             Alias existing = mUnitStatusMap.get(unitStatus);
 
@@ -279,7 +339,7 @@ public class AliasList
                             {
                                 if(aliasID instanceof UnitStatusID && ((UnitStatusID)aliasID).getStatus() == unitStatus)
                                 {
-                                    aliasID.setOverlap(true);
+                                    setOverlap(aliasID, true);
                                 }
                             }
                         }
@@ -292,7 +352,7 @@ public class AliasList
                         {
                             if(mToneSequenceMap.containsKey(toneSequence) && !mToneSequenceMap.get(toneSequence).equals(alias))
                             {
-                                id.setOverlap(true);
+                                setOverlap(id, true);
 
                                 Alias existing = mToneSequenceMap.get(toneSequence);
 
@@ -300,7 +360,7 @@ public class AliasList
                                 {
                                     if(aliasID instanceof TonesID && aliasID.equals(id))
                                     {
-                                        aliasID.setOverlap(true);
+                                        setOverlap(aliasID, true);
                                     }
                                 }
                             }
@@ -355,9 +415,9 @@ public class AliasList
         {
             for(AliasID aliasID: alias.getAliasIdentifiers())
             {
-                if(aliasID.overlapProperty().get())
+                if(hasOverlap(aliasID))
                 {
-                    aliasID.setOverlap(false);
+                    setOverlap(aliasID, false);
                     overlapAliases.add(alias);
                 }
             }
@@ -845,7 +905,7 @@ public class AliasList
 
                 if(existing != null && !existing.equals(alias))
                 {
-                    talkgroup.setOverlap(true);
+                    setOverlap(talkgroup, true);
                 }
                 else
                 {
@@ -861,14 +921,14 @@ public class AliasList
 
                     if(!existing.equals(alias))
                     {
-                        fqt.setOverlap(true);
+                        setOverlap(fqt, true);
 
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
                             if(aliasID instanceof P25FullyQualifiedTalkgroup existingFqt &&
                                     existingFqt.getHashKey().contentEquals(fqt.getHashKey()))
                             {
-                                aliasID.setOverlap(true);
+                                setOverlap(aliasID, true);
                             }
                         }
                     }
@@ -912,14 +972,14 @@ public class AliasList
 
                     if(!existing.equals(alias))
                     {
-                        talkgroup.setOverlap(true);
+                        setOverlap(talkgroup, true);
 
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
                             if(aliasID instanceof Talkgroup && ((Talkgroup)aliasID).getValue() == talkgroup.getValue() &&
                                 !(aliasID instanceof DMRTimeslotTalkgroup))
                             {
-                                aliasID.setOverlap(true);
+                                setOverlap(aliasID, true);
                             }
                         }
                     }
@@ -936,8 +996,8 @@ public class AliasList
             {
                 if(talkgroupRange.overlaps(entry.getKey()) && !entry.getValue().equals(alias))
                 {
-                    talkgroupRange.setOverlap(true);
-                    entry.getKey().setOverlap(true);
+                    setOverlap(talkgroupRange, true);
+                    setOverlap(entry.getKey(), true);
                 }
             }
 
@@ -1033,7 +1093,7 @@ public class AliasList
 
                 if(existing != null && !existing.equals(alias))
                 {
-                    radio.setOverlap(true);
+                    setOverlap(radio, true);
                 }
                 else
                 {
@@ -1049,14 +1109,14 @@ public class AliasList
 
                     if(!existing.equals(alias))
                     {
-                        fqr.setOverlap(true);
+                        setOverlap(fqr, true);
 
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
                             if(aliasID instanceof P25FullyQualifiedRadio existingFqr &&
                                     existingFqr.getHashKey().contentEquals(fqr.getHashKey()))
                             {
-                                aliasID.setOverlap(true);
+                                setOverlap(aliasID, true);
                             }
                         }
                     }
@@ -1075,13 +1135,13 @@ public class AliasList
 
                     if(!existing.equals(alias))
                     {
-                        radio.setOverlap(true);
+                        setOverlap(radio, true);
 
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
                             if(aliasID instanceof Radio existingRadio && (existingRadio.getValue() == radio.getValue()))
                             {
-                                aliasID.setOverlap(true);
+                                setOverlap(aliasID, true);
                             }
                         }
                     }
@@ -1098,8 +1158,8 @@ public class AliasList
             {
                 if(radioRange.overlaps(entry.getKey()) && !entry.getValue().equals(alias))
                 {
-                    radioRange.setOverlap(true);
-                    entry.getKey().setOverlap(true);
+                    setOverlap(radioRange, true);
+                    setOverlap(entry.getKey(), true);
                 }
             }
 
