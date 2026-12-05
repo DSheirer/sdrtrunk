@@ -36,8 +36,10 @@ import io.github.dsheirer.sample.complex.ComplexSamples;
  * The work is split in two so that the channelizer's thread only copies bins: gather() copies the block's bins for
  * the current tuning, and process() (normally on the channel's own thread) does the rest.  Process the gathered blocks
  * in order from a single thread.  The tuning can change between blocks: the block phase is accumulated, so the output
- * phase stays continuous across a change of the center bin, and the residual mixer phase is continuous across a change
- * of offset or correction.
+ * phase stays continuous across a change of the center bin.  A change of offset is a tuner retune, which moves the
+ * input as well as the channel, so the residual mixer's phase deliberately steps by the residual frequency change
+ * times the filter's group delay, which keeps the output tone going with no phase step.  A change of correction moves
+ * only the channel, so the residual mixer's phase stays continuous, with no group delay term.
  *
  * The filter is a set of FIR taps at the output rate.  Its length must not exceed the overlap at the output rate plus
  * one, and its stop band should reach the output Nyquist edge, since bins outside the output bandwidth are dropped.
@@ -372,7 +374,11 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
         mBlockPhaseIndex = Math.floorMod(mBlockPhaseIndex + tuning.mBlockPhaseStep * Math.floorMod(elapsed, mFFTSize),
             mFFTSize);
 
-        double residualStep = getResidualStep(tuning);
+        //Residual rotator step per output sample, in radians: it removes the tuning's residual offset from the bin
+        //center and applies the frequency correction
+        double tuningStep = -2.0 * Math.PI * tuning.mResidualFrequency / mOutputSampleRate;
+        double correctionStep = 2.0 * Math.PI * mFrequencyCorrection / mOutputSampleRate;
+        double residualStep = tuningStep + correctionStep;
 
         if(elapsed > 1)
         {
@@ -380,10 +386,15 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
                 2.0 * Math.PI);
         }
 
-        //The residual mixer follows the channel filter, so reference its phase to the filter's input by backing it off
-        //by the filter's group delay.  Otherwise a change of residual frequency or correction would leave a phase step
-        //of the frequency change times the group delay.
-        double phase = -2.0 * Math.PI * mBlockPhaseIndex / mFFTSize + mResidualPhase - residualStep * mGroupDelay;
+        //The rotator follows the channel filter.  A tuning change comes from a tuner retune, which moves the input
+        //from the block's first new sample, and the channel follows it with a new center bin and residual offset.  The
+        //filter delays the input's change by its group delay, so for the output to carry on with the same tone the
+        //rotator's phase is referenced to the filter's input by backing it off by the group delay: the term changes by
+        //the residual frequency change times the group delay.  A change of the frequency correction moves the channel
+        //and not its input, so the filter's output carries on unchanged and the rotator only has to be phase-continuous
+        //itself.  The correction therefore takes no group delay term; such a term would leave a phase step of the
+        //correction change times the group delay.
+        double phase = -2.0 * Math.PI * mBlockPhaseIndex / mFFTSize + mResidualPhase - tuningStep * mGroupDelay;
         double pi = Math.cos(phase);
         double pq = Math.sin(phase);
         double stepI = Math.cos(residualStep);
@@ -406,14 +417,6 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
 
         mResidualPhase = Math.IEEEremainder(mResidualPhase + residualStep * mOutputLength, 2.0 * Math.PI);
         return new ComplexSamples(i, q, timestamp);
-    }
-
-    /**
-     * Residual mixer phase step per output sample, in radians.
-     */
-    private double getResidualStep(Tuning tuning)
-    {
-        return 2.0 * Math.PI * (mFrequencyCorrection - tuning.mResidualFrequency) / mOutputSampleRate;
     }
 
     /**

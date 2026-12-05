@@ -95,10 +95,16 @@
  * <h2>Residual rotator, frequency correction and retuning</h2>
  *
  * The bin center is within 20 Hz of the channel frequency.  A rotator at the output rate removes the residual
- * offset and applies the decoder's frequency correction, as the polyphase channel's mixer does.  It follows the
- * channel filter, so its phase is referenced back by the filter's group delay, which keeps the phase continuous when
- * the correction changes.  A tuner center frequency change is applied to every channel at the next block boundary on
- * the buffer processor thread, by recomputing each channel's bins.
+ * offset and applies the decoder's frequency correction, as the polyphase channel's mixer does.  A tuner center
+ * frequency change is applied to every channel at the next block boundary on the buffer processor thread, by
+ * recomputing each channel's bins.  The two kinds of change differ for the rotator, which follows the channel filter.
+ * A tuner retune moves the input from the block's first new sample, and the channel follows it with a new center bin
+ * and residual offset.  The filter delays the input's change by its group delay, so the rotator's phase is referenced
+ * back by the group delay times the residual frequency, and the output carries on with the same tone.  A change of
+ * the frequency correction moves the channel and not its input, so the filter's output carries on unchanged and the
+ * rotator only has to be phase-continuous itself.  The correction therefore takes no group delay term; such a term
+ * would leave a phase step of the correction change times the group delay (0.007 turn for the 3 Hz steps that the
+ * decoders' frequency error tracking sends once a second).
  *
  * <h2>Decoder-ready output</h2>
  *

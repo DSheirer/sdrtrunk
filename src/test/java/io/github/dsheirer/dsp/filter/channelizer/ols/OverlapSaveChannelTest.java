@@ -525,6 +525,237 @@ public class OverlapSaveChannelTest
     }
 
     /**
+     * A change of frequency correction moves the channel, not its input, so the output must carry on with no phase
+     * step: the tone fitted before the change and the tone fitted after it, each extrapolated to the first output
+     * sample of the block where the correction changed, have the same phase.  And from sample to sample across the
+     * change the phase advances by no less than the old tone's step and no more than the new one's, so there is no
+     * phase step anywhere.  Checked for 3 Hz correction steps, the size that the decoders' frequency error tracking
+     * sends once a second, and for a 210 Hz step.
+     */
+    @Test
+    void correctionPhaseContinuity()
+    {
+        for(double correction : new double[]{3.0, 210.0, -3.0})
+        {
+            double[][] all = correctionStepOutput(300005.0, CORRECTION_TONE, correction, CORRECTION_BLOCK, 10);
+            double rate = correctionOutputRate();
+            int length = all[0].length / 10;
+            int first = CORRECTION_BLOCK * length;
+            double before = tonePhase(all, CORRECTION_TONE, rate, length, first, first);
+            double after = tonePhase(all, CORRECTION_TONE + correction, rate, first, all[0].length, first);
+            double step = Math.IEEEremainder(after - before, 2.0 * Math.PI) / (2.0 * Math.PI);
+            assertEquals(0.0, step, 1E-4, "phase step for a correction of " + correction + " Hz, turns");
+
+            double oldStep = 2.0 * Math.PI * CORRECTION_TONE / rate;
+            double newStep = 2.0 * Math.PI * (CORRECTION_TONE + correction) / rate;
+
+            for(int x = first - length; x < first + 2 * length; x++)
+            {
+                double advance = Math.atan2(all[1][x] * all[0][x - 1] - all[0][x] * all[1][x - 1],
+                    all[0][x] * all[0][x - 1] + all[1][x] * all[1][x - 1]);
+                assertTrue(advance > Math.min(oldStep, newStep) - 1E-5 && advance < Math.max(oldStep, newStep) + 1E-5,
+                    "phase advance " + advance + " rad at output sample " + x + " for a correction of " + correction +
+                        " Hz, between " + oldStep + " and " + newStep + " expected");
+            }
+        }
+    }
+
+    /**
+     * A 4,096-sample spectrum of the output that spans a 3 Hz correction step has its stop band (beyond 9 kHz) below
+     * -120 dB.  The output is float, as delivered, and is measured with a Kaiser window (beta 30), every 250 samples,
+     * as the worst stop band bin against the tone's peak: about -155 dB in steady state, the float output's floor,
+     * which is checked to be below -150 dB.  The abrupt frequency change at the block boundary raises it to about
+     * -130 dB.  A phase step of the correction change times the filter's group delay (0.007 turn) would raise it to
+     * about -90 dB.
+     */
+    @Test
+    void correctionStopBand()
+    {
+        int blocks = 34;
+        int change = 17;
+        double[][] all = correctionStepOutput(300005.0, CORRECTION_TONE, 3.0, change, blocks);
+        int length = all[0].length / blocks;
+        double rate = correctionOutputRate();
+        int size = 4096;
+        double[] window = kaiser(size, 30.0);
+        org.jtransforms.fft.DoubleFFT_1D fft = new org.jtransforms.fft.DoubleFFT_1D(size);
+        double steady = Double.NEGATIVE_INFINITY;
+        double spanning = Double.NEGATIVE_INFINITY;
+        int first = change * length;
+
+        for(int start = 2 * length; start + size <= all[0].length; start += 250)
+        {
+            double[] spectrum = new double[2 * size];
+
+            for(int x = 0; x < size; x++)
+            {
+                spectrum[2 * x] = all[0][start + x] * window[x];
+                spectrum[2 * x + 1] = all[1][start + x] * window[x];
+            }
+
+            fft.complexForward(spectrum);
+            double peak = 0, stop = 0;
+
+            for(int k = 0; k < size; k++)
+            {
+                double power = spectrum[2 * k] * spectrum[2 * k] + spectrum[2 * k + 1] * spectrum[2 * k + 1];
+                double frequency = (k < size / 2 ? k : k - size) * rate / size;
+                peak = Math.max(peak, power);
+
+                if(Math.abs(frequency) > 9000.0)
+                {
+                    stop = Math.max(stop, power);
+                }
+            }
+
+            double level = db(stop / peak);
+
+            if(start <= first && start + size >= first + length)
+            {
+                spanning = Math.max(spanning, level);
+            }
+            else if(start + size <= first || start >= first + length)
+            {
+                steady = Math.max(steady, level);
+            }
+        }
+
+        assertTrue(steady < -150.0, "steady stop band " + steady + " dB");
+        assertTrue(spanning < -120.0, "stop band " + spanning + " dB across the correction step, " + steady +
+            " dB steady");
+    }
+
+    /**
+     * A tuner retune with a nonzero frequency correction, and a tuner retune with a correction change in the same
+     * block, as in retunePhaseContinuity: after the one block whose filter memory spans the retune, the output
+     * continues the tone, at the new correction, with no phase step.  The tone fitted before the retune and the tone
+     * fitted after that block, each extrapolated to the first output sample of the block of the retune, have the same
+     * phase.
+     */
+    @Test
+    void retuneWithCorrectionPhaseContinuity()
+    {
+        double offset = 250000.0;
+        double step = 12345.6;
+        double tone = 987.0;
+        int retuneBlock = 6;
+        double[][] corrections = {{100.0, 100.0}, {100.0, -110.0}};
+
+        for(double[] correction : corrections)
+        {
+            OverlapSaveChannelizer channelizer = OverlapSaveChannelizer.create(SAMPLE_RATE);
+            Collector collector = new Collector();
+            OverlapSaveChannel channel = channel(channelizer, offset, collector);
+            channel.setFrequencyCorrection(correction[0]);
+            channelizer.setBlockBoundaryTask(() -> {
+                if(channelizer.getBlockCount() == retuneBlock)
+                {
+                    channel.setFrequencyOffset(offset - step);
+                    channel.setFrequencyCorrection(correction[1]);
+                }
+            });
+            ToneSource source = new ToneSource(SAMPLE_RATE, new double[]{offset + tone}, new double[]{0.5});
+            long retuneSample = (long)retuneBlock * channelizer.getHop();
+
+            while(source.getSample() < retuneSample)
+            {
+                channelizer.receive(source.next((int)Math.min(16384, retuneSample - source.getSample())), 0);
+            }
+
+            source.setLocalOscillatorOffset(step);
+            drive(channelizer, source, 14);
+
+            double rate = channel.getOutputSampleRate();
+            int length = channel.getOutputLength();
+            double[][] all = collector.samples(0);
+            int first = retuneBlock * length;
+            double before = tonePhase(all, tone + correction[0], rate, length, first, first);
+            double after = tonePhase(all, tone + correction[1], rate, first + length, all[0].length, first);
+            double phaseStep = Math.IEEEremainder(after - before, 2.0 * Math.PI) / (2.0 * Math.PI);
+            assertEquals(0.0, phaseStep, 1E-4, "phase step for a retune with correction " + correction[0] + " to " +
+                correction[1] + " Hz, turns");
+        }
+    }
+
+    private static final double CORRECTION_TONE = 1500.0;
+    private static final int CORRECTION_BLOCK = 6;
+
+    /**
+     * Output sample rate of the channel that correctionStepOutput() uses.
+     */
+    private static double correctionOutputRate()
+    {
+        OverlapSaveChannelizer channelizer = OverlapSaveChannelizer.create(SAMPLE_RATE);
+        return OverlapSaveChannel.getOutputSize(channelizer, LSM_FILTER.sampleRate()) * channelizer.getBinWidth();
+    }
+
+    /**
+     * Output of a channel at the offset, for a tone at the offset plus the tone frequency, whose frequency correction
+     * steps from zero to the correction at the start of the block.
+     */
+    private static double[][] correctionStepOutput(double offset, double tone, double correction, int block,
+                                                   int blocks)
+    {
+        OverlapSaveChannelizer channelizer = OverlapSaveChannelizer.create(SAMPLE_RATE);
+        Collector collector = new Collector();
+        OverlapSaveChannel channel = channel(channelizer, offset, collector);
+        channelizer.setBlockBoundaryTask(() -> {
+            if(channelizer.getBlockCount() == block)
+            {
+                channel.setFrequencyCorrection(correction);
+            }
+        });
+        drive(channelizer, new ToneSource(SAMPLE_RATE, new double[]{offset + tone}, new double[]{0.5}), blocks);
+        return collector.samples(0);
+    }
+
+    /**
+     * Phase in radians at the output sample (which may be fractional and outside the span) of the tone at the
+     * frequency fitted over output samples from (inclusive) to (exclusive).
+     */
+    private static double tonePhase(double[][] samples, double frequency, double sampleRate, int from, int to,
+                                    double sample)
+    {
+        double[][] span = {java.util.Arrays.copyOfRange(samples[0], from, to),
+            java.util.Arrays.copyOfRange(samples[1], from, to)};
+        double[] amplitude = fit(span, frequency, sampleRate);
+        return Math.atan2(amplitude[1], amplitude[0]) + 2.0 * Math.PI * frequency * (sample - from) / sampleRate;
+    }
+
+    /**
+     * Kaiser window.
+     */
+    private static double[] kaiser(int length, double beta)
+    {
+        double[] window = new double[length];
+        double denominator = besselI0(beta);
+
+        for(int x = 0; x < length; x++)
+        {
+            double r = 2.0 * x / (length - 1) - 1.0;
+            window[x] = besselI0(beta * Math.sqrt(1.0 - r * r)) / denominator;
+        }
+
+        return window;
+    }
+
+    /**
+     * Modified Bessel function of the first kind, order zero, by its power series.
+     */
+    private static double besselI0(double x)
+    {
+        double sum = 1.0, term = 1.0;
+
+        for(int k = 1; k < 200 && term > sum * 1E-17; k++)
+        {
+            term *= (x / (2.0 * k)) * (x / (2.0 * k));
+            sum += term;
+        }
+
+        return sum;
+    }
+
+    /**
      * The channel source applies the consumer's channel filter at the filter's sample rate when the specification
      * has one that the channelizer can apply, and otherwise delivers 50 kHz like a polyphase channel.
      */
