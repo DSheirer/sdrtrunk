@@ -36,6 +36,7 @@ import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
+import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 import java.nio.ByteBuffer;
 
 /**
@@ -80,6 +81,7 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     private static final int CHANNEL_FILTER_PASS = 6000;
     private static final int CHANNEL_FILTER_STOP = 8000;
     private static final int CHANNEL_FILTER_ATTENUATION = 60;
+    private static final double CHANNEL_FILTER_SAMPLE_RATE = 50000.0; //Hertz
     private static final int BYTE_BUFFER_SIZE = 512;
 
     /**
@@ -126,6 +128,13 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     private IRealDecimationFilter mDecimationFilterQ;
     private IRealFilter mChannelFilterI;
     private IRealFilter mChannelFilterQ;
+    /**
+     * The source has applied the channel filter (getChannelFilter()) and there's no decimation, so the configured
+     * channel filter isn't applied.  It's cleared at the start of each sample rate change, so a rate that the channel
+     * filter design rejects leaves the decoder applying its previous channel filter, or failing on a null one, as
+     * before.
+     */
+    private boolean mChannelFilterSkipped;
     private IRealFilter mSymbolFilter;
     private double mSamplesPerSymbol;
     private float mNominalLevel;
@@ -164,11 +173,46 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
     protected abstract void resetSymbolProcessing();
 
     /**
+     * Channel filter that this decoder applies ahead of demodulation, for a source that can apply it instead.  At the
+     * filter's sample rate the decoder doesn't decimate.  The symbol filter after the FM demodulator is always applied.
+     */
+    public static ChannelSpecification.ChannelFilter getChannelFilter()
+    {
+        return new ChannelSpecification.ChannelFilter(CHANNEL_FILTER_SAMPLE_RATE, CHANNEL_FILTER_PASS,
+            CHANNEL_FILTER_STOP, sampleRate -> FilterFactory.getLowPass(sampleRate, CHANNEL_FILTER_PASS,
+            CHANNEL_FILTER_STOP, CHANNEL_FILTER_ATTENUATION, WindowType.HAMMING, true),
+            AbstractEDACSDecoder::isUndecimated);
+    }
+
+    /**
+     * Indicates if setSampleRate() accepts the sample rate and doesn't decimate it.  Below twice the channel filter's
+     * stop frequency, the channel filter design rejects the rate.
+     */
+    private static boolean isUndecimated(double sampleRate)
+    {
+        return sampleRate >= 2 * CHANNEL_FILTER_STOP && sampleRate < 2 * MINIMUM_DECIMATED_RATE;
+    }
+
+    /**
      * Sets the sample rate of the complex samples.
      * @param sampleRate in Hertz
      */
     public void setSampleRate(double sampleRate)
     {
+        setSampleRate(sampleRate, false);
+    }
+
+    /**
+     * Sets the sample rate of the complex samples.
+     * @param sampleRate in Hertz
+     * @param channelFiltered true if the source has already applied this decoder's channel filter
+     * (getChannelFilter()) at this sample rate, so that the channel filter is skipped when there's no decimation.  The
+     * symbol filter is always applied.
+     */
+    public void setSampleRate(double sampleRate, boolean channelFiltered)
+    {
+        mChannelFilterSkipped = false;
+
         int decimation = 1;
 
         while((sampleRate / decimation) >= (2 * MINIMUM_DECIMATED_RATE))
@@ -184,6 +228,10 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
             CHANNEL_FILTER_ATTENUATION, WindowType.HAMMING, true);
         mChannelFilterI = FilterFactory.getRealFilter(taps);
         mChannelFilterQ = FilterFactory.getRealFilter(taps);
+
+        //Skip the channel filter when the source has applied it (getChannelFilter()) and there's no decimation
+        mChannelFilterSkipped = channelFiltered && decimation == 1;
+
         configureSymbolRecovery(decimatedSampleRate);
         resetSymbolProcessing();
     }
@@ -224,8 +272,15 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
             return;
         }
 
-        float[] i = mChannelFilterI.filter(mDecimationFilterI.decimateReal(samples.i()));
-        float[] q = mChannelFilterQ.filter(mDecimationFilterQ.decimateReal(samples.q()));
+        float[] i = mDecimationFilterI.decimateReal(samples.i());
+        float[] q = mDecimationFilterQ.decimateReal(samples.q());
+
+        if(!mChannelFilterSkipped)
+        {
+            i = mChannelFilterI.filter(i);
+            q = mChannelFilterQ.filter(q);
+        }
+
         process(mDemodulator.demodulate(i, q));
     }
 
@@ -371,7 +426,7 @@ public abstract class AbstractEDACSDecoder extends FeedbackDecoder implements IB
                 resetLevels();
                 break;
             case NOTIFICATION_SAMPLE_RATE_CHANGE:
-                setSampleRate(sourceEvent.getValue().doubleValue());
+                setSampleRate(sourceEvent.getValue().doubleValue(), sourceEvent.isChannelFiltered());
                 break;
             default:
                 break;

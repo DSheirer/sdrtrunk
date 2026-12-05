@@ -34,6 +34,7 @@ import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
+import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 import java.nio.ByteBuffer;
 
 /**
@@ -48,6 +49,7 @@ public class TetraDecoder extends FeedbackDecoder implements IByteBufferProvider
     private static final double MINIMUM_SAMPLE_RATE = 36000.0;
     private static final double ROLL_OFF = 0.35;
     private static final int MATCHED_FILTER_SYMBOL_SPAN = 12;
+    private static final double CHANNEL_FILTER_SAMPLE_RATE = 50000.0; //Hertz
 
     private final TetraMessageFramer mMessageFramer = new TetraMessageFramer();
     private final TetraMessageProcessor mMessageProcessor = new TetraMessageProcessor(mMessageFramer);
@@ -56,6 +58,11 @@ public class TetraDecoder extends FeedbackDecoder implements IByteBufferProvider
     private IRealDecimationFilter mDecimationFilterQ;
     private IRealFilter mMatchedFilterI;
     private IRealFilter mMatchedFilterQ;
+    /**
+     * The source has applied the matched filter (getChannelFilter()) and there's no decimation, so the configured
+     * matched filter isn't applied.  A null filter still means the decoder isn't configured.
+     */
+    private boolean mMatchedFilterSkipped;
 
     /**
      * Constructs an instance
@@ -83,11 +90,50 @@ public class TetraDecoder extends FeedbackDecoder implements IByteBufferProvider
     }
 
     /**
+     * Channel filter that this decoder applies ahead of demodulation, the root raised cosine matched filter, for a
+     * source that can apply it instead.  The filter is linear and comes ahead of the symbol processor's carrier offset
+     * recovery and differential demodulation, so a source can apply it exactly.  As a matched filter it must be applied
+     * exactly: the source's response must be getTaps() at its sample rate, across the transition band too, with no
+     * other filter in its place and no added stop band attenuation.  The pass and stop frequencies are the edges of the
+     * roll-off, (1 - alpha) and (1 + alpha) times half the symbol rate.  At the filter's sample rate the decoder
+     * doesn't decimate.  The taps are designed at the sample rate, as the decoder designs them.
+     */
+    public static ChannelSpecification.ChannelFilter getChannelFilter()
+    {
+        return new ChannelSpecification.ChannelFilter(CHANNEL_FILTER_SAMPLE_RATE,
+            (1.0 - ROLL_OFF) * TetraSymbolProcessor.SYMBOL_RATE / 2.0,
+            (1.0 + ROLL_OFF) * TetraSymbolProcessor.SYMBOL_RATE / 2.0,
+            sampleRate -> FilterFactory.getRootRaisedCosineFilter(sampleRate, TetraSymbolProcessor.SYMBOL_RATE,
+            ROLL_OFF, MATCHED_FILTER_SYMBOL_SPAN), TetraDecoder::isUndecimated);
+    }
+
+    /**
+     * Indicates if setSampleRate() accepts the sample rate and doesn't decimate it.
+     */
+    private static boolean isUndecimated(double sampleRate)
+    {
+        return sampleRate >= MINIMUM_SAMPLE_RATE && sampleRate / 2 < MINIMUM_SAMPLE_RATE;
+    }
+
+    /**
      * Sets the sample rate and configures internal components.
      * @param sampleRate of the channel to decode
      */
     public void setSampleRate(double sampleRate)
     {
+        setSampleRate(sampleRate, false);
+    }
+
+    /**
+     * Sets the sample rate and configures internal components.
+     * @param sampleRate of the channel to decode
+     * @param channelFiltered true if the source has already applied this decoder's channel filter
+     * (getChannelFilter()) at this sample rate, so that the matched filter is skipped when there's no decimation.
+     */
+    public void setSampleRate(double sampleRate, boolean channelFiltered)
+    {
+        mMatchedFilterSkipped = false;
+
         if(sampleRate < MINIMUM_SAMPLE_RATE)
         {
             throw new IllegalArgumentException("Sample rate [" + sampleRate + "] must be at least " +
@@ -109,6 +155,10 @@ public class TetraDecoder extends FeedbackDecoder implements IByteBufferProvider
             ROLL_OFF, MATCHED_FILTER_SYMBOL_SPAN);
         mMatchedFilterI = FilterFactory.getRealFilter(taps);
         mMatchedFilterQ = FilterFactory.getRealFilter(taps);
+
+        //Skip the matched filter when the source has applied it (getChannelFilter()) and there's no decimation
+        mMatchedFilterSkipped = channelFiltered && decimation == 1;
+
         mSymbolProcessor.setSampleRate(decimatedSampleRate);
         mMessageFramer.reset();
     }
@@ -124,7 +174,14 @@ public class TetraDecoder extends FeedbackDecoder implements IByteBufferProvider
         mSymbolProcessor.setTimestamp(samples.timestamp());
         float[] i = mDecimationFilterI.decimateReal(samples.i());
         float[] q = mDecimationFilterQ.decimateReal(samples.q());
-        mSymbolProcessor.process(mMatchedFilterI.filter(i), mMatchedFilterQ.filter(q));
+
+        if(!mMatchedFilterSkipped)
+        {
+            i = mMatchedFilterI.filter(i);
+            q = mMatchedFilterQ.filter(q);
+        }
+
+        mSymbolProcessor.process(i, q);
     }
 
     @Override
@@ -174,7 +231,7 @@ public class TetraDecoder extends FeedbackDecoder implements IByteBufferProvider
                 reset();
                 break;
             case NOTIFICATION_SAMPLE_RATE_CHANGE:
-                setSampleRate(sourceEvent.getValue().doubleValue());
+                setSampleRate(sourceEvent.getValue().doubleValue(), sourceEvent.isChannelFiltered());
                 break;
         }
     }

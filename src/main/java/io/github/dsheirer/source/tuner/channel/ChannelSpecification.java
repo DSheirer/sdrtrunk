@@ -89,7 +89,8 @@ public class ChannelSpecification
      * @param stopFrequency start of the stop band in hertz
      * @param design of the decoder's own filter taps for a sample rate, exactly as the decoder designs them, so that a
      * source can reproduce the decoder's filter response (the decoder's demodulator, symbol recovery and squelch are
-     * tuned to it) and may add further stop band attenuation.
+     * tuned to it) and may add further stop band attenuation.  A decoder whose filter is a matched filter needs exactly
+     * its own taps, with nothing added.
      * @param undecimated the decoder's own sample rate rules: true for a rate that the decoder accepts and uses
      * without decimating.
      */
