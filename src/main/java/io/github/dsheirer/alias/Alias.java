@@ -26,6 +26,7 @@ import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.AliasIDType;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.priority.Priority;
+import io.github.dsheirer.alias.id.follow.DoNotFollow;
 import io.github.dsheirer.alias.id.record.Record;
 import io.github.dsheirer.alias.id.talkgroup.StreamAsTalkgroup;
 import java.awt.Color;
@@ -599,6 +600,47 @@ public class Alias
         if(recordable)
         {
             addAliasID(new Record());
+        }
+    }
+
+    /**
+     * Inspects the alias for a do not follow alias id.  Traffic channel managers don't allocate a traffic channel for
+     * channel grants to an alias that is set to do not follow.  Default is false.
+     */
+    @JsonIgnore
+    public boolean isDoNotFollow()
+    {
+        for(AliasID aliasID: mAliasIDs)
+        {
+            if(aliasID instanceof DoNotFollow)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Sets or removes the do not follow alias ID for this alias.
+     */
+    public void setDoNotFollow(boolean doNotFollow)
+    {
+        AliasID doNotFollowID = null;
+
+        for(AliasID aliasID: mAliasIDs)
+        {
+            if(aliasID instanceof DoNotFollow)
+            {
+                doNotFollowID = aliasID;
+            }
+        }
+
+        removeAliasID(doNotFollowID);
+
+        if(doNotFollow)
+        {
+            addAliasID(new DoNotFollow());
         }
     }
 

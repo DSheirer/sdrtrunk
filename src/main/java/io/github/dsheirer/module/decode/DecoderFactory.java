@@ -257,6 +257,14 @@ public class DecoderFactory
 
         configureTalkerAliasAutoAdd(channel, modules, aliasModel);
 
+        for(Module module: modules)
+        {
+            if(module instanceof TrafficChannelManager tcm)
+            {
+                tcm.setAliasList(aliasList);
+            }
+        }
+
         return modules;
     }
 

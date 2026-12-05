@@ -25,6 +25,7 @@ import io.github.dsheirer.alias.action.script.ScriptAction;
 import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.dcs.Dcs;
+import io.github.dsheirer.alias.id.follow.DoNotFollow;
 import io.github.dsheirer.alias.id.esn.Esn;
 import io.github.dsheirer.alias.id.legacy.mobileID.Min;
 import io.github.dsheirer.alias.id.legacy.siteID.SiteID;
@@ -150,6 +151,8 @@ public class AliasFactory
                     originalRadioRange.getMaxRadio());
                 copyRadioRange.setOverlap(originalRadioRange.overlapProperty().get());
                 return copyRadioRange;
+            case DO_NOT_FOLLOW:
+                return new DoNotFollow();
             case RECORD:
                 return new Record();
             case SITE:
@@ -242,6 +245,7 @@ public class AliasFactory
         copy.setColor(original.getColor());
         copy.setIconName(original.getIconName());
         copy.setRecordable(original.isRecordable());
+        copy.setDoNotFollow(original.isDoNotFollow());
         return copy;
     }
 

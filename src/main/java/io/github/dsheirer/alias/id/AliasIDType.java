@@ -24,6 +24,7 @@ public enum AliasIDType
 {
     BROADCAST_CHANNEL("Audio Broadcast Channel"),
     DCS("Digital Coded Squelch (DCS)"),
+    DO_NOT_FOLLOW("Do Not Follow"),
     ESN("ESN"),
     INVERT("Audio Inversion"),
     LOJACK("LoJack"),
