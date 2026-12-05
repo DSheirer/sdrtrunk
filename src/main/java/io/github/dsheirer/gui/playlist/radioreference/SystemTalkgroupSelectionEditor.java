@@ -27,6 +27,7 @@ import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.gui.control.MaxLengthUnaryOperator;
+import io.github.dsheirer.identifier.ITimeslotIdentifier;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.settings.Settings;
@@ -430,6 +431,21 @@ public class SystemTalkgroupSelectionEditor extends GridPane
         if(aliases.size() > 0)
         {
             return aliases.get(0);
+        }
+
+        //A DMR talkgroup may only be aliased on one timeslot.  Radio Reference talkgroups apply to any timeslot, so a
+        //talkgroup aliased on either timeslot is shown as aliased.
+        if(talkgroupIdentifier instanceof ITimeslotIdentifier timeslotIdentifier)
+        {
+            for(int timeslot = 1; timeslot <= 2; timeslot++)
+            {
+                aliases = getAliasList().getAliases(timeslotIdentifier.withTimeslot(timeslot));
+
+                if(aliases.size() > 0)
+                {
+                    return aliases.get(0);
+                }
+            }
         }
 
         return null;

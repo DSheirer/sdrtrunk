@@ -27,6 +27,7 @@ import io.github.dsheirer.identifier.configuration.SystemConfigurationIdentifier
 import io.github.dsheirer.identifier.patch.PatchGroupIdentifier;
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.duplicate.ICallManagementProvider;
 import io.github.dsheirer.sample.Listener;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.LinkedTransferQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -207,6 +209,41 @@ public class DuplicateCallDetector implements Listener<AudioSegment>
         }
 
         /**
+         * Indicates if the audio segments are from different timeslots of the same channel.
+         */
+        private static boolean isOtherTimeslotOfSameChannel(AudioSegment segment1, AudioSegment segment2)
+        {
+            if(segment1.getTimeslot() <= 0 || segment2.getTimeslot() <= 0 ||
+                segment1.getTimeslot() == segment2.getTimeslot() || !isDMR(segment1) || !isDMR(segment2))
+            {
+                return false;
+            }
+
+            Identifier channel1 = segment1.getIdentifierCollection()
+                .getIdentifier(IdentifierClass.CONFIGURATION, Form.CHANNEL, Role.ANY);
+            Identifier channel2 = segment2.getIdentifierCollection()
+                .getIdentifier(IdentifierClass.CONFIGURATION, Form.CHANNEL, Role.ANY);
+
+            return channel1 != null && channel2 != null && Objects.equals(channel1.getValue(), channel2.getValue());
+        }
+
+        /**
+         * Indicates if the audio segment is a DMR call.
+         */
+        private static boolean isDMR(AudioSegment segment)
+        {
+            for(Identifier identifier: segment.getIdentifierCollection().getIdentifiers(Role.TO))
+            {
+                if(identifier.getProtocol() == Protocol.DMR)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /**
          * Checks if either the TO or FROM integer identifiers for the audio segments are the same
          * @param segment1 to compare
          * @param segment2 to compare
@@ -214,6 +251,13 @@ public class DuplicateCallDetector implements Listener<AudioSegment>
          */
         private boolean isDuplicate(AudioSegment segment1, AudioSegment segment2)
         {
+            //Calls on the two timeslots of the same channel (e.g. a conventional DMR repeater carrying the same
+            //talkgroup on both timeslots) are separate audio, never duplicates of each other.
+            if(isOtherTimeslotOfSameChannel(segment1, segment2))
+            {
+                return false;
+            }
+
             if(mCallManagementProvider.isDuplicateCallDetectionByTalkgroupEnabled())
             {
                 //Step 1 check for duplicate TO values
