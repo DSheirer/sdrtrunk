@@ -39,7 +39,8 @@ import io.github.dsheirer.sample.complex.ComplexSamples;
  * phase stays continuous across a change of the center bin.  A change of offset is a tuner retune, which moves the
  * input as well as the channel, so the residual mixer's phase deliberately steps by the residual frequency change
  * times the filter's group delay, which keeps the output tone going with no phase step.  A change of correction moves
- * only the channel, so the residual mixer's phase stays continuous, with no group delay term.
+ * only the channel, so the residual mixer's phase stays continuous, with no group delay term, and its frequency
+ * change is ramped across the block where it takes effect so that it doesn't splatter.
  *
  * The filter is a set of FIR taps at the output rate.  Its length must not exceed the overlap at the output rate plus
  * one, and its stop band should reach the output Nyquist edge, since bins outside the output bandwidth are dropped.
@@ -66,6 +67,7 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
     private long mBlockPhaseIndex;
     private long mLastBlock = Long.MIN_VALUE;
     private double mResidualPhase;
+    private double mCorrectionStep;
     private Listener<ComplexSamples> mListener;
 
     /**
@@ -296,7 +298,8 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
 
     /**
      * Sets a frequency correction that is added to the residual mixer, the same as the polyphase channel's mixer
-     * offset: a positive correction moves the output spectrum up.  It applies to the next block processed.
+     * offset: a positive correction moves the output spectrum up.  It applies to the next block processed, across
+     * which the mixer's frequency ramps from the previous correction to this one.
      * @param correction in Hertz
      */
     public void setFrequencyCorrection(double correction)
@@ -397,8 +400,24 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
         double phase = -2.0 * Math.PI * mBlockPhaseIndex / mFFTSize + mResidualPhase - tuningStep * mGroupDelay;
         double pi = Math.cos(phase);
         double pq = Math.sin(phase);
-        double stepI = Math.cos(residualStep);
-        double stepQ = Math.sin(residualStep);
+
+        //A change of correction is ramped across this block: the rotator's step moves linearly from the old
+        //correction's to the new one's, as residualStep - ramp x (L - 1 - x) into sample x + 1.  Across a 3 Hz
+        //correction step this holds the stop band at the float output's floor (about -155 dB) against about -130 dB
+        //for an abrupt step, which is far below any real noise floor: the ramp is cleanup and can be removed at that
+        //cost.  The polyphase channel steps its mixer the same way, after its filter, and makes a similar splatter, but
+        //its own floor is far higher (its 50 kHz channel passes the adjacent channels only a few dB down), so a ramp
+        //there would change nothing visible.  Only this deep stop band shows it.  Every correction change is ramped,
+        //since the channel can't tell its callers apart: the decoder's once a second correction (at most 3 Hz), which
+        //the ramp is for, and the step that cancels a tuner PPM change, which then completes over the 20 ms block
+        //where it lands instead of at its start.  That's harmless: the tuner's own change isn't aligned to a block
+        //boundary either.
+        double ramp = elapsed == 1 ? (correctionStep - mCorrectionStep) / mOutputLength : 0.0;
+        double firstStep = residualStep - ramp * (mOutputLength - 1);
+        double stepI = Math.cos(firstStep);
+        double stepQ = Math.sin(firstStep);
+        double rampI = Math.cos(ramp);
+        double rampQ = Math.sin(ramp);
 
         float[] i = new float[mOutputLength];
         float[] q = new float[mOutputLength];
@@ -413,9 +432,18 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
             double next = pi * stepI - pq * stepQ;
             pq = pi * stepQ + pq * stepI;
             pi = next;
+
+            if(ramp != 0.0)
+            {
+                next = stepI * rampI - stepQ * rampQ;
+                stepQ = stepI * rampQ + stepQ * rampI;
+                stepI = next;
+            }
         }
 
-        mResidualPhase = Math.IEEEremainder(mResidualPhase + residualStep * mOutputLength, 2.0 * Math.PI);
+        mResidualPhase = Math.IEEEremainder(mResidualPhase + residualStep * mOutputLength -
+            ramp * mOutputLength * (mOutputLength - 1) / 2.0, 2.0 * Math.PI);
+        mCorrectionStep = correctionStep;
         return new ComplexSamples(i, q, timestamp);
     }
 

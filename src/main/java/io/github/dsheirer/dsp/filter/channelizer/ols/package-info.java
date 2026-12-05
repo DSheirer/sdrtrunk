@@ -104,7 +104,10 @@
  * the frequency correction moves the channel and not its input, so the filter's output carries on unchanged and the
  * rotator only has to be phase-continuous itself.  The correction therefore takes no group delay term; such a term
  * would leave a phase step of the correction change times the group delay (0.007 turn for the 3 Hz steps that the
- * decoders' frequency error tracking sends once a second).
+ * decoders' frequency error tracking sends once a second).  The rotator's frequency moves to a new correction
+ * linearly across the block where it takes effect, rather than in one step, so that the change doesn't splatter into
+ * the stop band.  That includes the correction step that cancels a tuner PPM change, since the channel can't tell
+ * it from the decoder's own correction; the ramp completes it within the 20 ms block where it lands.
  *
  * <h2>Decoder-ready output</h2>
  *

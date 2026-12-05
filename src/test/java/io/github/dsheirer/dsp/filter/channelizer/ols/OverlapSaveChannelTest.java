@@ -517,8 +517,9 @@ public class OverlapSaveChannelTest
         int length = channel.getOutputLength();
         double[][] after = new double[2][];
         double[][] all = collector.samples(0);
-        after[0] = java.util.Arrays.copyOfRange(all[0], 5 * length, all[0].length);
-        after[1] = java.util.Arrays.copyOfRange(all[1], 5 * length, all[1].length);
+        //From the block after the change: across block 5 the frequency ramps to the correction
+        after[0] = java.util.Arrays.copyOfRange(all[0], 6 * length, all[0].length);
+        after[1] = java.util.Arrays.copyOfRange(all[1], 6 * length, all[1].length);
         double[] amplitude = fit(after, tone + correction, rate);
         assertEquals(0.5, Math.hypot(amplitude[0], amplitude[1]), 0.001);
         assertTrue(db(mean(errors(after, tone + correction, rate, amplitude), 0, after[0].length)) < -110);
@@ -526,11 +527,12 @@ public class OverlapSaveChannelTest
 
     /**
      * A change of frequency correction moves the channel, not its input, so the output must carry on with no phase
-     * step: the tone fitted before the change and the tone fitted after it, each extrapolated to the first output
-     * sample of the block where the correction changed, have the same phase.  And from sample to sample across the
-     * change the phase advances by no less than the old tone's step and no more than the new one's, so there is no
-     * phase step anywhere.  Checked for 3 Hz correction steps, the size that the decoders' frequency error tracking
-     * sends once a second, and for a 210 Hz step.
+     * step.  The rotator ramps its frequency from the old to the new correction across the block of the change, which
+     * is the same as a phase-continuous frequency step at the middle of that block: the tone fitted before the change
+     * and the tone fitted after that block, each extrapolated to the middle of the block, have the same phase.  And
+     * from sample to sample across the change the phase advances by no less than the old tone's step and no more than
+     * the new one's, so there is no phase step anywhere.  Checked for 3 Hz correction steps, the size that the
+     * decoders' frequency error tracking sends once a second, and for a 210 Hz step.
      */
     @Test
     void correctionPhaseContinuity()
@@ -541,8 +543,9 @@ public class OverlapSaveChannelTest
             double rate = correctionOutputRate();
             int length = all[0].length / 10;
             int first = CORRECTION_BLOCK * length;
-            double before = tonePhase(all, CORRECTION_TONE, rate, length, first, first);
-            double after = tonePhase(all, CORRECTION_TONE + correction, rate, first, all[0].length, first);
+            double middle = first + (length - 1) / 2.0;
+            double before = tonePhase(all, CORRECTION_TONE, rate, length, first, middle);
+            double after = tonePhase(all, CORRECTION_TONE + correction, rate, first + length, all[0].length, middle);
             double step = Math.IEEEremainder(after - before, 2.0 * Math.PI) / (2.0 * Math.PI);
             assertEquals(0.0, step, 1E-4, "phase step for a correction of " + correction + " Hz, turns");
 
@@ -562,11 +565,11 @@ public class OverlapSaveChannelTest
 
     /**
      * A 4,096-sample spectrum of the output that spans a 3 Hz correction step has its stop band (beyond 9 kHz) below
-     * -120 dB.  The output is float, as delivered, and is measured with a Kaiser window (beta 30), every 250 samples,
-     * as the worst stop band bin against the tone's peak: about -155 dB in steady state, the float output's floor,
-     * which is checked to be below -150 dB.  The abrupt frequency change at the block boundary raises it to about
-     * -130 dB.  A phase step of the correction change times the filter's group delay (0.007 turn) would raise it to
-     * about -90 dB.
+     * -150 dB, within a few dB of steady state.  The output is float, as delivered, and is measured with a Kaiser
+     * window (beta 30), every 250 samples, as the worst stop band bin against the tone's peak: about -155 dB in steady
+     * state, the float output's floor, which is checked to be below -150 dB.  An abrupt frequency change at the block
+     * boundary would raise it to about -130 dB, and a phase step of the correction change times the filter's group
+     * delay (0.007 turn) to about -90 dB.
      */
     @Test
     void correctionStopBand()
@@ -621,7 +624,7 @@ public class OverlapSaveChannelTest
         }
 
         assertTrue(steady < -150.0, "steady stop band " + steady + " dB");
-        assertTrue(spanning < -120.0, "stop band " + spanning + " dB across the correction step, " + steady +
+        assertTrue(spanning < -150.0, "stop band " + spanning + " dB across the correction step, " + steady +
             " dB steady");
     }
 
@@ -629,8 +632,8 @@ public class OverlapSaveChannelTest
      * A tuner retune with a nonzero frequency correction, and a tuner retune with a correction change in the same
      * block, as in retunePhaseContinuity: after the one block whose filter memory spans the retune, the output
      * continues the tone, at the new correction, with no phase step.  The tone fitted before the retune and the tone
-     * fitted after that block, each extrapolated to the first output sample of the block of the retune, have the same
-     * phase.
+     * fitted after that block, each extrapolated to the middle of the block of the retune, have the same phase: the
+     * correction change is ramped across that block (see correctionPhaseContinuity), while the retune itself is not.
      */
     @Test
     void retuneWithCorrectionPhaseContinuity()
@@ -669,8 +672,9 @@ public class OverlapSaveChannelTest
             int length = channel.getOutputLength();
             double[][] all = collector.samples(0);
             int first = retuneBlock * length;
-            double before = tonePhase(all, tone + correction[0], rate, length, first, first);
-            double after = tonePhase(all, tone + correction[1], rate, first + length, all[0].length, first);
+            double middle = first + (length - 1) / 2.0;
+            double before = tonePhase(all, tone + correction[0], rate, length, first, middle);
+            double after = tonePhase(all, tone + correction[1], rate, first + length, all[0].length, middle);
             double phaseStep = Math.IEEEremainder(after - before, 2.0 * Math.PI) / (2.0 * Math.PI);
             assertEquals(0.0, phaseStep, 1E-4, "phase step for a retune with correction " + correction[0] + " to " +
                 correction[1] + " Hz, turns");
