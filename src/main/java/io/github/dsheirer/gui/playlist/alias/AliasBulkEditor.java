@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2023 Dennis Sheirer
+ * Copyright (C) 2014-2026 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,11 +21,13 @@ package io.github.dsheirer.gui.playlist.alias;
 
 import com.google.common.collect.Ordering;
 import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.id.priority.Priority;
 import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
 import io.github.dsheirer.gui.playlist.Editor;
 import io.github.dsheirer.icon.Icon;
 import io.github.dsheirer.playlist.PlaylistManager;
 import java.util.List;
+import java.util.Optional;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -34,13 +36,17 @@ import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ColorPicker;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Separator;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
@@ -65,6 +71,8 @@ public class AliasBulkEditor extends Editor<List<Alias>>
     private Button mApplyMonitorButton;
     private ToggleSwitch mRecordToggleSwitch;
     private Button mApplyRecordButton;
+    private ToggleSwitch mDoNotFollowToggleSwitch;
+    private Button mApplyDoNotFollowButton;
 
     private BooleanProperty mChangeInProgressProperty;
     private ReadOnlyBooleanProperty mChangeInProgressROProperty;
@@ -159,6 +167,18 @@ public class AliasBulkEditor extends Editor<List<Alias>>
 
         GridPane.setConstraints(getApplyRecordButton(), 4, row);
         gridPane.getChildren().add(getApplyRecordButton());
+
+        Label doNotFollowLabel = new Label("Do Not Follow");
+        doNotFollowLabel.setLabelFor(getDoNotFollowToggleSwitch());
+        GridPane.setHalignment(doNotFollowLabel, HPos.RIGHT);
+        GridPane.setConstraints(doNotFollowLabel, 0, ++row);
+        gridPane.getChildren().add(doNotFollowLabel);
+
+        GridPane.setConstraints(getDoNotFollowToggleSwitch(), 1, row);
+        gridPane.getChildren().add(getDoNotFollowToggleSwitch());
+
+        GridPane.setConstraints(getApplyDoNotFollowButton(), 4, row);
+        gridPane.getChildren().add(getApplyDoNotFollowButton());
 
         getChildren().add(gridPane);
     }
@@ -364,8 +384,8 @@ public class AliasBulkEditor extends Editor<List<Alias>>
         {
             mMonitorPriorityComboBox = new ComboBox<>();
             mMonitorPriorityComboBox.getItems().add(null);
-            for(int x = io.github.dsheirer.alias.id.priority.Priority.MIN_PRIORITY;
-                x < io.github.dsheirer.alias.id.priority.Priority.MAX_PRIORITY; x++)
+            for(int x = Priority.MIN_PRIORITY;
+                x < Priority.MAX_PRIORITY; x++)
             {
                 mMonitorPriorityComboBox.getItems().add(x);
             }
@@ -397,19 +417,15 @@ public class AliasBulkEditor extends Editor<List<Alias>>
                     {
                         if(priority == null)
                         {
-                            priority = io.github.dsheirer.alias.id.priority.Priority.DEFAULT_PRIORITY;
+                            priority = Priority.DEFAULT_PRIORITY;
                         }
                     }
                     else
                     {
-                        priority = io.github.dsheirer.alias.id.priority.Priority.DO_NOT_MONITOR;
+                        priority = Priority.DO_NOT_MONITOR;
                     }
 
-                    final Integer pri = priority;
-                    for(Alias alias : getItem())
-                    {
-                        alias.setCallPriority(pri);
-                    }
+                    applyCallPriority(getItem(), priority);
 
                     endChange();
                 }
@@ -427,16 +443,145 @@ public class AliasBulkEditor extends Editor<List<Alias>>
             mApplyRecordButton.setAccessibleText("Apply record to selected aliases");
             mApplyRecordButton.setOnAction(event -> {
                 startChange();
-                boolean record = getRecordToggleSwitch().isSelected();
-                for(Alias alias : getItem())
-                {
-                    alias.setRecordable(record);
-                }
+                applyRecordable(getItem(), getRecordToggleSwitch().isSelected());
                 endChange();
             });
         }
 
         return mApplyRecordButton;
+    }
+
+    private ToggleSwitch getDoNotFollowToggleSwitch()
+    {
+        if(mDoNotFollowToggleSwitch == null)
+        {
+            mDoNotFollowToggleSwitch = new AccessibleToggleSwitch();
+            mDoNotFollowToggleSwitch.setSelected(false);
+            mDoNotFollowToggleSwitch.setTooltip(new Tooltip("Trunked systems don't allocate a traffic channel for " +
+                "calls to these aliases."));
+            mDoNotFollowToggleSwitch.selectedProperty()
+                    .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mDoNotFollowToggleSwitch;
+    }
+
+    private Button getApplyDoNotFollowButton()
+    {
+        if(mApplyDoNotFollowButton == null)
+        {
+            mApplyDoNotFollowButton = new Button("Apply");
+            mApplyDoNotFollowButton.setAccessibleText("Apply do not follow to selected aliases");
+            mApplyDoNotFollowButton.setOnAction(event -> {
+                boolean doNotFollow = getDoNotFollowToggleSwitch().isSelected();
+                List<Alias> aliases = getItem();
+
+                if(doNotFollow)
+                {
+                    long count = countListenRecordOrStream(aliases);
+
+                    if(count > 0 && !confirmDoNotFollow(count, aliases.size()))
+                    {
+                        return;
+                    }
+                }
+
+                startChange();
+                applyDoNotFollow(aliases, doNotFollow);
+                endChange();
+            });
+        }
+
+        return mApplyDoNotFollowButton;
+    }
+
+    /**
+     * Asks the user to confirm turning off listen, record and streaming for the aliases being set to Do Not Follow.
+     * @param count of selected aliases that have listen, record or streaming turned on
+     * @param total number of selected aliases
+     * @return true if the user confirms.
+     */
+    private boolean confirmDoNotFollow(long count, int total)
+    {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
+            count + " of the " + total + " selected aliases have listening, recording or streaming turned on.  " +
+                "Trunked systems won't allocate a traffic channel for calls to these aliases, so listening, " +
+                "recording and streaming will be turned off for them.", ButtonType.NO, ButtonType.YES);
+        alert.setTitle("Do Not Follow");
+        alert.setHeaderText("Turn off listening, recording and streaming?");
+        alert.initOwner(((Node)getApplyDoNotFollowButton()).getScene().getWindow());
+
+        Optional<ButtonType> result = alert.showAndWait();
+        return result.isPresent() && result.get() == ButtonType.YES;
+    }
+
+    /**
+     * Indicates if the alias has listen, record or streaming turned on.
+     */
+    static boolean hasListenRecordOrStream(Alias alias)
+    {
+        return alias.getPlaybackPriority() != Priority.DO_NOT_MONITOR || alias.isRecordable() ||
+            !alias.getBroadcastChannels().isEmpty();
+    }
+
+    /**
+     * Counts the aliases that have listen, record or streaming turned on.
+     */
+    static long countListenRecordOrStream(List<Alias> aliases)
+    {
+        return aliases.stream().filter(AliasBulkEditor::hasListenRecordOrStream).count();
+    }
+
+    /**
+     * Sets or clears Do Not Follow on each alias.  When set, listening, recording and streaming are turned off since a
+     * traffic channel is never allocated for calls to the alias, matching the single alias editor.
+     */
+    static void applyDoNotFollow(List<Alias> aliases, boolean doNotFollow)
+    {
+        for(Alias alias : aliases)
+        {
+            if(doNotFollow)
+            {
+                alias.setCallPriority(Priority.DO_NOT_MONITOR);
+                alias.setRecordable(false);
+                alias.removeAllBroadcastChannels();
+                alias.setStreamTalkgroupAlias(null);
+            }
+
+            alias.setDoNotFollow(doNotFollow);
+        }
+    }
+
+    /**
+     * Applies the call priority to each alias.  Listening isn't turned on for Do Not Follow aliases.
+     */
+    static void applyCallPriority(List<Alias> aliases, int priority)
+    {
+        for(Alias alias : aliases)
+        {
+            if(priority != Priority.DO_NOT_MONITOR && alias.isDoNotFollow())
+            {
+                continue;
+            }
+
+            alias.setCallPriority(priority);
+        }
+    }
+
+    /**
+     * Applies the recordable setting to each alias.  Recording isn't turned on for Do Not Follow aliases.
+     */
+    static void applyRecordable(List<Alias> aliases, boolean recordable)
+    {
+        for(Alias alias : aliases)
+        {
+            if(recordable && alias.isDoNotFollow())
+            {
+                continue;
+            }
+
+            alias.setRecordable(recordable);
+        }
     }
 
     /**
