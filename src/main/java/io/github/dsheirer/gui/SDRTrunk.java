@@ -22,6 +22,7 @@ import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.audio.DuplicateCallDetector;
 import io.github.dsheirer.audio.broadcast.AudioStreamingManager;
 import io.github.dsheirer.audio.broadcast.BroadcastFormat;
+import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioHealthReporter;
 import io.github.dsheirer.audio.playback.AudioPlaybackManager;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelAutoStartWindow;
@@ -80,6 +81,7 @@ public class SDRTrunk implements Listener<TunerEvent>
     private TunerManager mTunerManager;
     private ApplicationLog mApplicationLog;
     private ResourceMonitor mResourceMonitor;
+    private ThinlineRadioHealthReporter mThinlineRadioHealthReporter;
 
     public SDRTrunk()
     {
@@ -163,6 +165,10 @@ public class SDRTrunk implements Listener<TunerEvent>
         mAudioStreamingManager = new AudioStreamingManager(mPlaylistManager.getBroadcastModel(), BroadcastFormat.MP3,
             mSettings);
         mAudioStreamingManager.start();
+
+        mThinlineRadioHealthReporter = new ThinlineRadioHealthReporter(mPlaylistManager.getBroadcastModel(),
+            mPlaylistManager.getChannelModel(), mPlaylistManager.getChannelProcessingManager(), mTunerManager);
+        mThinlineRadioHealthReporter.start();
 
         DuplicateCallDetector duplicateCallDetector = new DuplicateCallDetector(mSettings);
 
@@ -317,6 +323,8 @@ public class SDRTrunk implements Listener<TunerEvent>
         {
             mWindowManager.shutdown();
         }
+
+        mThinlineRadioHealthReporter.stop();
 
         mLog.info("Stopping channels ...");
         mPlaylistManager.getChannelProcessingManager().shutdown();
