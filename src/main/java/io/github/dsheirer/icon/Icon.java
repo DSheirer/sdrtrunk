@@ -32,6 +32,7 @@ import javafx.util.Callback;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.URL;
 import java.nio.file.Path;
 import java.util.Objects;
 
@@ -187,7 +188,17 @@ public class Icon implements Comparable<Icon>
             {
                 if(getPath().startsWith("images"))
                 {
-                    mFxImage = new Image(getPath(), 0, ICON_HEIGHT_JAVAFX, true, true);
+                    //Resolve the bundled image explicitly since JavaFX uses the thread's context class loader, which
+                    //can be null
+                    URL url = Icon.class.getResource("/" + getPath());
+
+                    if(url == null)
+                    {
+                        mLog.error("Error loading icon [" + getName() + " " + getPath() + "] - image not found");
+                        return null;
+                    }
+
+                    mFxImage = new Image(url.toExternalForm(), 0, ICON_HEIGHT_JAVAFX, true, true);
                 }
                 else
                 {
