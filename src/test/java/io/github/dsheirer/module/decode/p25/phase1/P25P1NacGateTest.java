@@ -99,4 +99,59 @@ public class P25P1NacGateTest
 
         assertFalse(gate.passes(message(0x5A1, false)));
     }
+
+    private static AccessCodeFilter filter(AccessCodeFilter.Mode mode, Set<Integer> nacs)
+    {
+        AccessCodeFilter filter = new AccessCodeFilter(AccessCodeFilter.Format.HEX);
+        filter.setEnabled(true);
+        filter.setMode(mode);
+        filter.setValueSet(nacs);
+        return filter;
+    }
+
+    @Test
+    public void includeReceiveAnyPassesAllNacs()
+    {
+        P25P1NacGate gate = new P25P1NacGate(filter(AccessCodeFilter.Mode.INCLUDE, P25P1NacGate.NAC_RECEIVE_ANY));
+        assertFalse(gate.isActive());
+        assertTrue(gate.passes(message(0x293, false)));
+        assertTrue(gate.passes(message(0x5A1, false)));
+    }
+
+    @Test
+    public void includeRepeatAnyPassesAllNacs()
+    {
+        P25P1NacGate gate = new P25P1NacGate(filter(AccessCodeFilter.Mode.INCLUDE, P25P1NacGate.NAC_REPEAT_ANY));
+        assertFalse(gate.isActive());
+        assertTrue(gate.passes(message(0x5A1, false)));
+    }
+
+    @Test
+    public void includeReceiveAnyWithOtherNacsPassesAllNacs()
+    {
+        P25P1NacGate gate = new P25P1NacGate(filter(AccessCodeFilter.Mode.INCLUDE,
+            Set.of(0x293, P25P1NacGate.NAC_RECEIVE_ANY)));
+        assertTrue(gate.passes(message(0x5A1, false)));
+    }
+
+    @Test
+    public void excludeReceiveAnyIsLiteral()
+    {
+        //No radio transmits $F7E, so excluding it drops nothing that's on the air
+        P25P1NacGate gate = new P25P1NacGate(filter(AccessCodeFilter.Mode.EXCLUDE,
+            Set.of(0x5A1, P25P1NacGate.NAC_RECEIVE_ANY)));
+        assertTrue(gate.isActive());
+        assertTrue(gate.passes(message(0x293, false)));
+        assertFalse(gate.passes(message(0x5A1, false)));
+    }
+
+    @Test
+    public void legacyReceiveAnyPassesAllNacs()
+    {
+        DecodeConfigP25Phase1 config = new DecodeConfigP25Phase1();
+        config.setLegacyNacFilter(P25P1NacGate.NAC_RECEIVE_ANY);
+        P25P1NacGate gate = new P25P1NacGate(config.getNacFilter());
+        assertTrue(gate.passes(message(0x293, false)));
+        assertTrue(gate.passes(message(0x5A1, false)));
+    }
 }
