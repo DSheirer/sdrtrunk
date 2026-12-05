@@ -183,7 +183,9 @@ public class MotorolaTypeIIDecoder extends FeedbackDecoder implements IByteBuffe
         //The demodulated sample values are radians per sample at the decimated rate.  Resampling does not change them.
         setDecimatedSampleRate(mDecimatedSampleRate);
 
-        //The channel filter fits a decimated sample rate of 30 kHz or more.  A lower rate gets a narrower filter.
+        //The channel filter fits a decimated sample rate of 30 kHz or more.  A lower rate gets a narrower filter.  It
+        //follows the automatic frequency control mix, so it always applies: a source can't apply it instead (see
+        //DecodeConfigMotorolaTypeII.getChannelSpecification()) and SourceEvent.isChannelFiltered() is ignored.
         int stop = Math.min(CHANNEL_FILTER_STOP, (int)(mDecimatedSampleRate * CHANNEL_FILTER_MAXIMUM_STOP));
         int pass = stop - (CHANNEL_FILTER_STOP - CHANNEL_FILTER_PASS);
         float[] taps = FilterFactory.getLowPass(mDecimatedSampleRate, pass, stop, CHANNEL_FILTER_ATTENUATION,
