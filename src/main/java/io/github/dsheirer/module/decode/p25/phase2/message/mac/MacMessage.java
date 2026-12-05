@@ -37,7 +37,8 @@ public class MacMessage extends P25P2Message
 {
     private static final IntField PDU_TYPE = IntField.range(0, 2);
     private static final IntField OFFSET_TO_NEXT_VOICE_4V_START = IntField.range(3, 5);
-    private static final IntField RESERVED = IntField.range(6, 7);
+    //Bit 6 is reserved
+    private static final int PROTECTED = 7;
     private DataUnitID mDataUnitID;
     private MacStructure mMacStructure;
     private Identifier mNAC;
@@ -134,6 +135,24 @@ public class MacMessage extends P25P2Message
     public static MacPduType getMacPduTypeFromMessage(CorrectedBinaryMessage message)
     {
         return MacPduType.fromValue(message.getInt(PDU_TYPE));
+    }
+
+    /**
+     * Indicates if the MAC PDU contents are protected (encrypted).
+     */
+    public boolean isProtected()
+    {
+        return isProtected(getMessage());
+    }
+
+    /**
+     * Indicates if the protected (P) bit is set in the MAC PDU header (TIA-102.BBAD-A 2.1 and 4.3).
+     * @param message containing a MAC PDU header
+     * @return true if the MAC PDU contents are protected (encrypted).
+     */
+    public static boolean isProtected(CorrectedBinaryMessage message)
+    {
+        return message.get(PROTECTED);
     }
 
     /**
