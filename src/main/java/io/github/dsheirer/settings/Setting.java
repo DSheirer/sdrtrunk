@@ -180,6 +180,10 @@ public enum Setting
     //Tuners
     TUNER_CHANNELIZER_TYPE(Node.SOURCE, "channelizer.type"),
     TUNER_RSP_DUO_TUNER_MODE(Node.SOURCE, "rsp.duo.tuner.mode"),
+    TUNER_DECODE_QUALITY_LOGGING(Node.SOURCE, "decode.quality.logging"),
+    TUNER_PLANNING_LOGGING(Node.SOURCE, "tuner.planning.logging"),
+    TUNER_STRATEGY(Node.SOURCE, "tuner.strategy"),
+    TUNER_R8X_USABLE_BANDWIDTH(Node.SOURCE, "r8x.usable.bandwidth"),
 
     //Vector (SIMD) calibration
     VECTOR_CALIBRATION(Node.VECTOR_CALIBRATE, "%s"), //Argument: calibration type key
