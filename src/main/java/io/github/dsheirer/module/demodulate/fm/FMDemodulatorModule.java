@@ -18,17 +18,15 @@
  */
 package io.github.dsheirer.module.demodulate.fm;
 
+import io.github.dsheirer.dsp.filter.ChannelFilterDesigner;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
-import io.github.dsheirer.dsp.filter.design.FilterDesignException;
-import io.github.dsheirer.dsp.filter.fir.FIRFilterSpecification;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;
 import io.github.dsheirer.dsp.fm.FmDemodulatorFactory;
 import io.github.dsheirer.dsp.fm.IDemodulator;
 import io.github.dsheirer.dsp.squelch.PowerMonitor;
-import io.github.dsheirer.dsp.window.WindowType;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -37,6 +35,7 @@ import io.github.dsheirer.sample.real.IRealBufferProvider;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.ISourceEventProvider;
 import io.github.dsheirer.source.SourceEvent;
+import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,8 +49,17 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
 {
     private final static Logger mLog = LoggerFactory.getLogger(FMDemodulatorModule.class);
     private static final double DEMODULATED_AUDIO_SAMPLE_RATE = 8000.0;
+    /**
+     * Channel bandwidth of the FM demodulator for the LTR, LTR-Net, MPT1327 and Passport decoders.
+     */
+    public static final double DEFAULT_CHANNEL_BANDWIDTH = 12500.0;
     private IRealFilter mIBasebandFilter;
     private IRealFilter mQBasebandFilter;
+    /**
+     * The source has applied the channel filter (getChannelFilter()) and there's no decimation, so the configured
+     * channel filter isn't applied.  A null filter still means the demodulator isn't configured.
+     */
+    private boolean mBasebandFilterSkipped;
     private IRealDecimationFilter mIDecimationFilter;
     private IRealDecimationFilter mQDecimationFilter;
     private IDemodulator mDemodulator = FmDemodulatorFactory.getFmDemodulator();
@@ -71,6 +79,43 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
     public FMDemodulatorModule(double channelBandwidth)
     {
         mChannelBandwidth = channelBandwidth;
+    }
+
+    /**
+     * Channel filter that this demodulator applies ahead of demodulation, for a source that can apply it instead.  The
+     * filter's sample rate is twice the channel bandwidth, the lowest that the demodulator supports, where it doesn't
+     * decimate.  Its pass and stop frequencies are 40% and 50% of the channel bandwidth (see designChannelFilter()).
+     * @param channelBandwidth of the demodulator
+     */
+    public static ChannelSpecification.ChannelFilter getChannelFilter(double channelBandwidth)
+    {
+        return new ChannelSpecification.ChannelFilter(channelBandwidth * 2.0, (int)(channelBandwidth * .4),
+            (int)(channelBandwidth * .5), sampleRate -> designChannelFilter(sampleRate, channelBandwidth),
+            sampleRate -> isUndecimated(sampleRate, channelBandwidth));
+    }
+
+    /**
+     * Indicates if the demodulator accepts the sample rate and doesn't decimate it, for the channel bandwidth.
+     */
+    private static boolean isUndecimated(double sampleRate, double channelBandwidth)
+    {
+        return sampleRate / 2 < channelBandwidth * 2 && sampleRate >= 2.0 * channelBandwidth;
+    }
+
+    /**
+     * Designs the channel filter for the (decimated) sample rate: pass and stop edges at 40% and 50% of the channel
+     * bandwidth (5000 and 6250 Hz for 12.5 kHz) at the sample rate that the filter is applied at, the same design as
+     * the NBFM decoder's (ChannelFilterDesigner).  That's the response the filter had when it was designed at twice the
+     * sample rate with edges at 80% and 100% of the bandwidth, and the designer checks the remez design's response and
+     * falls back to a windowed sinc filter, sized to meet the response, at a rate where the remez design doesn't
+     * converge (for 12.5 kHz, rates near 25.5 and 40.3 kHz and some above about 43 kHz).
+     * @param sampleRate of the channel at the demodulator
+     * @param channelBandwidth of the demodulator
+     * @return taps
+     */
+    public static float[] designChannelFilter(double sampleRate, double channelBandwidth)
+    {
+        return ChannelFilterDesigner.design(sampleRate, channelBandwidth);
     }
 
     /**
@@ -133,8 +178,8 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
 
         float[] decimatedI = mIDecimationFilter.decimateReal(samples.i());
         float[] decimatedQ = mQDecimationFilter.decimateReal(samples.q());
-        float[] filteredI = mIBasebandFilter.filter(decimatedI);
-        float[] filteredQ = mQBasebandFilter.filter(decimatedQ);
+        float[] filteredI = mBasebandFilterSkipped ? decimatedI : mIBasebandFilter.filter(decimatedI);
+        float[] filteredQ = mBasebandFilterSkipped ? decimatedQ : mQBasebandFilter.filter(decimatedQ);
         float[] demodulated = mDemodulator.demodulate(filteredI, filteredQ);
         mPowerMonitor.process(filteredI, filteredQ);
 
@@ -166,6 +211,7 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
         {
             if(sourceEvent.getEvent() == SourceEvent.Event.NOTIFICATION_SAMPLE_RATE_CHANGE)
             {
+                mBasebandFilterSkipped = false;
                 double sampleRate = sourceEvent.getValue().doubleValue();
 
                 int decimationRate = 0;
@@ -196,45 +242,13 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
                             "] - sample rate of [" + decimatedSampleRate + "] is not supported"));
                 }
 
-                int passBandStop = (int) (mChannelBandwidth * .8);
-                int stopBandStart = (int) mChannelBandwidth;
-
-                float[] coefficients = null;
-
-                FIRFilterSpecification specification = FIRFilterSpecification.lowPassBuilder()
-                        .sampleRate(decimatedSampleRate * 2)
-                        .gridDensity(16)
-                        .oddLength(true)
-                        .passBandCutoff(passBandStop)
-                        .passBandAmplitude(1.0)
-                        .passBandRipple(0.01)
-                        .stopBandStart(stopBandStart)
-                        .stopBandAmplitude(0.0)
-                        .stopBandRipple(0.005) //Approximately 90 dB attenuation
-                        .build();
-
-                try
-                {
-                    coefficients = FilterFactory.getTaps(specification);
-                }
-                catch(FilterDesignException fde)
-                {
-                    mLog.error("Couldn't design demodulator remez filter for sample rate [" + sampleRate +
-                            "] pass frequency [" + passBandStop + "] and stop frequency [" + stopBandStart +
-                            "] - will proceed using sinc (low-pass) filter");
-                }
-
-                if(coefficients == null)
-                {
-                    mLog.info("Unable to use remez filter designer for sample rate [" + decimatedSampleRate +
-                            "] pass band stop [" + passBandStop +
-                            "] and stop band start [" + stopBandStart + "] - will proceed using simple low pass filter design");
-                    coefficients = FilterFactory.getLowPass(decimatedSampleRate, passBandStop, stopBandStart, 60,
-                            WindowType.HAMMING, true);
-                }
+                float[] coefficients = designChannelFilter(decimatedSampleRate, mChannelBandwidth);
 
                 mIBasebandFilter = FilterFactory.getRealFilter(coefficients);
                 mQBasebandFilter = FilterFactory.getRealFilter(coefficients);
+
+                //Skip the channel filter when the source has applied it (getChannelFilter()) and there's no decimation
+                mBasebandFilterSkipped = sourceEvent.isChannelFiltered() && decimationRate == 0;
 
                 mResampler = new RealResampler(decimatedSampleRate, DEMODULATED_AUDIO_SAMPLE_RATE, 4192, 512);
                 mResampler.setListener(resampled -> broadcast(resampled));
