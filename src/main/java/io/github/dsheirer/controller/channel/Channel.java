@@ -20,6 +20,7 @@ package io.github.dsheirer.controller.channel;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 import io.github.dsheirer.controller.config.Configuration;
@@ -91,6 +92,8 @@ public class Channel extends Configuration implements Listener<SourceEvent>
     private List<TunerChannel> mTunerChannels = null;
 
     private ChannelType mChannelType = ChannelType.STANDARD;
+    private int mUid;
+    private Channel mParentChannel;
 
     private int mChannelID;
     private int mChannelFrequencyCorrection = 0;
@@ -398,6 +401,40 @@ public class Channel extends Configuration implements Listener<SourceEvent>
     public boolean isStandardChannel()
     {
         return mChannelType == ChannelType.STANDARD;
+    }
+
+    /**
+     * Persistent unique id of the channel within its playlist, or 0 when it isn't assigned yet.  Unlike the channel
+     * id, which is assigned at runtime, it stays the same across restarts.  The channel model assigns it.
+     * @see io.github.dsheirer.playlist.UidAssigner
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "uid")
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    public int getUid()
+    {
+        return mUid;
+    }
+
+    public void setUid(int uid)
+    {
+        mUid = uid;
+    }
+
+    /**
+     * Channel that started this traffic channel, or null for a standard channel.  Runtime only.
+     */
+    @JsonIgnore
+    public Channel getParentChannel()
+    {
+        return mParentChannel;
+    }
+
+    /**
+     * Sets the channel that started this traffic channel
+     */
+    public void setParentChannel(Channel parentChannel)
+    {
+        mParentChannel = parentChannel;
     }
 
     /**

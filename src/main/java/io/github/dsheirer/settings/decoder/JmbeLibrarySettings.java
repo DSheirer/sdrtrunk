@@ -46,6 +46,7 @@ public class JmbeLibrarySettings extends AbstractSettings
 
     private final Pattern VERSION_PATTERN = Pattern.compile(".*jmbe-(\\d{1,5}.\\d{1,5}.\\d{1,5}\\w*)\\.jar");
     private Path mPathJmbeLibrary;
+    private Path mOverride;
     private Boolean mAlertIfMissingLibraryRequired;
 
     /**
@@ -81,11 +82,34 @@ public class JmbeLibrarySettings extends AbstractSettings
         return null;
     }
 
+    /**
+     * Uses the JMBE library for this run instead of the stored path, without changing the stored path (launcher
+     * option --jmbe).  Setting or resetting the path clears it.
+     * @param path of the library jar, or null for the stored path
+     */
+    public void setOverride(Path path)
+    {
+        mOverride = path;
+    }
+
+    /**
+     * Indicates if a launcher option overrides the stored path for this run.
+     */
+    public boolean hasOverride()
+    {
+        return mOverride != null;
+    }
+
     /*
-     * Path to the JMBE audio codec library
+     * Path to the JMBE audio codec library, including the launcher override
      */
     public Path getPathJmbeLibrary()
     {
+        if(mOverride != null)
+        {
+            return mOverride;
+        }
+
         if(mPathJmbeLibrary == null)
         {
             mPathJmbeLibrary = getPath(Setting.JMBE_LIBRARY_PATH, null);
@@ -108,6 +132,7 @@ public class JmbeLibrarySettings extends AbstractSettings
     public void setPathJmbeLibrary(Path path)
     {
         mPathJmbeLibrary = path;
+        mOverride = null;
         Setting.JMBE_LIBRARY_PATH.put(path.toString());
         notifySettingsUpdated();
     }
@@ -119,6 +144,7 @@ public class JmbeLibrarySettings extends AbstractSettings
     {
         Setting.JMBE_LIBRARY_PATH.remove();
         mPathJmbeLibrary = null;
+        mOverride = null;
         notifySettingsUpdated();
     }
 
