@@ -204,6 +204,10 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
      * algorithm ID takes precedence over the link control service options when it is known.
      */
     private Boolean mCallEncryptedByAlgorithm = null;
+    //A voice transmission (HDU or LDU) is in progress, ie it has not ended with a terminator (TDU or TDULC)
+    private boolean mTransmissionInProgress = false;
+    //The ENCRYPTED state was broadcast during the current transmission
+    private boolean mEncryptedStateBroadcast = false;
     //Keeps the talker alias matched to the talking radio and assigns received talker aliases to the right radio
     private final TalkerAliasTracker mTalkerAliasTracker = new TalkerAliasTracker(getIdentifierCollection(),
             this::getTalkerAliasManager, TalkerAliasTracker.BetweenCalls.PREVIOUS_TALKER);
@@ -481,6 +485,18 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
      */
     private void processLCChannelUser(LinkControlWord lcw, long timestamp)
     {
+        //A different talking radio is a new transmission, so the previous one's terminator was missed.  End the previous
+        //transmission before adding the new talker, so that the previous talker's audio, call and encryption state
+        //don't carry over to the new talker.
+        Identifier<?> radio = lcw.getChannelUserRadio();
+        Identifier<?> previousRadio = getIdentifierCollection().getIdentifier(IdentifierClass.USER, Form.RADIO, Role.FROM);
+
+        if(radio != null && previousRadio != null && !radio.getValue().equals(previousRadio.getValue()))
+        {
+            endTransmission(timestamp, "TALKER CHANGE (terminator missed):" + lcw);
+            mTransmissionInProgress = true;
+        }
+
         updateChannelUserIdentifiers(lcw, timestamp, true);
         DecodeEventType decodeEventType = getLCDecodeEventType(lcw);
 
@@ -515,7 +531,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         //establishes the encryption state, so the CALL state here never releases encrypted audio.
         if(serviceOptions.isEncrypted() && mCallEncryptedByAlgorithm != null)
         {
-            broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.ENCRYPTED));
+            broadcastEncrypted(Event.CONTINUATION);
         }
         else
         {
@@ -906,6 +922,14 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
 
             if(headerData.isValid())
             {
+                //The HDU starts a transmission.  If the previous transmission's terminator was missed, end it here, so
+                //that its talker and encryption state don't carry over to this one.
+                if(mTransmissionInProgress)
+                {
+                    endTransmission(message.getTimestamp(), "HDU (previous terminator missed):" + message);
+                }
+
+                mTransmissionInProgress = true;
                 Identifier talkgroup = headerData.getTalkgroup();
 
                 //Run the talkgroup through the patch group manager so we don't get a plain talkgroup in addition to the patch
@@ -925,7 +949,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
 
                 if(headerData.isEncryptedAudio())
                 {
-                    broadcast(new DecoderStateEvent(this, Event.START, State.ENCRYPTED));
+                    broadcastEncrypted(Event.START);
                 }
                 else
                 {
@@ -944,6 +968,8 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
      */
     private void processLDU(P25P1Message message)
     {
+        mTransmissionInProgress = true;
+
         if(message instanceof LDU1Message ldu1)
         {
             LinkControlWord lcw = ldu1.getLinkControlWord();
@@ -968,7 +994,7 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 {
                     mTrafficChannelManager.processP1TrafficCurrentUser(getCurrentFrequency(), esp.getEncryptionKey(),
                             message.getTimestamp(), ldu2.toString());
-                    broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.ENCRYPTED));
+                    broadcastEncrypted(Event.CONTINUATION);
                 }
                 else
                 {
@@ -986,10 +1012,50 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
      */
     private void processTDU(P25P1Message message)
     {
-        mCallEncryptedByAlgorithm = null;
-        mTrafficChannelManager.processP1TrafficCallEnd(getCurrentFrequency(), message.getTimestamp(), "TDU:" + message);
+        endTransmission(message.getTimestamp(), "TDU:" + message);
+    }
+
+    /**
+     * Ends the voice transmission: the call ends and its talker and encryption state are cleared for the next one.
+     */
+    private void endTransmission(long timestamp, String context)
+    {
+        mTrafficChannelManager.processP1TrafficCallEnd(getCurrentFrequency(), timestamp, context);
         clearCallUser();
-        broadcast(new DecoderStateEvent(this, Event.DECODE, State.ACTIVE));
+        endTransmissionState();
+    }
+
+    /**
+     * Broadcasts the ENCRYPTED state and notes it for the end of the transmission.
+     */
+    private void broadcastEncrypted(Event event)
+    {
+        mEncryptedStateBroadcast = true;
+        broadcast(new DecoderStateEvent(this, event, State.ENCRYPTED));
+    }
+
+    /**
+     * Clears the transmission's encryption state and broadcasts the end of the transmission.  The ENCRYPTED state can't
+     * change to ACTIVE, so an encrypted transmission on a conventional channel ends with a fade instead.  The next
+     * transmission's CALL state then unsquelches and squelches the audio as usual.  On a traffic channel, END would tear
+     * the channel down, so the ENCRYPTED state there lasts until the fade timeout.
+     */
+    private void endTransmissionState()
+    {
+        boolean encrypted = mEncryptedStateBroadcast;
+        mEncryptedStateBroadcast = false;
+        mTransmissionInProgress = false;
+        mCallEncryptedByAlgorithm = null;
+        getIdentifierCollection().remove(Form.ENCRYPTION_KEY);
+
+        if(encrypted && mChannel.isStandardChannel())
+        {
+            broadcast(new DecoderStateEvent(this, Event.END, State.FADE));
+        }
+        else
+        {
+            broadcast(new DecoderStateEvent(this, Event.DECODE, State.ACTIVE));
+        }
     }
 
     /**
@@ -1018,9 +1084,8 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
 
             if(lcw != null && lcw.isValid())
             {
-                mCallEncryptedByAlgorithm = null;
                 mTrafficChannelManager.processP1TrafficCallEnd(getCurrentFrequency(), message.getTimestamp(), "TDULC:" + message);
-                broadcast(new DecoderStateEvent(this, Event.DECODE, State.ACTIVE));
+                endTransmissionState();
                 processLC(lcw, message.getTimestamp(), true);
                 //After the terminator link control, which would otherwise add the radio and alias back
                 clearCallUser();
@@ -2239,6 +2304,9 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         {
             case REQUEST_RESET:
                 resetState();
+                mTransmissionInProgress = false;
+                mEncryptedStateBroadcast = false;
+                mCallEncryptedByAlgorithm = null;
                 mTalkerAliasTracker.reset();
                 mNetworkConfigurationMonitor.reset();
                 mNacGate.reset();
