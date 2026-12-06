@@ -148,9 +148,9 @@ public class AMBTCUnitToUnitVoiceServiceChannelGrantUpdate extends AMBTCMessage 
 
     public boolean isExtendedChannel()
     {
-        return hasDataBlock(0) &&
+        return hasDataBlock(0) && hasDataBlock(1) &&
             (getDataBlock(0).getMessage().getInt(BLOCK_0_DOWNLINK_CHANNEL_NUMBER) !=
-                getDataBlock(0).getMessage().getInt(BLOCK_1_UPLINK_CHANNEL_NUMBER));
+                getDataBlock(1).getMessage().getInt(BLOCK_1_UPLINK_CHANNEL_NUMBER));
     }
 
     public APCO25Channel getChannel()
