@@ -177,6 +177,16 @@ public class PacketSequence
     }
 
     /**
+     * Indicates if the primary header passed its own CRC and identifies a confirmed packet, where each data block
+     * carries a serial number and CRC-9.
+     */
+    public boolean isConfirmedData()
+    {
+        return hasPacketSequenceHeader() && getPacketSequenceHeader().isValid() &&
+                getPacketSequenceHeader().isConfirmedData();
+    }
+
+    /**
      * UDT header
      * @return header or null.
      */

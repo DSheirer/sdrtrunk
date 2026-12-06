@@ -114,7 +114,7 @@ public class DMRDataMessageFactory
                 case RATE_3_OF_4_DATA:
                     return new DataBlock3_4Rate(pattern, getTrellisPayload(message), cach, slotType, timestamp, timeslot);
                 case RATE_1_DATA:
-                    return new DataBlock1Rate(pattern, message, cach, slotType, timestamp, timeslot);
+                    return new DataBlock1Rate(pattern, getRate1Payload(message), cach, slotType, timestamp, timeslot);
             }
 
             //Get the BPTC(196,96) protected payload.  If the corrected bit count is -1, the payload/message is invalid
@@ -354,6 +354,21 @@ public class DMRDataMessageFactory
     {
         CorrectedBinaryMessage descrambled = extract(message);
         return VITERBI_DECODER.decode(descrambled);
+    }
+
+    /**
+     * Extracts the 192-bit rate 1 data block from the 196-bit burst payload: payload bits 0-95 and 100-195.  Payload
+     * bits 96-99, either side of the slot type, are pad bits (ETSI TS 102 361-1 B.2.5, table B.10B).
+     * @param message containing the DMR burst as transmitted
+     * @return rate 1 data block
+     */
+    private static CorrectedBinaryMessage getRate1Payload(CorrectedBinaryMessage message)
+    {
+        CorrectedBinaryMessage extracted = extract(message);
+        CorrectedBinaryMessage payload = new CorrectedBinaryMessage(192);
+        payload.load(0, extracted.getSubMessage(0, 96));
+        payload.load(96, extracted.getSubMessage(100, 196));
+        return payload;
     }
 
     /**

@@ -181,6 +181,57 @@ public class CRCDMR
     }
 
     /**
+     * Confirmed data block CRC-9 data type masks (ETSI TS 102 361-1 B.3.12).
+     */
+    public static final int CRC9_MASK_RATE_1_2 = 0x0F0;
+    public static final int CRC9_MASK_RATE_3_4 = 0x1FF;
+    public static final int CRC9_MASK_RATE_1 = 0x10F;
+
+    /**
+     * CRC-9 (x^9 + x^6 + x^4 + x^3 + 1) check for a confirmed data block: the 7-bit serial number in bits 0-6, the
+     * CRC-9 in bits 7-15 and the data in bits 16 to the end of the block.  The CRC-9 covers the data bits followed by
+     * the serial number (ETSI TS 102 361-1 B.3.10).  The transmitted CRC-9 is the inverted remainder XOR the data
+     * type CRC mask.  No data correction is performed.
+     *
+     * Note: only confirmed data blocks carry a serial number and CRC-9.  P25 puts the serial number first and uses no
+     * mask (see CRCP25.checkCRC9()).
+     *
+     * @param block containing the confirmed data block, starting at bit 0
+     * @param length of the block in bits: 96 (rate 1/2), 144 (rate 3/4) or 192 (rate 1)
+     * @param mask for the data type: CRC9_MASK_RATE_1_2, CRC9_MASK_RATE_3_4 or CRC9_MASK_RATE_1
+     * @return PASSED or FAILED_CRC
+     */
+    public static CRC checkCRC9(BinaryMessage block, int length, int mask)
+    {
+        int register = 0;
+
+        for(int x = 16; x < length; x++)
+        {
+            register = crc9(register, block.get(x));
+        }
+
+        for(int x = 0; x < 7; x++)
+        {
+            register = crc9(register, block.get(x));
+        }
+
+        int calculated = register ^ 0x1FF ^ mask;
+        int checksum = block.getInt(7, 15);
+
+        return calculated == checksum ? CRC.PASSED : CRC.FAILED_CRC;
+    }
+
+    /**
+     * Shifts one message bit into the CRC-9 register.
+     */
+    private static int crc9(int register, boolean bit)
+    {
+        boolean feedback = ((register & 0x100) != 0) ^ bit;
+        register = (register << 1) & 0x1FF;
+        return feedback ? register ^ 0x059 : register;
+    }
+
+    /**
      * Calculates the value of the message checksum as a long
      */
     public static long getLongChecksum(BinaryMessage message,
