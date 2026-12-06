@@ -17,6 +17,7 @@
  * ****************************************************************************
  */
 
+
 package io.github.dsheirer.module.decode.p25.phase1.message.pdu.ambtc.osp;
 
 import io.github.dsheirer.identifier.Identifier;
@@ -27,10 +28,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Roaming address update message.  Assigns WACN and SYSTEM combinations to a target address.
+ * Roaming address response (ROAM_ADDR_RSP) message.  The SU reports the WACN and SYSTEM combinations of its roaming
+ * address stack.
  *
- * Note: this is a variable block length message containing between 2 and 8 possible combination
- * values.
+ * TIA-102.AABC-D 6.1.21.2, Figures 6.1.21-2 to 6.1.21-4: the number of data blocks gives the format.  WACN A starts
+ * in the header and the SU address is the header source address.
+ *  Extended Format 1 (1 data block): A, B
+ *  Extended Format 2 (2 data blocks): A, B, C, D, E
+ *  Extended Format 3 (3 data blocks): A, B, C, D, E, F, G, H
  */
 public class AMBTCRoamingAddressResponse extends AMBTCMessage
 {
@@ -51,15 +56,15 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
     private static final int[] BLOCK_1_WACN_E = {24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
             42, 43};
     private static final int[] BLOCK_1_SYSTEM_E = {44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55};
-    private static final int[] BLOCK_2_WACN_F = {56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+    private static final int[] BLOCK_1_WACN_F = {56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
             74, 75};
-    private static final int[] BLOCK_2_SYSTEM_F = {76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87};
-    private static final int[] BLOCK_2_WACN_G = {88, 89, 90, 91, 92, 93, 94, 95};
-    private static final int[] BLOCK_3_WACN_G = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-    private static final int[] BLOCK_3_SYSTEM_G = {12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23};
-    private static final int[] BLOCK_3_WACN_H = {24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+    private static final int[] BLOCK_1_SYSTEM_F = {76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87};
+    private static final int[] BLOCK_1_WACN_G = {88, 89, 90, 91, 92, 93, 94, 95};
+    private static final int[] BLOCK_2_WACN_G = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    private static final int[] BLOCK_2_SYSTEM_G = {12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23};
+    private static final int[] BLOCK_2_WACN_H = {24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
             42, 43};
-    private static final int[] BLOCK_3_SYSTEM_H = {44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55};
+    private static final int[] BLOCK_2_SYSTEM_H = {44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55};
 
     private APCO25FullyQualifiedRadioIdentifier mRoamingAddressA;
     private APCO25FullyQualifiedRadioIdentifier mRoamingAddressB;
@@ -80,38 +85,16 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
     {
         StringBuilder sb = new StringBuilder();
         sb.append(getMessageStub()).append(" ROAMING ADDRESSES");
-        if(getRoamingAddressA() != null)
+        APCO25FullyQualifiedRadioIdentifier[] addresses = getRoamingAddressArray();
+
+        for(int x = 0; x < addresses.length; x++)
         {
-            sb.append(" A:").append(getRoamingAddressA());
+            if(addresses[x] != null)
+            {
+                sb.append(" ").append((char)('A' + x)).append(":").append(addresses[x]);
+            }
         }
-        if(getRoamingAddressB() != null)
-        {
-            sb.append(" B:").append(getRoamingAddressB());
-        }
-        if(getRoamingAddressC() != null)
-        {
-            sb.append(" C:").append(getRoamingAddressC());
-        }
-        if(getRoamingAddressD() != null)
-        {
-            sb.append(" D:").append(getRoamingAddressD());
-        }
-        if(getRoamingAddressE() != null)
-        {
-            sb.append(" E:").append(getRoamingAddressE());
-        }
-        if(getRoamingAddressF() != null)
-        {
-            sb.append(" F:").append(getRoamingAddressF());
-        }
-        if(getRoamingAddressG() != null)
-        {
-            sb.append(" G:").append(getRoamingAddressG());
-        }
-        if(getRoamingAddressH() != null)
-        {
-            sb.append(" H:").append(getRoamingAddressH());
-        }
+
         sb.append(" MSN:").append(getMessageSequenceNumber());
         if(isLastMessage())
         {
@@ -139,15 +122,35 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
         return getHeader().getMessage().getInt(HEADER_MSN);
     }
 
+    /**
+     * Extended format number (1-3), which is the number of data blocks indicated by the header.
+     */
+    private int getFormat()
+    {
+        return getHeader().getBlocksToFollowCount();
+    }
+
+    /**
+     * Indicates if this is extended format 1-3 and at least the specified format.
+     */
+    private boolean isFormat(int minimum)
+    {
+        return getFormat() >= minimum && getFormat() <= 3;
+    }
+
+    private APCO25FullyQualifiedRadioIdentifier create(int wacn, int system)
+    {
+        int id = getAddress();
+        return APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+    }
+
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressA()
     {
-        if(mRoamingAddressA == null && hasDataBlock(0))
+        if(mRoamingAddressA == null && isFormat(1) && hasDataBlock(0))
         {
             int wacn = getHeader().getMessage().getInt(HEADER_WACN_A) << 12;
             wacn += getDataBlock(0).getMessage().getInt(BLOCK_0_WACN_A);
-            int system = getDataBlock(0).getMessage().getInt(BLOCK_0_SYSTEM_A);
-            int id = getAddress();
-            mRoamingAddressA = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressA = create(wacn, getDataBlock(0).getMessage().getInt(BLOCK_0_SYSTEM_A));
         }
 
         return mRoamingAddressA;
@@ -155,12 +158,10 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressB()
     {
-        if(mRoamingAddressB == null && hasDataBlock(0))
+        if(mRoamingAddressB == null && isFormat(1) && hasDataBlock(0))
         {
-            int wacn = getHeader().getMessage().getInt(BLOCK_0_WACN_B);
-            int system = getDataBlock(0).getMessage().getInt(BLOCK_0_SYSTEM_B);
-            int id = getAddress();
-            mRoamingAddressB = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressB = create(getDataBlock(0).getMessage().getInt(BLOCK_0_WACN_B),
+                    getDataBlock(0).getMessage().getInt(BLOCK_0_SYSTEM_B));
         }
 
         return mRoamingAddressB;
@@ -168,12 +169,10 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressC()
     {
-        if(mRoamingAddressC == null && hasDataBlock(0))
+        if(mRoamingAddressC == null && isFormat(2) && hasDataBlock(0))
         {
-            int wacn = getHeader().getMessage().getInt(BLOCK_0_WACN_C);
-            int system = getDataBlock(0).getMessage().getInt(BLOCK_0_SYSTEM_C);
-            int id = getAddress();
-            mRoamingAddressC = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressC = create(getDataBlock(0).getMessage().getInt(BLOCK_0_WACN_C),
+                    getDataBlock(0).getMessage().getInt(BLOCK_0_SYSTEM_C));
         }
 
         return mRoamingAddressC;
@@ -181,13 +180,11 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressD()
     {
-        if(mRoamingAddressD == null && hasDataBlock(0) && hasDataBlock(1))
+        if(mRoamingAddressD == null && isFormat(2) && hasDataBlock(0) && hasDataBlock(1))
         {
             int wacn = getDataBlock(0).getMessage().getInt(BLOCK_0_WACN_D) << 12;
             wacn += getDataBlock(1).getMessage().getInt(BLOCK_1_WACN_D);
-            int system = getDataBlock(1).getMessage().getInt(BLOCK_1_SYSTEM_D);
-            int id = getAddress();
-            mRoamingAddressD = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressD = create(wacn, getDataBlock(1).getMessage().getInt(BLOCK_1_SYSTEM_D));
         }
 
         return mRoamingAddressD;
@@ -195,12 +192,10 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressE()
     {
-        if(mRoamingAddressE == null && hasDataBlock(1))
+        if(mRoamingAddressE == null && isFormat(2) && hasDataBlock(1))
         {
-            int wacn = getHeader().getMessage().getInt(BLOCK_1_WACN_E);
-            int system = getDataBlock(0).getMessage().getInt(BLOCK_1_SYSTEM_E);
-            int id = getAddress();
-            mRoamingAddressE = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressE = create(getDataBlock(1).getMessage().getInt(BLOCK_1_WACN_E),
+                    getDataBlock(1).getMessage().getInt(BLOCK_1_SYSTEM_E));
         }
 
         return mRoamingAddressE;
@@ -208,12 +203,10 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressF()
     {
-        if(mRoamingAddressF == null && hasDataBlock(2))
+        if(mRoamingAddressF == null && isFormat(3) && hasDataBlock(1))
         {
-            int wacn = getHeader().getMessage().getInt(BLOCK_2_WACN_F);
-            int system = getDataBlock(0).getMessage().getInt(BLOCK_2_SYSTEM_F);
-            int id = getAddress();
-            mRoamingAddressF = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressF = create(getDataBlock(1).getMessage().getInt(BLOCK_1_WACN_F),
+                    getDataBlock(1).getMessage().getInt(BLOCK_1_SYSTEM_F));
         }
 
         return mRoamingAddressF;
@@ -221,13 +214,11 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressG()
     {
-        if(mRoamingAddressG == null && hasDataBlock(2) && hasDataBlock(3))
+        if(mRoamingAddressG == null && isFormat(3) && hasDataBlock(1) && hasDataBlock(2))
         {
-            int wacn = getDataBlock(0).getMessage().getInt(BLOCK_2_WACN_G) << 12;
-            wacn += getDataBlock(1).getMessage().getInt(BLOCK_3_WACN_G);
-            int system = getDataBlock(1).getMessage().getInt(BLOCK_3_SYSTEM_G);
-            int id = getAddress();
-            mRoamingAddressG = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            int wacn = getDataBlock(1).getMessage().getInt(BLOCK_1_WACN_G) << 12;
+            wacn += getDataBlock(2).getMessage().getInt(BLOCK_2_WACN_G);
+            mRoamingAddressG = create(wacn, getDataBlock(2).getMessage().getInt(BLOCK_2_SYSTEM_G));
         }
 
         return mRoamingAddressG;
@@ -235,15 +226,23 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
 
     public APCO25FullyQualifiedRadioIdentifier getRoamingAddressH()
     {
-        if(mRoamingAddressH == null && hasDataBlock(3))
+        if(mRoamingAddressH == null && isFormat(3) && hasDataBlock(2))
         {
-            int wacn = getHeader().getMessage().getInt(BLOCK_3_WACN_H);
-            int system = getDataBlock(0).getMessage().getInt(BLOCK_3_SYSTEM_H);
-            int id = getAddress();
-            mRoamingAddressH = APCO25FullyQualifiedRadioIdentifier.createFrom(id, wacn, system, id);
+            mRoamingAddressH = create(getDataBlock(2).getMessage().getInt(BLOCK_2_WACN_H),
+                    getDataBlock(2).getMessage().getInt(BLOCK_2_SYSTEM_H));
         }
 
         return mRoamingAddressH;
+    }
+
+    /**
+     * Roaming addresses in stack order A to H.  Entries that are not in this format or not received are null.
+     */
+    private APCO25FullyQualifiedRadioIdentifier[] getRoamingAddressArray()
+    {
+        return new APCO25FullyQualifiedRadioIdentifier[]{getRoamingAddressA(), getRoamingAddressB(),
+                getRoamingAddressC(), getRoamingAddressD(), getRoamingAddressE(), getRoamingAddressF(),
+                getRoamingAddressG(), getRoamingAddressH()};
     }
 
     @Override
@@ -252,37 +251,13 @@ public class AMBTCRoamingAddressResponse extends AMBTCMessage
         if(mIdentifiers == null)
         {
             mIdentifiers = new ArrayList<>();
-            if(getRoamingAddressA() != null)
+
+            for(APCO25FullyQualifiedRadioIdentifier address: getRoamingAddressArray())
             {
-                mIdentifiers.add(getRoamingAddressA());
-            }
-            if(getRoamingAddressB() != null)
-            {
-                mIdentifiers.add(getRoamingAddressB());
-            }
-            if(getRoamingAddressC() != null)
-            {
-                mIdentifiers.add(getRoamingAddressC());
-            }
-            if(getRoamingAddressD() != null)
-            {
-                mIdentifiers.add(getRoamingAddressD());
-            }
-            if(getRoamingAddressE() != null)
-            {
-                mIdentifiers.add(getRoamingAddressE());
-            }
-            if(getRoamingAddressF() != null)
-            {
-                mIdentifiers.add(getRoamingAddressF());
-            }
-            if(getRoamingAddressG() != null)
-            {
-                mIdentifiers.add(getRoamingAddressG());
-            }
-            if(getRoamingAddressH() != null)
-            {
-                mIdentifiers.add(getRoamingAddressH());
+                if(address != null)
+                {
+                    mIdentifiers.add(address);
+                }
             }
         }
 

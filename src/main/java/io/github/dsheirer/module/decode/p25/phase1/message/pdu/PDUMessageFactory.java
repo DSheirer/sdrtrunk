@@ -310,6 +310,8 @@ public class PDUMessageFactory
                 return new AMBTCMessageUpdateRequest(pduSequence, nac, timestamp);
             case ISP_ROAMING_ADDRESS_REQUEST:
                 return new AMBTCRoamingAddressRequest(pduSequence, nac, timestamp);
+            case ISP_ROAMING_ADDRESS_RESPONSE:
+                return new AMBTCRoamingAddressResponse(pduSequence, nac, timestamp);
             case ISP_STATUS_QUERY_REQUEST:
                 return new AMBTCStatusQueryRequest(pduSequence, nac, timestamp);
             case ISP_STATUS_QUERY_RESPONSE:
@@ -349,8 +351,6 @@ public class PDUMessageFactory
                 return new AMBTCRFSSStatusBroadcast(pduSequence, nac, timestamp);
             case OSP_ROAMING_ADDRESS_UPDATE:
                 return new AMBTCRoamingAddressUpdate(pduSequence, nac, timestamp);
-            case OSP_ROAMING_ADDRESS_COMMAND:
-                return new AMBTCRoamingAddressResponse(pduSequence, nac, timestamp);
             case OSP_STATUS_QUERY:
                 return new AMBTCStatusQuery(pduSequence, nac, timestamp);
             case OSP_STATUS_UPDATE:

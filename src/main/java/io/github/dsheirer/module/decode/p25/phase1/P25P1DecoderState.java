@@ -648,6 +648,10 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                     broadcastEvent(ambtc.getIdentifiers(), ambtc.getTimestamp(), DecodeEventType.REQUEST,
                             "ROAMING ADDRESS");
                     break;
+                case ISP_ROAMING_ADDRESS_RESPONSE:
+                    broadcastEvent(ambtc.getIdentifiers(), ambtc.getTimestamp(), DecodeEventType.RESPONSE,
+                            "ROAMING ADDRESS");
+                    break;
                 case ISP_STATUS_QUERY_REQUEST:
                 case ISP_STATUS_QUERY_RESPONSE:
                 case ISP_STATUS_UPDATE_REQUEST:
@@ -760,10 +764,6 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                 case OSP_ROAMING_ADDRESS_UPDATE:
                     broadcastEvent(ambtc.getIdentifiers(), ambtc.getTimestamp(), DecodeEventType.RESPONSE,
                             "ROAMING ADDRESS UPDATE");
-                    break;
-                case OSP_ROAMING_ADDRESS_COMMAND:
-                    broadcastEvent(ambtc.getIdentifiers(), ambtc.getTimestamp(), DecodeEventType.COMMAND,
-                            "ROAMING ADDRESS");
                     break;
                 case OSP_STATUS_QUERY:
                 case OSP_STATUS_UPDATE:
