@@ -84,6 +84,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     private Label mObtOffsetLabel;
     private Label mObtHelpLabel;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
+    private Spinner<Integer> mSiteSpinner;
     private ComboBox<AnalogDeemphasis> mAnalogDeemphasisComboBox;
 
     /**
@@ -160,6 +161,14 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
 
             GridPane.setConstraints(getAnalogDeemphasisComboBox(), 1, row);
             gridPane.getChildren().add(getAnalogDeemphasisComboBox());
+
+            Label siteLabel = new Label("Site (0 = any)");
+            GridPane.setHalignment(siteLabel, HPos.RIGHT);
+            GridPane.setConstraints(siteLabel, 2, row);
+            gridPane.getChildren().add(siteLabel);
+
+            GridPane.setConstraints(getSiteSpinner(), 3, row);
+            gridPane.getChildren().add(getSiteSpinner());
 
             row++;
 
@@ -368,6 +377,26 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         return change -> change.getControlNewText().matches(pattern) ? change : null;
     }
 
+    private Spinner<Integer> getSiteSpinner()
+    {
+        if(mSiteSpinner == null)
+        {
+            mSiteSpinner = new Spinner();
+            mSiteSpinner.setTooltip(new Tooltip("Site number of the site that this channel is for.  When it is set " +
+                "and the control channel announces another site, the calls of that site are not followed.  " +
+                "0 follows the calls of any site"));
+            mSiteSpinner.getStyleClass().add(Spinner.STYLE_CLASS_SPLIT_ARROWS_HORIZONTAL);
+            SpinnerValueFactory<Integer> svf = new SpinnerValueFactory.IntegerSpinnerValueFactory(
+                DecodeConfigMotorolaTypeII.SITE_ANY, DecodeConfigMotorolaTypeII.SITE_MAXIMUM,
+                DecodeConfigMotorolaTypeII.SITE_ANY);
+            mSiteSpinner.setValueFactory(svf);
+            mSiteSpinner.getValueFactory().valueProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mSiteSpinner;
+    }
+
     private Spinner<Integer> getTrafficChannelPoolSizeSpinner()
     {
         if(mTrafficChannelPoolSizeSpinner == null)
@@ -451,6 +480,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     protected void setDecoderConfiguration(DecodeConfiguration config)
     {
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
+        getSiteSpinner().setDisable(config == null);
         getBandplanComboBox().setDisable(config == null);
         getAnalogDeemphasisComboBox().setDisable(config == null);
 
@@ -462,6 +492,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             setText(getObtOffsetField(), String.valueOf(decodeConfig.getObtOffset()));
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfig.getTrafficChannelPoolSize());
             getAnalogDeemphasisComboBox().getSelectionModel().select(decodeConfig.getAnalogDeemphasis());
+            getSiteSpinner().getValueFactory().setValue(decodeConfig.getSite());
         }
         else
         {
@@ -472,6 +503,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             getTrafficChannelPoolSizeSpinner().getValueFactory()
                 .setValue(DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT);
             getAnalogDeemphasisComboBox().getSelectionModel().select(DecodeConfigMotorolaTypeII.ANALOG_DEEMPHASIS_DEFAULT);
+            getSiteSpinner().getValueFactory().setValue(DecodeConfigMotorolaTypeII.SITE_ANY);
         }
 
         updateObtFieldsVisibility();
@@ -503,6 +535,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
 
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setAnalogDeemphasis(getAnalogDeemphasisComboBox().getSelectionModel().getSelectedItem());
+        config.setSite(getSiteSpinner().getValue());
 
         getItem().setDecodeConfiguration(config);
     }
