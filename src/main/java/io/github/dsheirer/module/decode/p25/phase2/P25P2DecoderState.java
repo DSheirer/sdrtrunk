@@ -56,6 +56,7 @@ import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.motorola.MotorolaTalkerAliasComplete;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.IP25ChannelGrantDetailProvider;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
@@ -1108,8 +1109,18 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processChannelUser(MacMessage message, MacStructure mac)
     {
+        //The SACCH of the ultraframe's fourth superframe names the inbound talker, who may not be the source of the
+        //outbound audio: the talker is taken from the SACCH of the first three only (TIA-102.BBAC-A 3.4)
+        boolean inboundTalker = message.getDataUnitID().isSACCH() &&
+                message.getSuperframeSequence() == SuperframeSequence.SUPERFRAME_4;
+
         for(Identifier identifier : mac.getIdentifiers())
         {
+            if(inboundTalker && identifier.getRole() == Role.FROM)
+            {
+                continue;
+            }
+
             //Add to the identifier collection after filtering through the patch group manager
             getIdentifierCollection().update(mPatchGroupManager.update(identifier, message.getTimestamp()));
         }
