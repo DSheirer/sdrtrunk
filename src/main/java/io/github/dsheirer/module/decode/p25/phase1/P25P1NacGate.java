@@ -33,16 +33,34 @@ import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
  * written into the NAC field or by soft decoding against the tracked NAC's codewords.  Either way the result carries
  * the tracked NAC even when a weak co-channel transmitter sent a different one, so those messages (and placeholder
  * messages, whose NAC carries over from the previous NID) follow the most recent trusted decision.
+ *
+ * NAC $F7E assigned to a receiver means the receiver opens on any NAC, and $F7F assigned to a repeater means it
+ * repeats any NAC (TIA-102.BAAD-B 2.5).  No radio transmits either value, so an include filter that lists one of
+ * them passes all traffic rather than none.
  */
 public class P25P1NacGate extends AccessCodeGate
 {
+    public static final int NAC_RECEIVE_ANY = 0xF7E;
+    public static final int NAC_REPEAT_ANY = 0xF7F;
+
     /**
      * Constructs an instance
      * @param filter to apply, or null to pass all messages
      */
     public P25P1NacGate(AccessCodeFilter filter)
     {
-        super(filter);
+        super(acceptsAnyNac(filter) ? null : filter);
+    }
+
+    /**
+     * Indicates if the filter is an active include filter that lists $F7E or $F7F, which accept any NAC.
+     * @param filter to test, or null
+     * @return true if the filter passes all traffic
+     */
+    public static boolean acceptsAnyNac(AccessCodeFilter filter)
+    {
+        return filter != null && filter.isActive() && filter.getMode() == AccessCodeFilter.Mode.INCLUDE &&
+            (filter.getValueSet().contains(NAC_RECEIVE_ANY) || filter.getValueSet().contains(NAC_REPEAT_ANY));
     }
 
     @Override
