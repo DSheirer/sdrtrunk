@@ -93,7 +93,7 @@ public class AMBTCTelephoneInterconnectChannelGrant extends AMBTCMessage impleme
     {
         if(mAnyAddress == null)
         {
-            mAnyAddress = APCO25RadioIdentifier.createFrom(getHeader().getMessage().getInt(HEADER_ADDRESS));
+            mAnyAddress = APCO25RadioIdentifier.createAny(getHeader().getMessage().getInt(HEADER_ADDRESS));
         }
 
         return mAnyAddress;

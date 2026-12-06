@@ -103,7 +103,7 @@ public class TelephoneInterconnectVoiceChannelGrant extends OSPMessage implement
     {
         if(mSourceAddress == null)
         {
-            mSourceAddress = APCO25RadioIdentifier.createFrom(getMessage().getInt(SOURCE_ADDRESS));
+            mSourceAddress = APCO25RadioIdentifier.createAny(getMessage().getInt(SOURCE_ADDRESS));
         }
 
         return mSourceAddress;
