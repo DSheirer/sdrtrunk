@@ -87,9 +87,9 @@ public class AMBTCProtectionParameterBroadcast extends AMBTCMessage
 
     public Identifier getTargetAddress()
     {
-        if(mTargetAddress == null && hasDataBlock(0))
+        if(mTargetAddress == null)
         {
-            mTargetAddress = APCO25RadioIdentifier.createTo(getDataBlock(0).getMessage().getInt(HEADER_ADDRESS));
+            mTargetAddress = APCO25RadioIdentifier.createTo(getHeader().getMessage().getInt(HEADER_ADDRESS));
         }
 
         return mTargetAddress;
