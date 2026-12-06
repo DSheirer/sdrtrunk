@@ -105,10 +105,7 @@ public class TwoChannelMixerAssembler extends MixerAssembler
         buffer = mFS4DownConverter.mixComplex(buffer);
 
         //Apply frequency correction if necessary
-        if(getMixer().hasFrequency())
-        {
-            buffer = getMixer().mix(buffer);
-        }
+        buffer = mix(buffer);
 
         //Apply gain
         buffer = getGain().apply(buffer);

@@ -61,7 +61,7 @@ public class VectorComplexOscillator extends AbstractOscillator implements IComp
 
         mPreviousInphases = new float[VECTOR_SPECIES.length()];
         mPreviousQuadratures = new float[VECTOR_SPECIES.length()];
-        mPreviousInphases[0] = 1.0f;
+        mPreviousInphases[VECTOR_SPECIES.length() - 1] = 1.0f;
 
         mGainInitials = new float[VECTOR_SPECIES.length()];
         Arrays.fill(mGainInitials, 3.0f);
@@ -109,15 +109,18 @@ public class VectorComplexOscillator extends AbstractOscillator implements IComp
 
         float gain;
 
-        //Setup the previous sample arrays where each index is offset one sample of rotation from the previous sample.
-        // We don't touch index 0 so that it can maintain the previous phase offset and all other indices are updated
-        // relative to index 0.
-        for(int x = 1; x < VECTOR_SPECIES.length(); x++)
+        //Setup the previous sample arrays where each index is offset one sample of rotation from the next index.  The
+        // last index holds the most recently generated sample, so we don't touch it and rotate each lower index back
+        // one sample from the index above it.  The next generated sample is then the most recent sample rotated by one
+        // sample at the new angle, which keeps the output phase continuous across a frequency change.  Rebuilding from
+        // index 0 (the oldest of the last lane-width samples) instead would step the phase by the angle change times
+        // one less than the lane width.
+        for(int x = VECTOR_SPECIES.length() - 2; x >= 0; x--)
         {
-            gain = (3.0f - ((mPreviousInphases[x - 1] * mPreviousInphases[x - 1]) +
-                    (mPreviousQuadratures[x - 1] * mPreviousQuadratures[x - 1]))) / 2.0f;
-            mPreviousInphases[x] = ((mPreviousInphases[x - 1] * cosineAngle) - (mPreviousQuadratures[x - 1] * sineAngle)) * gain;
-            mPreviousQuadratures[x] = ((mPreviousInphases[x - 1] * sineAngle) + (mPreviousQuadratures[x -1] * cosineAngle)) * gain;
+            gain = (3.0f - ((mPreviousInphases[x + 1] * mPreviousInphases[x + 1]) +
+                    (mPreviousQuadratures[x + 1] * mPreviousQuadratures[x + 1]))) / 2.0f;
+            mPreviousInphases[x] = ((mPreviousInphases[x + 1] * cosineAngle) + (mPreviousQuadratures[x + 1] * sineAngle)) * gain;
+            mPreviousQuadratures[x] = ((mPreviousQuadratures[x + 1] * cosineAngle) - (mPreviousInphases[x + 1] * sineAngle)) * gain;
         }
     }
 
