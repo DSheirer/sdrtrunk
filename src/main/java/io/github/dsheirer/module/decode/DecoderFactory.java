@@ -1251,6 +1251,7 @@ public class DecoderFactory
                     copyMoto.setObtBaseFrequency(originalMoto.getObtBaseFrequency());
                     copyMoto.setObtSpacing(originalMoto.getObtSpacing());
                     copyMoto.setObtOffset(originalMoto.getObtOffset());
+                    copyMoto.setSite(originalMoto.getSite());
                     return copyMoto;
                 case PASSPORT:
                     return new DecodeConfigPassport();

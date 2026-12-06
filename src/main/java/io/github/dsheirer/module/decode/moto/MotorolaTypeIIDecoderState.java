@@ -48,7 +48,10 @@ public class MotorolaTypeIIDecoderState extends DecoderState
     private final MotorolaTypeIITrafficChannelManager mTrafficChannelManager;
     private final Bandplan mBandplan;
     private int mSystem;
+    private final int mConfiguredSite;
     private int mSite;
+    private int mSiteCandidate;
+    private int mOtherSiteGrantCount;
     private double mConnectTone;
     private int mMessageCount;
 
@@ -61,6 +64,7 @@ public class MotorolaTypeIIDecoderState extends DecoderState
                                       MotorolaTypeIITrafficChannelManager trafficChannelManager)
     {
         mBandplan = new Bandplan(config);
+        mConfiguredSite = config.getSite();
         mTrafficChannelManager = trafficChannelManager;
     }
 
@@ -85,11 +89,18 @@ public class MotorolaTypeIIDecoderState extends DecoderState
                 case DIGITAL_PRIVATE_CALL:
                     if(moto instanceof ChannelGrant channelGrant)
                     {
-                        processChannelGrant(channelGrant);
+                        if(isOtherSite())
+                        {
+                            mOtherSiteGrantCount++;
+                        }
+                        else
+                        {
+                            processChannelGrant(channelGrant);
+                        }
                     }
                     break;
                 case GROUP_UPDATE:
-                    if(moto instanceof GroupUpdate groupUpdate)
+                    if(moto instanceof GroupUpdate groupUpdate && !isOtherSite())
                     {
                         mTrafficChannelManager.processGroupUpdate(groupUpdate,
                             new MotorolaTypeIIChannel(groupUpdate.getChannelNumber(), mBandplan));
@@ -120,14 +131,14 @@ public class MotorolaTypeIIDecoderState extends DecoderState
 
                         if(!systemInformation.isAdjacentSite())
                         {
-                            mSite = systemInformation.getSite();
+                            siteAnnounced(systemInformation.getSite());
                         }
                     }
                     break;
                 case AMSS:
                     if(moto instanceof AutomaticMultipleSiteSelect amss)
                     {
-                        mSite = amss.getSite();
+                        siteAnnounced(amss.getSite());
                     }
                     break;
                 case NETWORK_STATUS:
@@ -144,6 +155,46 @@ public class MotorolaTypeIIDecoderState extends DecoderState
 
             //The control channel stays in the control state.  The call state is for the traffic channels.
             broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
+        }
+    }
+
+    /**
+     * Site that the control channel announces, or 0 when it has not announced one yet.
+     */
+    int getSite()
+    {
+        return mSite;
+    }
+
+    /**
+     * Indicates that a site is set for this channel and the control channel announces another one, so the calls on
+     * it are not followed.
+     */
+    boolean isOtherSite()
+    {
+        return mConfiguredSite != DecodeConfigMotorolaTypeII.SITE_ANY && mSite != 0 && mSite != mConfiguredSite;
+    }
+
+    /**
+     * Processes a site announcement.  The first one is used as it is.  After that, a different site has to be
+     * announced twice in a row before it replaces the current one, so that a single misread word can't switch the
+     * calls off or on.
+     * @param site announced by the control channel
+     */
+    private void siteAnnounced(int site)
+    {
+        if(site == mSite)
+        {
+            mSiteCandidate = 0;
+        }
+        else if(mSite == 0 || site == mSiteCandidate)
+        {
+            mSite = site;
+            mSiteCandidate = 0;
+        }
+        else
+        {
+            mSiteCandidate = site;
         }
     }
 
@@ -172,6 +223,16 @@ public class MotorolaTypeIIDecoderState extends DecoderState
         summary.section("Site");
         summary.field("System ID", mSystem != 0 ? String.format("%04X", mSystem) : null);
         summary.field("Site", mSite != 0 ? mSite : null);
+
+        if(mConfiguredSite != DecodeConfigMotorolaTypeII.SITE_ANY)
+        {
+            summary.field("Site Set For This Channel", mConfiguredSite);
+
+            if(isOtherSite())
+            {
+                summary.field("Calls Not Followed (Other Site)", mOtherSiteGrantCount);
+            }
+        }
         summary.field("Connect Tone", mConnectTone != 0 ? mConnectTone + " Hz" : null);
         summary.section("Messages");
         summary.field("Decoded", mMessageCount);
