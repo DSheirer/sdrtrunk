@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.p25.phase1.message.tsbk;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.edac.CRCP25;
 import io.github.dsheirer.edac.trellis.ViterbiDecoder_1_2_P25;
+import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1Interleave;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.isp.UnknownHarrisISPMessage;
@@ -134,6 +135,7 @@ import org.slf4j.LoggerFactory;
 public class TSBKMessageFactory
 {
     private final static Logger mLog = LoggerFactory.getLogger(TSBKMessageFactory.class);
+    private static final LoggingSuppressor LOGGING_SUPPRESSOR = new LoggingSuppressor(mLog);
     private static final ViterbiDecoder_1_2_P25 VITERBI_HALF_RATE_DECODER = new ViterbiDecoder_1_2_P25();
     public static final int CRC_FAIL = -1;
 
@@ -246,6 +248,25 @@ public class TSBKMessageFactory
         }
 
         int errors = message.getCorrectedBitCount();
+
+        //A protected TSBK can't be read, so it isn't parsed or acted on
+        if(TSBKMessage.isProtected(message))
+        {
+            TSBKMessage tsbk = new ProtectedTSBKMessage(direction, dataUnitID, message, nac, timestamp);
+
+            if(errors < 0)
+            {
+                tsbk.setValid(false);
+            }
+            else
+            {
+                LOGGING_SUPPRESSOR.info("protected", 1, "Protected mode TSBKs received - they aren't " +
+                        "decoded.  First one: " + tsbk);
+            }
+
+            return tsbk;
+        }
+
         Vendor vendor = TSBKMessage.getVendor(message);
         Opcode opcode = TSBKMessage.getOpcode(message, direction, vendor);
 
