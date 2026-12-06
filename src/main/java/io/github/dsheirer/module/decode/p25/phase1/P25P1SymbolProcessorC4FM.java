@@ -30,6 +30,14 @@ public class P25P1SymbolProcessorC4FM extends C4FMSymbolProcessor
     private static final float SYNC_THRESHOLD_DETECTED = 80;
     private static final float SYNC_THRESHOLD_OPTIMIZED = 100;
     private static final float SYNC_THRESHOLD_EQUALIZED = 100;
+    //Sample equalizer recalibration and loop gain while synchronized.  Testing against LSM recordings (and the C4FM
+    //recording) with injected noise: marginal sync detections in simulcast fades (4-9 sync bit errors) measured false
+    //balance corrections of 0.4-0.8 radians, and recalibrating with them skewed the constellation until subsequent
+    //sync detections slowly corrected it.  Only recalibrating for error free sync detections and a 0.2 loop gain for
+    //error free sync detections increased LSM valid messages 1.4% at 12 dB, 4.3% at 9 dB, 8% at 6 dB and 9.7% at 3 dB
+    //(in-band carrier to noise), with fewer invalid messages and no change without injected noise.
+    private static final int SYNC_RECALIBRATE_MAX_BIT_ERRORS = 0;
+    private static final float CLEAN_SYNC_LOOP_GAIN = 0.2f;
     private static final float SOFT_SYMBOL_QUADRANT_BOUNDARY = (float)(Math.PI / 2.0);
     private final int mPlusSymbolCount;
     private final int mMinusSymbolCount;
@@ -125,6 +133,18 @@ public class P25P1SymbolProcessorC4FM extends C4FMSymbolProcessor
     public float getSyncThresholdEqualized()
     {
         return SYNC_THRESHOLD_EQUALIZED;
+    }
+
+    @Override
+    public int getSyncRecalibrateMaxBitErrors()
+    {
+        return SYNC_RECALIBRATE_MAX_BIT_ERRORS;
+    }
+
+    @Override
+    public float getCleanSyncLoopGain()
+    {
+        return CLEAN_SYNC_LOOP_GAIN;
     }
 
     /**

@@ -272,6 +272,31 @@ public abstract class C4FMSymbolProcessor
     }
 
     /**
+     * Maximum bit errors in a detected sync pattern, while synchronized, for a balance correction that exceeds the
+     * recalibrate threshold to re-initialize the sample equalizer, applying the sync detection's balance, gain and
+     * timing corrections in full.  Sync detections with more bit errors apply their corrections through the loop gain,
+     * like any other sync detection while synchronized.  Marginal sync detections (ie in a simulcast or multipath fade)
+     * can measure large, false balance and gain corrections, and the re-initialization then skews the constellation
+     * until subsequent sync detections slowly correct it.  Default implementation imposes no limit.
+     * @return maximum sync pattern bit error count for a recalibration while synchronized.
+     */
+    public int getSyncRecalibrateMaxBitErrors()
+    {
+        return Integer.MAX_VALUE;
+    }
+
+    /**
+     * Sample equalizer loop gain for balance and gain corrections from a sync detection without sync pattern bit errors
+     * while synchronized.  Sync detections with bit errors use the default loop gain (0.05).  Default implementation
+     * returns the default loop gain.
+     * @return loop gain for an error free sync detection.
+     */
+    public float getCleanSyncLoopGain()
+    {
+        return SampleEqualizer.EQUALIZER_LOOP_GAIN;
+    }
+
+    /**
      * Number of symbols without a sync detection after which syncInactivityTimeout() is invoked.  Default is zero,
      * which disables the timeout.
      * @return timeout as a count of symbols, or zero to disable.
@@ -458,7 +483,7 @@ public abstract class C4FMSymbolProcessor
                     float softSymbolLag = mSampleEqualizer.getEqualizedSymbol(mBuffer[lagIntegral], mBuffer[lagIntegral + 1], lag - lagIntegral);
 
                     //Gardner symbol timing error detector using the half-symbol (lagging) sample between the previous and
-                    //current symbols.  A positive error means the symbol is sampled late, so the next sample is advanced.
+                    //current symbols.  A positive error means the symbol is sampled early, so the next sample is delayed.
                     double timingAdjustment = 0.0;
 
                     if(mSynchronized && getTimingTrackingGain() > 0)
@@ -1168,8 +1193,10 @@ public abstract class C4FMSymbolProcessor
 //                    "] Applying [" + DEBUG_DF.format(balanceCorrection * EQUALIZER_LOOP_GAIN) +
 //                    "] Synchronized [" + mSynchronized + "] " + correction);
 
-            //Re-initialize the equalizer any time the balance correction value exceeds the threshold.
-            if(mSynchronized && Math.abs(balanceCorrection) > EQUALIZER_RECALIBRATE_THRESHOLD)
+            //Re-initialize the equalizer when the balance correction value exceeds the threshold, but only for a sync
+            //detection with few enough bit errors (see getSyncRecalibrateMaxBitErrors()).
+            if(mSynchronized && Math.abs(balanceCorrection) > EQUALIZER_RECALIBRATE_THRESHOLD &&
+                    correction.getCorrectedBitCount() <= getSyncRecalibrateMaxBitErrors())
             {
                 reset();
             }
@@ -1178,9 +1205,9 @@ public abstract class C4FMSymbolProcessor
             //apply as new settings on initial sync detect or any time an excess balance correction is supplied.
             if(mSynchronized)
             {
-                mBalanceOptimized += (mBalance - mBalanceOptimized + balanceCorrection) * EQUALIZER_LOOP_GAIN;
-//                mBalanceOptimized = mBalance + (balanceCorrection * EQUALIZER_LOOP_GAIN);
-                mGain += (correction.getGainAdjustment() * EQUALIZER_LOOP_GAIN);
+                float loopGain = correction.getCorrectedBitCount() == 0 ? getCleanSyncLoopGain() : EQUALIZER_LOOP_GAIN;
+                mBalanceOptimized += (mBalance - mBalanceOptimized + balanceCorrection) * loopGain;
+                mGain += (correction.getGainAdjustment() * loopGain);
             }
             else
             {
