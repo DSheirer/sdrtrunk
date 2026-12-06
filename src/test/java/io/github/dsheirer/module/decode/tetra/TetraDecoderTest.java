@@ -103,7 +103,7 @@ public class TetraDecoderTest
         return messages;
     }
 
-    private static TetraModulator trunkedSignal(int frames)
+    static TetraModulator trunkedSignal(int frames)
     {
         TetraModulator modulator = new TetraModulator();
 

@@ -26,6 +26,7 @@ import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
+import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -70,6 +71,7 @@ public class DecodeConfigEDACS extends DecodeConfiguration
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS;
     private String mProVoiceVoiceMarker = PROVOICE_VOICE_MARKER_DEFAULT;
     private boolean mEsk = false;
+    private boolean mTrafficChannel = false;
 
     /**
      * Constructs an instance
@@ -278,10 +280,41 @@ public class DecodeConfigEDACS extends DecodeConfiguration
         mEsk = esk;
     }
 
+    /**
+     * Indicates if this is the configuration of a traffic channel, which the traffic channel manager creates for each
+     * call.  Not saved.
+     */
+    @JsonIgnore
+    public boolean isTrafficChannel()
+    {
+        return mTrafficChannel;
+    }
+
+    /**
+     * Marks this as the configuration of a traffic channel.
+     * @param trafficChannel true for a traffic channel
+     */
+    @JsonIgnore
+    public void setTrafficChannel(boolean trafficChannel)
+    {
+        mTrafficChannel = trafficChannel;
+    }
+
+    /**
+     * Channel specification with the channel filter of the decoder that runs on the channel.  A traffic channel that
+     * isn't ProVoice runs the NBFM decoder with its default configuration (see DecoderFactory), so it publishes that
+     * decoder's channel filter.  The control channel and a ProVoice traffic channel publish the EDACS decoder's.
+     */
     @JsonIgnore
     @Override
     public ChannelSpecification getChannelSpecification()
     {
-        return new ChannelSpecification(50000.0, 12500, 6000.0, 7000.0);
+        if(mTrafficChannel && mVoiceMode != VoiceMode.PROVOICE)
+        {
+            return new ChannelSpecification(50000.0, 12500, 6000.0, 7000.0,
+                new DecodeConfigNBFM().getChannelSpecification().getChannelFilter());
+        }
+
+        return new ChannelSpecification(50000.0, 12500, 6000.0, 7000.0, AbstractEDACSDecoder.getChannelFilter());
     }
 }
