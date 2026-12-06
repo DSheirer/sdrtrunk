@@ -71,7 +71,19 @@ public class VectorComplexOscillatorTest
     }
 
     /**
-     * Test: the SIMD lanes follow a frequency change, without a phase discontinuity at the change.
+     * Phase error at a frequency change: the difference between the rotation from the last sample before the change to
+     * the first sample after it, and one sample of rotation at the new frequency.
+     */
+    private static double changeError(ComplexSamples before, ComplexSamples after, double newFrequency)
+    {
+        int last = before.i().length - 1;
+        double step = Math.atan2(after.q()[0], after.i()[0]) - Math.atan2(before.q()[last], before.i()[last]);
+        return Math.abs(Math.IEEEremainder(step - 2.0 * Math.PI * newFrequency / SAMPLE_RATE, 2.0 * Math.PI));
+    }
+
+    /**
+     * Test: the SIMD lanes follow a frequency change, without a phase discontinuity at the change.  The first sample
+     * after the change is one sample of rotation at the new frequency from the last sample before it.
      */
     @Test
     void frequencyChangeIsPhaseContinuous()
@@ -82,11 +94,28 @@ public class VectorComplexOscillatorTest
         ComplexSamples after = oscillator.generateComplexSamples(BUFFER_SIZE, 0);
 
         assertTrue(rotationError(after, -300_000) < MAXIMUM_ERROR_RADIANS);
+        assertTrue(changeError(before, after, -300_000) < MAXIMUM_ERROR_RADIANS);
+    }
 
-        int last = before.i().length - 1;
-        double step = Math.atan2(after.q()[0], after.i()[0]) - Math.atan2(before.q()[last], before.i()[last]);
-        double error = Math.abs(Math.IEEEremainder(step, 2.0 * Math.PI));
-        assertTrue(error <= (2.0 * Math.PI * 600_000 / SAMPLE_RATE) * FloatVector.SPECIES_PREFERRED.length() + 0.001);
+    /**
+     * Test: a small frequency correction step, like the decoder's frequency error corrections, is phase continuous.
+     * The lanes were formerly rebuilt from the oldest sample of the last vector, which stepped the phase by the angle
+     * change times one less than the lane width.
+     */
+    @Test
+    void smallFrequencyChangeIsPhaseContinuous()
+    {
+        VectorComplexOscillator oscillator = new VectorComplexOscillator(6_250, SAMPLE_RATE);
+        ComplexSamples before = oscillator.generateComplexSamples(BUFFER_SIZE, 0);
+
+        for(double frequency: new double[]{6_253, 6_250, 6_040, 0, 6_250})
+        {
+            oscillator.setFrequency(frequency);
+            ComplexSamples after = oscillator.generateComplexSamples(BUFFER_SIZE, 0);
+            assertTrue(changeError(before, after, frequency) < 1e-5, "Phase step at change to " + frequency +
+                " Hz: " + changeError(before, after, frequency));
+            before = after;
+        }
     }
 
     /**

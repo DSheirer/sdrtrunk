@@ -33,8 +33,23 @@ public abstract class MixerAssembler
 {
     protected static final int BUFFER_SIZE = 2048;
 
+    /**
+     * Largest frequency change that is ramped across a buffer, instead of applied as a step.  This covers the channel
+     * frequency error corrections (10 Hz or less per interval).  Larger changes come from a tuner retune or PPM change,
+     * where the input moves as a step, so the mixer follows it as a step.
+     */
+    static final double MAXIMUM_RAMP_FREQUENCY_CHANGE = 50.0;
+
+    /**
+     * Length of each fixed frequency segment of a ramp.  This is a multiple of every SIMD lane width, as required by the
+     * vector oscillator.
+     */
+    static final int RAMP_SEGMENT_LENGTH = 64;
+
     private ComplexMixer mMixer = ComplexMixerFactory.getMixer(0, 0);
     private ComplexGain mGain;
+    private boolean mMixing;
+    private double mFrequency;
 
     /**
      * Constructs an instance.
@@ -51,6 +66,86 @@ public abstract class MixerAssembler
     protected ComplexMixer getMixer()
     {
         return mMixer;
+    }
+
+    /**
+     * Sets the mixer frequency, which takes effect with the next assembled buffer.  A small change, such as a channel
+     * frequency error correction, ramps linearly across that buffer, and a larger change applies as a step at its start.
+     * This should only be invoked on the thread that assembles buffers.
+     * @param frequency in hertz
+     */
+    public void setFrequency(double frequency)
+    {
+        mFrequency = frequency;
+    }
+
+    /**
+     * Mixes an assembled buffer to apply the mixer frequency.
+     *
+     * The mixer output stays phase continuous across frequency changes, but a step change of frequency still spreads
+     * the signal broadband, about 110 dB below it for a 3 Hz step.  That's only visible on a channel spectral display
+     * with a very strong signal, where each correction interval otherwise shows a rise of the noise floor.  Ramping the
+     * change across the buffer in short fixed frequency segments removes it.
+     *
+     * Mixing starts once the mixer has a frequency and doesn't stop if the frequency later returns to zero, since the
+     * oscillator then holds a fixed phase rotation and bypassing it would step the output phase.  Bypassing until the
+     * first frequency is set is continuous, since the oscillator starts at zero phase.
+     *
+     * @param buffer to mix
+     * @return mixed buffer, or the same buffer when the mixer isn't in use.
+     */
+    protected ComplexSamples mix(ComplexSamples buffer)
+    {
+        double current = mMixer.getFrequency();
+
+        if(mFrequency != current)
+        {
+            int length = buffer.i().length;
+
+            if(mMixing && Math.abs(mFrequency - current) <= MAXIMUM_RAMP_FREQUENCY_CHANGE &&
+                length % RAMP_SEGMENT_LENGTH == 0)
+            {
+                return ramp(buffer, current, mFrequency);
+            }
+
+            mMixer.setFrequency(mFrequency);
+        }
+
+        if(!mMixing && mMixer.hasFrequency())
+        {
+            mMixing = true;
+        }
+
+        return mMixing ? mMixer.mix(buffer) : buffer;
+    }
+
+    /**
+     * Mixes the buffer with the mixer frequency moving linearly from the start frequency to the end frequency, using
+     * short segments that each have a fixed frequency.
+     */
+    private ComplexSamples ramp(ComplexSamples buffer, double start, double end)
+    {
+        int length = buffer.i().length;
+        int segments = length / RAMP_SEGMENT_LENGTH;
+        float[] i = new float[length];
+        float[] q = new float[length];
+        float[] iSegment = new float[RAMP_SEGMENT_LENGTH];
+        float[] qSegment = new float[RAMP_SEGMENT_LENGTH];
+        float[] iMixed = new float[RAMP_SEGMENT_LENGTH];
+        float[] qMixed = new float[RAMP_SEGMENT_LENGTH];
+
+        for(int segment = 0; segment < segments; segment++)
+        {
+            int offset = segment * RAMP_SEGMENT_LENGTH;
+            mMixer.setFrequency(start + (end - start) * (segment + 1) / segments);
+            System.arraycopy(buffer.i(), offset, iSegment, 0, RAMP_SEGMENT_LENGTH);
+            System.arraycopy(buffer.q(), offset, qSegment, 0, RAMP_SEGMENT_LENGTH);
+            mMixer.mix(new ComplexSamples(iSegment, qSegment, 0), iMixed, qMixed);
+            System.arraycopy(iMixed, 0, i, offset, RAMP_SEGMENT_LENGTH);
+            System.arraycopy(qMixed, 0, q, offset, RAMP_SEGMENT_LENGTH);
+        }
+
+        return new ComplexSamples(i, q, buffer.timestamp());
     }
 
     protected ComplexGain getGain()
