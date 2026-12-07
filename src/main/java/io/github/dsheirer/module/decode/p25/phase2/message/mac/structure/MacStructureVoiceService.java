@@ -30,6 +30,10 @@ import io.github.dsheirer.module.decode.p25.reference.VoiceServiceOptions;
 public abstract class MacStructureVoiceService extends MacStructure implements IServiceOptionsProvider
 {
     private static final IntField SERVICE_OPTIONS = IntField.length8(OCTET_2_BIT_8);
+    /**
+     * Service options in octet 3, for the messages that carry Reserved and Length in octet 2.
+     */
+    protected static final IntField SERVICE_OPTIONS_OCTET_3 = IntField.length8(OCTET_3_BIT_16);
     private VoiceServiceOptions mServiceOptions;
 
     /**
@@ -44,13 +48,21 @@ public abstract class MacStructureVoiceService extends MacStructure implements I
     }
 
     /**
+     * Field that holds the service options: octet 2, unless the message carries Reserved and Length there.
+     */
+    protected IntField getServiceOptionsField()
+    {
+        return SERVICE_OPTIONS;
+    }
+
+    /**
      * Voice service options
      */
     public VoiceServiceOptions getServiceOptions()
     {
         if(mServiceOptions == null)
         {
-            mServiceOptions = new VoiceServiceOptions(getInt(SERVICE_OPTIONS));
+            mServiceOptions = new VoiceServiceOptions(getInt(getServiceOptionsField()));
         }
 
         return mServiceOptions;
