@@ -21,6 +21,7 @@ package io.github.dsheirer.gui.playlist.channel;
 
 import io.github.dsheirer.controller.channel.map.ChannelMap;
 import io.github.dsheirer.eventbus.MyEventBus;
+import io.github.dsheirer.gui.control.AccessibilityUtil;
 import io.github.dsheirer.gui.playlist.channelMap.ViewChannelMapEditorRequest;
 import io.github.dsheirer.gui.playlist.eventlog.EventLogConfigurationEditor;
 import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
@@ -68,6 +69,7 @@ public class MPT1327ConfigurationEditor extends ChannelConfigurationEditor
 {
     private final static Logger mLog = LoggerFactory.getLogger(MPT1327ConfigurationEditor.class);
     private TitledPane mDecoderPane;
+    private FMChannelBandwidthButton mBandwidthButton;
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
     private TitledPane mSourcePane;
@@ -119,6 +121,12 @@ public class MPT1327ConfigurationEditor extends ChannelConfigurationEditor
             mDecoderPane = new TitledPane();
             mDecoderPane.setText("Decoder: MPT-1327");
             mDecoderPane.setExpanded(true);
+            mDecoderPane.expandedProperty().addListener((observable, oldValue, newValue) -> {
+                if(newValue)
+                {
+                    getBandwidthButton().reselect();
+                }
+            });
 
             GridPane gridPane = new GridPane();
             gridPane.setPadding(new Insets(10,10,10,10));
@@ -156,10 +164,29 @@ public class MPT1327ConfigurationEditor extends ChannelConfigurationEditor
             GridPane.setConstraints(getCallTimeoutSpinner(), 3, 1);
             gridPane.getChildren().add(getCallTimeoutSpinner());
 
+            Label bandwidthLabel = new Label("Channel Bandwidth");
+            AccessibilityUtil.labelGroup(bandwidthLabel, getBandwidthButton());
+            GridPane.setHalignment(bandwidthLabel, HPos.RIGHT);
+            GridPane.setConstraints(bandwidthLabel, 0, 2);
+            gridPane.getChildren().add(bandwidthLabel);
+
+            GridPane.setConstraints(getBandwidthButton(), 1, 2, 3, 1);
+            gridPane.getChildren().add(getBandwidthButton());
+
             mDecoderPane.setContent(gridPane);
         }
 
         return mDecoderPane;
+    }
+
+    private FMChannelBandwidthButton getBandwidthButton()
+    {
+        if(mBandwidthButton == null)
+        {
+            mBandwidthButton = new FMChannelBandwidthButton(modifiedProperty());
+        }
+
+        return mBandwidthButton;
     }
 
     private TitledPane getEventLogPane()
@@ -330,6 +357,8 @@ public class MPT1327ConfigurationEditor extends ChannelConfigurationEditor
         getChannelMapComboBox().setDisable(config == null);
         getCallTimeoutSpinner().setDisable(config == null);
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
+        getBandwidthButton().setDisable(config == null);
+        getBandwidthButton().setBandwidth(config instanceof DecodeConfigMPT1327 mpt ? mpt.getBandwidth() : null);
 
         getChannelMapComboBox().getSelectionModel().select(null);
 
@@ -379,6 +408,7 @@ public class MPT1327ConfigurationEditor extends ChannelConfigurationEditor
 
         config.setCallTimeoutSeconds(getCallTimeoutSpinner().getValue());
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
+        config.setBandwidth(getBandwidthButton().getBandwidth());
 
         ChannelMap selected = getChannelMapComboBox().getSelectionModel().getSelectedItem();
 
