@@ -366,6 +366,43 @@ public class MutableIdentifierCollection extends IdentifierCollection implements
     }
 
     /**
+     * Removes the call target that a channel user message replaces.  When the incoming identifiers have a USER TO
+     * identifier, removes each USER TO identifier and each radio with role ANY that isn't among them, so that a
+     * previous call's target (eg a talkgroup, or a telephone interconnect call's "TEL:" and its role ANY radio) doesn't
+     * outlive the call on a channel that carries a different call next.  Identifiers that are among the incoming ones
+     * are left alone, so a repeated channel user message doesn't remove and re-add them.
+     *
+     * @param incoming identifiers of the channel user message, to be added to this collection after this call
+     */
+    public void removeReplacedCallTarget(Collection<Identifier> incoming)
+    {
+        //A target that isn't valid (eg a group address of 0) isn't added, so it doesn't replace anything either
+        if(incoming == null || incoming.stream().noneMatch(i -> isCallTarget(i) && i.isValid()))
+        {
+            return;
+        }
+
+        for(Identifier identifier: new ArrayList<>(mIdentifiers))
+        {
+            if((isCallTarget(identifier) || (identifier.getIdentifierClass() == IdentifierClass.USER &&
+                identifier.getForm() == Form.RADIO && identifier.getRole() == Role.ANY)) && !incoming.contains(identifier))
+            {
+                remove(identifier);
+            }
+        }
+    }
+
+    /**
+     * Indicates if the identifier is a call target: a USER TO identifier other than an encryption key or talker alias.
+     */
+    private static boolean isCallTarget(Identifier identifier)
+    {
+        return identifier != null && identifier.getIdentifierClass() == IdentifierClass.USER &&
+            identifier.getRole() == Role.TO && identifier.getForm() != Form.ENCRYPTION_KEY &&
+            identifier.getForm() != Form.TALKER_ALIAS;
+    }
+
+    /**
      * Implements the listener interface to receive notifications of identifier updates.  This allows an
      * identifier collection to maintain a synchronized state with a remote identifier collection.
      *

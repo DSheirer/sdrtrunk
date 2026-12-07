@@ -471,7 +471,9 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
      */
     private void updateChannelUserIdentifiers(LinkControlWord lcw, long timestamp, boolean isCallActivity)
     {
-        getIdentifierCollection().update(mPatchGroupManager.update(lcw.getIdentifiers(), timestamp));
+        List<Identifier> identifiers = mPatchGroupManager.update(lcw.getIdentifiers(), timestamp);
+        getIdentifierCollection().removeReplacedCallTarget(identifiers);
+        getIdentifierCollection().update(identifiers);
 
         if(isCallActivity)
         {
@@ -1097,6 +1099,9 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         //Remembers the talker for a talker alias that completes after the call ends
         mTalkerAliasTracker.callEnded();
         getIdentifierCollection().remove(IdentifierClass.USER, Role.FROM);
+        //A telephone interconnect call's radio (role ANY) stands in for the talker, so it goes too.  The call's TO
+        //stays, so the next transmission of the same call matches its event.
+        getIdentifierCollection().remove(IdentifierClass.USER, Form.RADIO, Role.ANY);
     }
 
     /**

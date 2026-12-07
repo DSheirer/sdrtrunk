@@ -134,6 +134,7 @@ import io.github.dsheirer.module.decode.p25.phase2.timeslot.AbstractVoiceTimeslo
 import io.github.dsheirer.module.decode.p25.phase2.timeslot.DatchTimeslot;
 import io.github.dsheirer.module.decode.p25.reference.VoiceServiceOptions;
 import io.github.dsheirer.protocol.Protocol;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.slf4j.Logger;
@@ -1153,6 +1154,8 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
         boolean inboundTalker = message.getDataUnitID().isSACCH() &&
                 message.getSuperframeSequence() == SuperframeSequence.SUPERFRAME_4;
 
+        List<Identifier> identifiers = new ArrayList<>();
+
         for(Identifier identifier : mac.getIdentifiers())
         {
             if(inboundTalker && identifier.getRole() == Role.FROM)
@@ -1160,9 +1163,12 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
                 continue;
             }
 
-            //Add to the identifier collection after filtering through the patch group manager
-            getIdentifierCollection().update(mPatchGroupManager.update(identifier, message.getTimestamp()));
+            //Filter through the patch group manager
+            identifiers.add(mPatchGroupManager.update(identifier, message.getTimestamp()));
         }
+
+        getIdentifierCollection().removeReplacedCallTarget(identifiers);
+        getIdentifierCollection().update(identifiers);
 
         if(message.getMacPduType() == MacPduType.MAC_3_IDLE || message.getMacPduType() == MacPduType.MAC_6_HANGTIME)
         {

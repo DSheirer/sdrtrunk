@@ -36,6 +36,8 @@ import io.github.dsheirer.playlist.PlaylistManager;
  import org.slf4j.Logger;
  import org.slf4j.LoggerFactory;
  import org.controlsfx.control.ToggleSwitch;
+import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
+import javafx.scene.control.Tooltip;
 
  /**
   * OpenMHz calls API configuration editor
@@ -48,6 +50,7 @@ import io.github.dsheirer.playlist.PlaylistManager;
      private TextField mApiKeyTextField;
      private TextField mHostTextField;
      private GridPane mEditorPane;
+     private ToggleSwitch mIncludeInterconnectToggleSwitch;
 
      /**
       * Constructs an instance
@@ -67,6 +70,7 @@ import io.github.dsheirer.playlist.PlaylistManager;
          getApiKeyTextField().setDisable(item == null);
          getHostTextField().setDisable(item == null);
          getMaxAgeTextField().setDisable(item == null);
+         getIncludeInterconnectToggleSwitch().setDisable(item == null);
 
          if(item != null)
          {
@@ -74,6 +78,7 @@ import io.github.dsheirer.playlist.PlaylistManager;
              getApiKeyTextField().setText(item.getApiKey());
              getHostTextField().setText(item.getHost());
              getMaxAgeTextField().set((int)(item.getMaximumRecordingAge() / 1000));
+             getIncludeInterconnectToggleSwitch().setSelected(item.isIncludeTelephoneInterconnect());
          }
          else
          {
@@ -81,6 +86,7 @@ import io.github.dsheirer.playlist.PlaylistManager;
              getApiKeyTextField().setText(null);
              getHostTextField().setText(null);
              getMaxAgeTextField().set(0);
+             getIncludeInterconnectToggleSwitch().setSelected(false);
          }
 
          modifiedProperty().set(false);
@@ -100,6 +106,7 @@ import io.github.dsheirer.playlist.PlaylistManager;
              getItem().setHost(getHostTextField().getText());
              getItem().setApiKey(getApiKeyTextField().getText());
              getItem().setMaximumRecordingAge(getMaxAgeTextField().get() * 1000);
+             getItem().setIncludeTelephoneInterconnect(getIncludeInterconnectToggleSwitch().isSelected());
          }
 
          super.save();
@@ -177,9 +184,42 @@ import io.github.dsheirer.playlist.PlaylistManager;
              GridPane.setConstraints(getMaxAgeTextField(), 1, row);
              mEditorPane.getChildren().add(getMaxAgeTextField());
 
+             Label includeInterconnectLabel = new Label("Upload Telephone Interconnect");
+             includeInterconnectLabel.setLabelFor(getIncludeInterconnectToggleSwitch());
+             includeInterconnectLabel.setTooltip(getIncludeInterconnectTooltip());
+             GridPane.setHalignment(includeInterconnectLabel, HPos.RIGHT);
+             GridPane.setConstraints(includeInterconnectLabel, 0, ++row);
+             mEditorPane.getChildren().add(includeInterconnectLabel);
+
+             GridPane.setConstraints(getIncludeInterconnectToggleSwitch(), 1, row);
+             mEditorPane.getChildren().add(getIncludeInterconnectToggleSwitch());
+
          }
 
          return mEditorPane;
+     }
+
+     private ToggleSwitch getIncludeInterconnectToggleSwitch()
+     {
+         if(mIncludeInterconnectToggleSwitch == null)
+         {
+             mIncludeInterconnectToggleSwitch = new AccessibleToggleSwitch();
+             mIncludeInterconnectToggleSwitch.setDisable(true);
+             mIncludeInterconnectToggleSwitch.setTooltip(getIncludeInterconnectTooltip());
+             mIncludeInterconnectToggleSwitch.selectedProperty()
+                 .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+         }
+
+         return mIncludeInterconnectToggleSwitch;
+     }
+
+     private static Tooltip getIncludeInterconnectTooltip()
+     {
+         Tooltip tooltip = new Tooltip("Upload telephone interconnect calls (a radio talking to a telephone). They have " +
+             "no talkgroup, so they are uploaded with talkgroup 0 and the radio as the source. Off by default.");
+         tooltip.setWrapText(true);
+         tooltip.setMaxWidth(420);
+         return tooltip;
      }
 
      private IntegerTextField getMaxAgeTextField()
