@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.p25.phase2.message.mac;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.edac.CRCP25;
+import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AcknowledgeResponseFNEAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AcknowledgeResponseFNEExtended;
@@ -73,6 +74,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.Network
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.NullAvoidZeroBiasInformation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.NullInformation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.PowerControlSignalQuality;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.ProtectedMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.PushToTalk;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.QueuedResponse;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.RadioUnitMonitorCommandAbbreviated;
@@ -161,6 +163,7 @@ public class MacMessageFactory
     public static final int DEFAULT_MAC_STRUCTURE_INDEX = 8;
 
     private final static Logger mLog = LoggerFactory.getLogger(MacMessageFactory.class);
+    private static final LoggingSuppressor LOGGING_SUPPRESSOR = new LoggingSuppressor(mLog);
 
     /**
      * Indicates if the message passes the CRC check for the data unit (FACCH, SACCH or LCCH).
@@ -213,6 +216,25 @@ public class MacMessageFactory
         {
             MacMessage mac = new MacMessage(timeslot, dataUnitID, message, timestamp, new MacStructureFailedPDUCRC(message, 0));
             mac.setValid(false);
+            messages.add(mac);
+            return messages;
+        }
+
+        //Receivers that don't support the protection method discard protected MAC PDUs (TIA-102.BBAD-A 4.3).  The
+        //header and trailer are clear, so the PDU is kept as one message for the message log, but its contents aren't
+        //parsed.
+        if(MacMessage.isProtected(message))
+        {
+            MacMessage mac = new MacMessage(timeslot, dataUnitID, message, timestamp,
+                    new ProtectedMacStructure(message, DEFAULT_MAC_STRUCTURE_INDEX));
+
+            if(nac > 0)
+            {
+                mac.setNAC(nac);
+            }
+
+            LOGGING_SUPPRESSOR.info("protected", 1, "Protected (encrypted) MAC PDUs received - they aren't " +
+                    "decoded.  First one: " + mac);
             messages.add(mac);
             return messages;
         }
