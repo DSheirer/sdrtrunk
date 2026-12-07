@@ -128,6 +128,18 @@ public class LCMessageFactoryTest
         return message;
     }
 
+    /**
+     * 77-bit embedded full link control whose 5-bit checksum leaves the residual, as BPTC delivers it with the
+     * corrected bit count (-1 when BPTC can't correct it).
+     */
+    private static CorrectedBinaryMessage embeddedLc(int[] data, int residual, int correctedBitCount)
+    {
+        CorrectedBinaryMessage message = embeddedLc(data);
+        message.setInt(message.getInt(CHECKSUM_5) ^ residual, CHECKSUM_5);
+        message.setCorrectedBitCount(correctedBitCount);
+        return message;
+    }
+
     //Standard group voice channel user: FLCO 0, FID 0, service options 0, group 0x001234, source 0x56789A
     private static int[] groupVoice()
     {
@@ -245,5 +257,36 @@ public class LCMessageFactoryTest
         assertEquals(0x123456, flagged.getTargetRadio().getValue());
         assertEquals(0x789ABC, flagged.getSourceRadio().getValue());
         assertTrue(flagged.getServiceOptions().isEncrypted());
+    }
+
+    /**
+     * An alternate (ie RAS) embedded link control residual is learned from clean words: valid from its second sighting.
+     */
+    @Test
+    public void cleanEmbeddedResidualIsLearned()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(false));
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 0), 0L, 0, false).isValid(),
+            "First sighting of an alternate residual should be invalid");
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 0), 1L, 0, false).isValid(),
+            "Second clean sighting of an alternate residual should be valid");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 2), 2L, 0, false).isValid(),
+            "A learned residual should not pass a word that BPTC corrected");
+    }
+
+    /**
+     * Corrupted embedded link control, whether BPTC corrected it or couldn't, doesn't teach the mask manager its
+     * residual, so a repeated residual from corrupted words doesn't pass.
+     */
+    @Test
+    public void corruptedEmbeddedResidualIsNotLearned()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(false));
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 2), 0L, 0, false).isValid());
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, -1), 1L, 0, false).isValid());
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 1), 2L, 0, false).isValid(),
+            "A residual seen only on corrupted words should not pass a corrected word");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 0), 3L, 0, false).isValid(),
+            "A residual seen only on corrupted words should not pass a clean word on its first sighting");
     }
 }
