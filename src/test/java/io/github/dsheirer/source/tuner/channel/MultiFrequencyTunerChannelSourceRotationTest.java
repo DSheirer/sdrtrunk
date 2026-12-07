@@ -20,6 +20,7 @@ package io.github.dsheirer.source.tuner.channel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -30,6 +31,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -56,6 +59,7 @@ public class MultiFrequencyTunerChannelSourceRotationTest
     private class TestSource extends TunerChannelSource
     {
         private final double mSampleRate;
+        private volatile Listener<ComplexSamples> mListener;
 
         TestSource(long frequency, double sampleRate)
         {
@@ -116,6 +120,7 @@ public class MultiFrequencyTunerChannelSourceRotationTest
         @Override
         public void setListener(Listener<ComplexSamples> complexSamplesListener)
         {
+            mListener = complexSamplesListener;
         }
 
         @Override
@@ -246,7 +251,64 @@ public class MultiFrequencyTunerChannelSourceRotationTest
         }
 
         assertEquals(List.of("start " + FREQUENCY_A, "rate 51200.0", "start " + FREQUENCY_C), mLog);
+        assertFalse(mSampleRateEvents.get(0).isChannelFiltered(), "multiple frequency source claimed the filter");
         assertEquals(51200.0, source.getSampleRate());
         source.stop();
+    }
+
+    /**
+     * The consumer isn't thread safe, so the rate change waits for a delivery still in progress from the outgoing
+     * source.
+     */
+    @Test
+    void rateChangeWaitsForDeliveryInProgress() throws Exception
+    {
+        TestSource initial = new TestSource(FREQUENCY_A, 50000.0);
+        TestMultiFrequencySource source = start(initial, List.of(FREQUENCY_A, FREQUENCY_B));
+        source.addNextSource(new TestSource(FREQUENCY_B, 51200.0));
+
+        CountDownLatch deliveryEntered = new CountDownLatch(1);
+        CountDownLatch releaseDelivery = new CountDownLatch(1);
+        source.setListener(samples -> {
+            deliveryEntered.countDown();
+            await(releaseDelivery);
+        });
+
+        //The outgoing source's dispatcher is still inside the consumer
+        Thread delivery = new Thread(() -> initial.mListener.receive(null));
+        delivery.start();
+        assertTrue(deliveryEntered.await(5, TimeUnit.SECONDS));
+
+        Thread rotation = new Thread(() -> {
+            try
+            {
+                rotate(source);
+            }
+            catch(Exception e)
+            {
+                throw new RuntimeException(e);
+            }
+        });
+        rotation.start();
+        Thread.sleep(200);
+        assertEquals(List.of("start " + FREQUENCY_A), mLog, "rate change overlapped the delivery");
+
+        releaseDelivery.countDown();
+        rotation.join(5000);
+        delivery.join(5000);
+        assertEquals(List.of("start " + FREQUENCY_A, "rate 51200.0", "start " + FREQUENCY_B), mLog);
+        source.stop();
+    }
+
+    private static void await(CountDownLatch latch)
+    {
+        try
+        {
+            latch.await(10, TimeUnit.SECONDS);
+        }
+        catch(InterruptedException ie)
+        {
+            Thread.currentThread().interrupt();
+        }
     }
 }

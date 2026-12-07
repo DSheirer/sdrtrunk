@@ -158,8 +158,8 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
 
                 //The next source can come from a tuner with a different channel sample rate, and the processing chain
                 //sends the rate only at startup, so tell the consumer before the samples start.  The consumer isn't
-                //thread safe, so wait for the outgoing source to finish delivering.  Not channel filtered, to match
-                //isChannelFiltered().
+                //thread safe, so don't overlap a delivery still in progress from the outgoing source.  Not channel
+                //filtered, to match isChannelFiltered().
                 SourceEvent sampleRateChange = SourceEvent.sampleRateChange(mTunerChannelSource.getSampleRate(),
                     false, "Frequency Rotation");
                 mComplexSamplesListener.runExclusively(() -> broadcastConsumerSourceEvent(sampleRateChange));
@@ -347,9 +347,9 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
     }
 
     /**
-     * Always false, even when the current tuner channel source applies the channel filter.  The consumer is told only
-     * once, at startup, and a frequency rotation replaces the source with one that may not filter, so the consumer
-     * keeps its own filter.
+     * Always false, even when the current tuner channel source applies the channel filter.  A frequency rotation
+     * replaces the source with one that may not filter, so the consumer keeps its own filter, and the sample rate
+     * change sent on each rotation is unfiltered too.
      */
     @Override
     public boolean isChannelFiltered()
