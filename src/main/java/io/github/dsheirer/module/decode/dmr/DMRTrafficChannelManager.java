@@ -31,6 +31,7 @@ import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest
 import io.github.dsheirer.health.CallOutcome;
 import io.github.dsheirer.health.CallOutcomes;
 import io.github.dsheirer.health.HealthRegistry;
+import io.github.dsheirer.identifier.ITimeslotIdentifier;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
@@ -386,6 +387,30 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
     }
 
     /**
+     * Copy of the identifier collection with its timeslot identifiers (DMR talkgroups) tagged with the timeslot.  The
+     * copy is at timeslot 0 like the original grant collection.
+     * @param identifierCollection to copy
+     * @param timeslot of the granted channel (1 or 2)
+     * @return copy, or the original collection when the timeslot isn't 1 or 2
+     */
+    static IdentifierCollection tagTimeslot(IdentifierCollection identifierCollection, int timeslot)
+    {
+        if(identifierCollection == null || timeslot <= 0)
+        {
+            return identifierCollection;
+        }
+
+        List<Identifier> identifiers = new ArrayList<>();
+
+        for(Identifier identifier: identifierCollection.getIdentifiers())
+        {
+            identifiers.add(ITimeslotIdentifier.tag(identifier, timeslot));
+        }
+
+        return new IdentifierCollection(identifiers);
+    }
+
+    /**
      * Processes channel grants to allocate traffic channels and track overall channel usage.  Generates
      * decode events for each new channel that is allocated.
      */
@@ -394,6 +419,11 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
     {
         //Apply the stored talker alias for the radio, learned from the radio's earlier calls
         identifierCollection = mTalkerAliasManager.enrich(identifierCollection);
+
+        //Tag the granted talkgroup with the granted channel's timeslot, so that the grant event and any alias lookup use
+        //aliases limited to that timeslot.  The collection itself stays at timeslot 0: it's passed to the traffic
+        //channel, which must not apply it to one of its timeslots.
+        identifierCollection = tagTimeslot(identifierCollection, channel.getTimeslot());
 
         mLock.lock();
 

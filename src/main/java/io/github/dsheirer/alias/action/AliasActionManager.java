@@ -28,6 +28,11 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.IMessageListener;
 import io.github.dsheirer.module.Module;
+import io.github.dsheirer.module.decode.dmr.channel.DMRChannel;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.ConnectPlusDataChannelGrant;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.ConnectPlusVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.grant.ChannelGrant;
 import io.github.dsheirer.sample.Listener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,10 +63,12 @@ public class AliasActionManager extends Module implements IMessageListener, List
         {
             List<Identifier> identifiers = message.getIdentifiers();
 
+            int timeslot = getAliasTimeslot(message);
+
             for(Identifier identifier: identifiers)
             {
-                //Tag DMR talkgroups with the message's timeslot so that aliases limited to a timeslot match
-                List<Alias> aliases = mAliasList.getAliases(ITimeslotIdentifier.tag(identifier, message.getTimeslot()));
+                //Tag DMR talkgroups with the call's timeslot so that aliases limited to a timeslot match
+                List<Alias> aliases = mAliasList.getAliases(ITimeslotIdentifier.tag(identifier, timeslot));
 
                 for(Alias alias: aliases)
                 {
@@ -102,5 +109,37 @@ public class AliasActionManager extends Module implements IMessageListener, List
     public Listener<IMessage> getMessageListener()
     {
         return this;
+    }
+
+    /**
+     * Timeslot of the call that the message's talkgroups belong to, for matching aliases limited to a timeslot.  A DMR
+     * CSBK is sent on the control channel's timeslot: a channel grant's talkgroup belongs to the granted channel's
+     * timeslot, and the other CSBKs aren't tied to a call timeslot, so they match only aliases for any timeslot.
+     * @param message with identifiers
+     * @return timeslot, or 0 for any timeslot
+     */
+    private static int getAliasTimeslot(IMessage message)
+    {
+        if(message instanceof CSBKMessage)
+        {
+            DMRChannel channel = null;
+
+            if(message instanceof ChannelGrant grant)
+            {
+                channel = grant.getChannel();
+            }
+            else if(message instanceof ConnectPlusDataChannelGrant grant)
+            {
+                channel = grant.getChannel();
+            }
+            else if(message instanceof ConnectPlusVoiceChannelUser user)
+            {
+                channel = user.getChannel();
+            }
+
+            return channel != null ? channel.getTimeslot() : 0;
+        }
+
+        return message.getTimeslot();
     }
 }

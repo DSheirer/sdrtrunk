@@ -570,7 +570,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         {
             PlottableDecodeEvent plottableDecodeEvent = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, packet.getTimestamp())
                     .channel(getCurrentChannel())
-                    .identifiers(getMergedIdentifierCollection(packet.getIdentifiers()))
+                    .identifiers(getMergedIdentifierCollection(packet.getIdentifiers(), getTimeslot()))
                     .protocol(Protocol.LRRP)
                     .location(geoPosition)
                     .build();
@@ -920,7 +920,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                     if(hasTrafficChannelManager())
                     {
-                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
+                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers(), 0);
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
                             csbk.getTimestamp(), csbk.isEncrypted());
                     }
@@ -960,7 +960,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                     {
                         if(update.hasTimeslot1())
                         {
-                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
                             mic.remove(IdentifierClass.USER);
                             mic.update(update.getChannelTS1());
                             mic.update(update.getTalkgroupTS1());
@@ -969,7 +969,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                         }
                         if(update.hasTimeslot2())
                         {
-                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
                             mic.remove(IdentifierClass.USER);
                             mic.update(update.getChannelTS2());
                             mic.update(update.getTalkgroupTS2());
@@ -992,7 +992,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                     {
                         if(update.hasChannel1Timeslot1())
                         {
-                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
                             mic.remove(IdentifierClass.USER);
                             mic.update(update.getChannel1TS1());
                             mic.update(update.getTalkgroupCH1TS1());
@@ -1002,7 +1002,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                         if(update.hasChannel1Timeslot2())
                         {
-                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
                             mic.remove(IdentifierClass.USER);
                             mic.update(update.getChannel1TS2());
                             mic.update(update.getTalkgroupCH1TS2());
@@ -1012,7 +1012,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                         if(update.hasChannel2Timeslot1())
                         {
-                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
                             mic.remove(IdentifierClass.USER);
                             mic.update(update.getChannel2TS1());
                             mic.update(update.getTalkgroupCH2TS1());
@@ -1022,7 +1022,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                         if(update.hasChannel2Timeslot2())
                         {
-                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
                             mic.remove(IdentifierClass.USER);
                             mic.update(update.getChannel2TS2());
                             mic.update(update.getTalkgroupCH2TS2());
@@ -1045,7 +1045,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                     if(hasTrafficChannelManager())
                     {
-                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
+                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers(), 0);
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
                             csbk.getTimestamp(), csbk.isEncrypted());
                     }
@@ -1084,7 +1084,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                     if(hasTrafficChannelManager())
                     {
-                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
+                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers(), 0);
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
                             csbk.getTimestamp(), csbk.isEncrypted());
                     }
@@ -1125,11 +1125,13 @@ public class DMRDecoderState extends TimeslotDecoderState
      * Creates a copy of the current identifier collection, removes any USER class identifiers and loads the identifiers
      * argument values into the collection.
      * @param identifiers to load into the collection.
+     * @param timeslot for the collection: this decoder's timeslot for events on this timeslot, or 0 for a channel grant,
+     * whose collection is passed to the traffic channel and must not be applied to a timeslot of the traffic channel.
      * @return copy identifier collection.
      */
-    private IdentifierCollection getMergedIdentifierCollection(List<Identifier> identifiers)
+    private IdentifierCollection getMergedIdentifierCollection(List<Identifier> identifiers, int timeslot)
     {
-        MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot());
+        MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), timeslot);
         mic.remove(IdentifierClass.USER);
         mic.update(identifiers);
         return mic;

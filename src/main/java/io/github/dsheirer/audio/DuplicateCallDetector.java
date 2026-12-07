@@ -209,7 +209,7 @@ public class DuplicateCallDetector implements Listener<AudioSegment>
         }
 
         /**
-         * Indicates if the audio segments are from different timeslots of the same channel.
+         * Indicates if the audio segments are from different timeslots of the same channel frequency.
          */
         private static boolean isOtherTimeslotOfSameChannel(AudioSegment segment1, AudioSegment segment2)
         {
@@ -219,12 +219,14 @@ public class DuplicateCallDetector implements Listener<AudioSegment>
                 return false;
             }
 
-            Identifier channel1 = segment1.getIdentifierCollection()
-                .getIdentifier(IdentifierClass.CONFIGURATION, Form.CHANNEL, Role.ANY);
-            Identifier channel2 = segment2.getIdentifierCollection()
-                .getIdentifier(IdentifierClass.CONFIGURATION, Form.CHANNEL, Role.ANY);
+            //Compare the channel frequency, not the channel name: every trunked traffic channel of a system has the same
+            //name, so calls on different frequencies would look like the two timeslots of one channel.
+            Identifier frequency1 = segment1.getIdentifierCollection()
+                .getIdentifier(IdentifierClass.CONFIGURATION, Form.CHANNEL_FREQUENCY, Role.ANY);
+            Identifier frequency2 = segment2.getIdentifierCollection()
+                .getIdentifier(IdentifierClass.CONFIGURATION, Form.CHANNEL_FREQUENCY, Role.ANY);
 
-            return channel1 != null && channel2 != null && Objects.equals(channel1.getValue(), channel2.getValue());
+            return frequency1 != null && frequency2 != null && Objects.equals(frequency1.getValue(), frequency2.getValue());
         }
 
         /**
