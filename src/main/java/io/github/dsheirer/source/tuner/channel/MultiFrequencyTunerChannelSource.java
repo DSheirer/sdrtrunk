@@ -147,7 +147,7 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
     {
         if(mStarted)
         {
-            Source source = mTunerManager.getSource(nextChannel, mChannelSpecification, mPreferredTuner, mThreadName);
+            Source source = getSource(nextChannel);
 
             if(source instanceof TunerChannelSource)
             {
@@ -155,6 +155,15 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
                 mTunerChannelSource.setSourceEventListener(mConsumerSourceEventAdapter);
                 mTunerChannelSource.setListener(mComplexSamplesListener);
                 mTunerChannelSource.addHeartbeatListener(mHeartbeatListener);
+
+                //The next source can come from a tuner with a different channel sample rate, and the processing chain
+                //sends the rate only at startup, so tell the consumer before the samples start.  The consumer isn't
+                //thread safe, so wait for the outgoing source to finish delivering.  Not channel filtered, to match
+                //isChannelFiltered().
+                SourceEvent sampleRateChange = SourceEvent.sampleRateChange(mTunerChannelSource.getSampleRate(),
+                    false, "Frequency Rotation");
+                mComplexSamplesListener.runExclusively(() -> broadcastConsumerSourceEvent(sampleRateChange));
+
                 mTunerChannelSource.start();
                 mTunerChannel = nextChannel;
                 mChangingChannels.set(false);
@@ -170,6 +179,16 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
                 ThreadPool.SCHEDULED.schedule(() -> getNextSource(getTunerChannel(getNextFrequency())), 500, TimeUnit.MILLISECONDS);
             }
         }
+    }
+
+    /**
+     * Obtains a tuner channel source for the channel from the tuner manager.
+     * @param tunerChannel to source
+     * @return source, or null if no tuner can provide the channel
+     */
+    Source getSource(TunerChannel tunerChannel)
+    {
+        return mTunerManager.getSource(tunerChannel, mChannelSpecification, mPreferredTuner, mThreadName);
     }
 
     @Override

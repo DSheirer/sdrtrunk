@@ -46,6 +46,25 @@ public class SerializedListener<T> implements Listener<T>
     }
 
     /**
+     * Runs the task once no other thread is delivering to the listener, so that the task, such as reconfiguring the
+     * listener, doesn't overlap a delivery.
+     * @param task to run
+     */
+    public void runExclusively(Runnable task)
+    {
+        mLock.lock();
+
+        try
+        {
+            task.run();
+        }
+        finally
+        {
+            mLock.unlock();
+        }
+    }
+
+    /**
      * Delivers the element to the listener once no other thread is delivering to the listener.
      * @param t element to deliver
      */

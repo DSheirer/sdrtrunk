@@ -182,7 +182,7 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
     {
         mChannelFrequencyErrorManager.start();
 
-        //Broadcast current frequency and sample rate so consumer can configure correctly
+        //Broadcast current frequency so consumer can configure correctly.  The processing chain sends the sample rate.
         broadcastConsumerSourceEvent(SourceEvent.frequencyChange(this, getFrequency(), "Startup"));
         broadcastProducerSourceEvent(SourceEvent.startSampleStreamRequest(this,
             mStartTimestamp > 0 ? mStartTimestamp : System.currentTimeMillis()));
