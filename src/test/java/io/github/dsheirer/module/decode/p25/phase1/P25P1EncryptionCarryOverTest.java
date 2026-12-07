@@ -27,20 +27,27 @@ import io.github.dsheirer.channel.state.SingleChannelState;
 import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.channel.state.StateMachine;
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.IdentifierClass;
+import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
 import io.github.dsheirer.module.decode.p25.audio.P25P1AudioModule;
 import io.github.dsheirer.module.decode.p25.phase1.message.hdu.HDUMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.hdu.HeaderData;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.LinkControlOpcode;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.LinkControlWord;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasBlock1;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.l3harris.LCHarrisTalkerAliasComplete;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.standard.LCGroupVoiceChannelUser;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.EncryptionSyncParameters;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU2Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.tdu.TDULCMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tdu.TDUMessage;
+import io.github.dsheirer.module.decode.p25.reference.Vendor;
 import io.github.dsheirer.sample.Broadcaster;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -413,6 +420,164 @@ public class P25P1EncryptionCarryOverTest
     }
 
     /**
+     * The channel heartbeat, without expiring the fade timeout.  The end timeout is expired, since it's only set when
+     * the channel starts, so a channel that has run for more than 2 s resets at the first heartbeat in the FADE state.
+     */
+    private void heartbeat()
+    {
+        stateMachine().setEndTimeout(0);
+        mChannelState.getHeartbeatListener().receive(null);
+    }
+
+    /**
+     * L3Harris talker alias block 1 link control
+     */
+    private static LinkControlWord harrisTalkerAliasBlock1()
+    {
+        CorrectedBinaryMessage lc = new CorrectedBinaryMessage(72);
+        lc.set(1); //Not the standard vendor
+        lc.load(2, 6, LinkControlOpcode.L3HARRIS_TALKER_ALIAS_BLOCK_1.getCode());
+        lc.load(8, 8, Vendor.HARRIS.getValue());
+        return new LCHarrisTalkerAliasBlock1(lc);
+    }
+
+    /**
+     * Reassembled L3Harris talker alias, as the message processor sends it after the last alias block.
+     */
+    private LCHarrisTalkerAliasComplete harrisTalkerAlias(String alias)
+    {
+        CorrectedBinaryMessage lc = new CorrectedBinaryMessage(72);
+        byte[] bytes = alias.getBytes();
+
+        for(int x = 0; x < 7; x++)
+        {
+            lc.load(16 + x * 8, 8, x < bytes.length ? bytes[x] : ' ');
+        }
+
+        return new LCHarrisTalkerAliasComplete(lc, null, null, null, mTimestamp);
+    }
+
+    /**
+     * Talker alias of the last call event for the radio, or null
+     */
+    private Object eventTalkerAlias(int radio)
+    {
+        Object alias = null;
+
+        for(IDecodeEvent event: mEvents)
+        {
+            Identifier<?> from = event.getIdentifierCollection().getFromIdentifier();
+
+            if(from != null && from.getValue().equals(radio))
+            {
+                Identifier<?> talkerAlias = event.getIdentifierCollection().getIdentifier(IdentifierClass.USER,
+                    Form.TALKER_ALIAS, Role.FROM);
+                alias = talkerAlias != null ? talkerAlias.getValue() : null;
+            }
+        }
+
+        return alias;
+    }
+
+    /**
+     * An L3Harris talker alias that completes in the terminators after a call is added to that call's event.
+     */
+    private void talkerAliasAfterTerminator(int algorithm, boolean linkControlEncrypted)
+    {
+        transmission(RADIO_A, algorithm, linkControlEncrypted, true, false);
+        receive(new TestTDULC(RADIO_A, mTimestamp));
+        heartbeat();
+        //The terminators that follow carry the alias blocks, not the talker
+        receive(new TestTDULC(harrisTalkerAliasBlock1(), mTimestamp));
+        heartbeat();
+        receive(harrisTalkerAlias("MEDIC12"));
+        assertEquals("MEDIC12", eventTalkerAlias(RADIO_A), "A call event talker alias, events: " + eventTypes());
+    }
+
+    @Test
+    public void encryptedTalkerAliasAfterTerminator()
+    {
+        talkerAliasAfterTerminator(AES_256, true);
+    }
+
+    @Test
+    public void clearTalkerAliasAfterTerminator()
+    {
+        talkerAliasAfterTerminator(CLEAR, false);
+    }
+
+    @Test
+    public void trafficChannelEncryptedTalkerAliasAfterTerminator()
+    {
+        setup(Channel.ChannelType.TRAFFIC);
+        talkerAliasAfterTerminator(AES_256, true);
+    }
+
+    /**
+     * Encrypted talker A, then the terminators, then clear talker B: B's audio plays and B's call isn't encrypted.
+     */
+    @Test
+    public void encryptedTerminatorsThenClear()
+    {
+        transmission(RADIO_A, AES_256, true, true, false);
+        receive(new TestTDULC(RADIO_A, mTimestamp));
+        heartbeat();
+        receive(new TestTDULC(RADIO_A, mTimestamp));
+        assertEquals(0, frames(), "A audio");
+        transmission(RADIO_B, CLEAR, false, true, true);
+        assertEquals(TRANSMISSION_FRAMES, frames(), "B audio");
+        assertFalse(mSegments.get(mSegments.size() - 1).isEncrypted(), "B audio segment encrypted flag");
+    }
+
+    /**
+     * Encrypted talker A, then clear talker B without a header, whose first LDU1 carries no channel user link control:
+     * the channel doesn't fade (and reset at the heartbeat) until B's state is known, and B's audio plays.
+     */
+    @Test
+    public void encryptedThenClearFirstLinkControlNotChannelUser()
+    {
+        transmission(RADIO_A, AES_256, true, true, false);
+        receive(new TestTDULC(RADIO_A, mTimestamp));
+        assertEquals(0, frames(), "A audio");
+        receive(new TestLDU1(harrisTalkerAliasBlock1(), mTimestamp));
+        heartbeat();
+        assertEquals(State.ENCRYPTED, state(), "State before B's state is known");
+        receive(new TestLDU2(CLEAR, mTimestamp));
+        transmission(RADIO_B, CLEAR, false, false, true);
+        assertEquals(2 * 9 + TRANSMISSION_FRAMES, frames(), "B audio, including the first LDU1 and LDU2");
+    }
+
+    /**
+     * Encrypted talker A, then the channel fades on its timeout during the terminators, a terminator returns it to
+     * ACTIVE, and clear talker B follows: B's audio plays, with or without a header.
+     */
+    private void encryptedFadeTimeoutDuringTerminatorsThenClear(boolean header)
+    {
+        transmission(RADIO_A, AES_256, true, true, false);
+        receive(new TestTDULC(RADIO_A, mTimestamp));
+        fade();
+        receive(new TestTDULC(RADIO_A, mTimestamp));
+        heartbeat();
+        assertEquals(State.ACTIVE, state(), "State after the terminators");
+        assertEquals(0, frames(), "A audio");
+        transmission(RADIO_B, CLEAR, false, header, true);
+        assertEquals(TRANSMISSION_FRAMES, frames(), "B audio");
+        assertFalse(mSegments.get(mSegments.size() - 1).isEncrypted(), "B audio segment encrypted flag");
+    }
+
+    @Test
+    public void encryptedFadeTimeoutDuringTerminatorsThenClear()
+    {
+        encryptedFadeTimeoutDuringTerminatorsThenClear(true);
+    }
+
+    @Test
+    public void encryptedFadeTimeoutDuringTerminatorsThenClearWithoutHeader()
+    {
+        encryptedFadeTimeoutDuringTerminatorsThenClear(false);
+    }
+
+    /**
      * Call event types, each with its FROM radio
      */
     private List<String> eventTypes()
@@ -475,6 +640,16 @@ public class P25P1EncryptionCarryOverTest
             mLinkControlWord.setValid(true);
         }
 
+        /**
+         * Terminator with the link control
+         */
+        TestTDULC(LinkControlWord linkControlWord, long timestamp)
+        {
+            super(new CorrectedBinaryMessage(288), NAC, timestamp);
+            mLinkControlWord = linkControlWord;
+            mLinkControlWord.setValid(true);
+        }
+
         @Override
         public LinkControlWord getLinkControlWord()
         {
@@ -508,6 +683,16 @@ public class P25P1EncryptionCarryOverTest
             lc.load(32, 16, TALKGROUP);
             lc.load(48, 24, radio);
             mLinkControlWord = new LCGroupVoiceChannelUser(lc, timestamp, false);
+            mLinkControlWord.setValid(true);
+        }
+
+        /**
+         * LDU1 with the link control
+         */
+        TestLDU1(LinkControlWord linkControlWord, long timestamp)
+        {
+            super(new CorrectedBinaryMessage(1568), NAC, timestamp);
+            mLinkControlWord = linkControlWord;
             mLinkControlWord.setValid(true);
         }
 
