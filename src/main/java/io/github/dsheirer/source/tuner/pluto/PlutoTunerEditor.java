@@ -771,7 +771,11 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                 config.setQuadratureTracking(controller.isQuadratureTracking());
                 config.setRfDcTracking(controller.isRfDcTracking());
                 config.setBasebandDcTracking(controller.isBasebandDcTracking());
-                config.setReferencePpm(controller.getReferencePpm());
+                //Saved only once it's been set here, so that the Pluto's own (fw_setenv) correction isn't overwritten
+                if(controller.isReferencePpmSet())
+                {
+                    config.setReferencePpm(controller.getReferencePpm());
+                }
                 config.setBufferSampleCount(controller.getBufferSampleCount());
                 config.setKernelBufferCount(controller.getKernelBufferCount());
             }

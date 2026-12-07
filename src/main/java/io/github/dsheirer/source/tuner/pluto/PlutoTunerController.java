@@ -132,6 +132,8 @@ public class PlutoTunerController extends TunerController
     //time means that the device has stopped, such as when it's unplugged.
     private static final int CONTEXT_TIMEOUT_MILLISECONDS = 3000;
     private static final long STREAM_STOP_TIMEOUT_MILLISECONDS = 4000;
+    //How long a stream thread that didn't stop in time is waited for before its buffer and context are closed
+    private static final long LINGERING_STREAM_TIMEOUT_MILLISECONDS = 30_000;
     private static final double USABLE_BANDWIDTH_PERCENT = 0.85;
 
     private final int mBus;
@@ -150,6 +152,11 @@ public class PlutoTunerController extends TunerController
     private List<PlutoGainMode> mGainModes = List.of();
     private final PlutoGainMode[] mGainMode = new PlutoGainMode[2];
     private final int[] mGain = {GAIN_DEFAULT, GAIN_DEFAULT};
+    //Last gain read from each receiver, for readers that can't wait for the lock
+    private volatile double mCurrentGainRx1 = Double.NaN;
+    private volatile double mCurrentGainRx2 = Double.NaN;
+    //Highest manual gain of the band that the manual gain was last written for (0 = none yet)
+    private int mGainBandMaximum;
     private PlutoPortMode mPortMode = PlutoPortMode.DEFAULT;
     private long mMinimumTunableFrequency = MINIMUM_TUNABLE_FREQUENCY_HZ;
     private long mMaximumTunableFrequency = MAXIMUM_TUNABLE_FREQUENCY_HZ;
@@ -163,12 +170,21 @@ public class PlutoTunerController extends TunerController
     private long mReferenceNominal = NOMINAL_REFERENCE_HZ;
     private IioRange mReferenceRange;
     private double mReferencePpm;
+    //True once sdrtrunk has set the crystal correction (from the configuration or the editor).  Until then the Pluto's
+    //own xo_correction, such as one saved with fw_setenv, is left alone and isn't saved to the configuration.
+    private boolean mReferencePpmSet;
     private int mBufferSampleCount = BUFFER_SIZE_DEFAULT;
     private int mKernelBufferCount = KERNEL_BUFFER_COUNT_DEFAULT;
     private volatile float mSamplesPerMillisecond = 0.0f;
-    private volatile boolean mStreaming;
+    //Token of the current stream, or null when not streaming.  Each stream thread runs while its own token is current,
+    //so that a thread of a stopped stream can't stop or fail a newer stream.
+    private volatile Object mStreamToken;
     private IioBuffer mBuffer;
     private Thread mStreamThread;
+    //Stream thread that didn't stop in time, still inside libiio, and its sample buffer: neither its buffer nor the
+    //context may be destroyed until it exits.
+    private Thread mLingeringStreamThread;
+    private IioBuffer mLingeringBuffer;
     private volatile PlutoPort2TunerController mPort2;
     private final PlutoStreamMonitor mStreamMonitor;
 
@@ -217,7 +233,13 @@ public class PlutoTunerController extends TunerController
         catch(SourceException e)
         {
             //The Pluto's USB link sometimes fails the first transfers after it was idle or another program just closed
-            //it (libiio reports a broken pipe or a timeout).  A fresh context nearly always works.
+            //it (libiio reports a broken pipe, a timeout or an I/O error).  A fresh context nearly always works.  Other
+            //failures, such as a missing driver, no matching Pluto or an unsupported libiio, don't go away on a retry.
+            if(!isTransientUsbError(e))
+            {
+                throw e;
+            }
+
             mLog.warn("PlutoSDR didn't start (" + e.getMessage() + ") - retrying with a new USB connection");
 
             try
@@ -232,6 +254,28 @@ public class PlutoTunerController extends TunerController
 
             startOnce();
         }
+    }
+
+    /**
+     * Indicates if a failure was a USB transfer error that a new libiio context can clear: a broken pipe, a timeout or
+     * an I/O error, reported by libiio as an errno value.
+     */
+    static boolean isTransientUsbError(Throwable failure)
+    {
+        for(Throwable cause = failure; cause != null; cause = cause.getCause())
+        {
+            if(cause instanceof IioException iioException)
+            {
+                return switch(iioException.code())
+                {
+                    //EIO, EPIPE, ETIMEDOUT (110 on linux, 138 on windows, 60 on macOS)
+                    case 5, 32, 110, 138, 60 -> true;
+                    default -> false;
+                };
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -304,6 +348,7 @@ public class PlutoTunerController extends TunerController
             mSampleRate = null;
             mGainMode[0] = null;
             mGainMode[1] = null;
+            mGainBandMaximum = 0;
             mPortMode = PlutoPortMode.DEFAULT;
 
             setSampleRate(PlutoSampleRate.getClosest(mSampleRates, PlutoSampleRate.DEFAULT.getRate()));
@@ -361,6 +406,13 @@ public class PlutoTunerController extends TunerController
      */
     private void closeContext()
     {
+        //A stream thread that is still inside libiio would crash the JVM if its context were destroyed now
+        boolean lingering = !reapLingeringStream(0);
+        Thread lingeringThread = mLingeringStreamThread;
+        IioBuffer lingeringBuffer = mLingeringBuffer;
+        mLingeringStreamThread = null;
+        mLingeringBuffer = null;
+
         IioContext context = mContext;
         mContext = null;
         mPhy = null;
@@ -368,6 +420,59 @@ public class PlutoTunerController extends TunerController
         mReceiveDevice = null;
         Arrays.fill(mReceivers, null);
         Arrays.fill(mStreamChannels, null);
+
+        if(lingering)
+        {
+            mLog.warn("PlutoSDR stream thread is still stopping - its USB connection will be closed when it exits");
+            ThreadPool.CACHED.execute(() -> closeWhenStopped(lingeringThread, lingeringBuffer, context));
+        }
+        else if(context != null)
+        {
+            closeQuietly(null, context);
+        }
+    }
+
+    /**
+     * Waits for a stream thread that didn't stop in time, then closes its sample buffer and the context.  If it
+     * never exits, both are left open: destroying them under the thread would crash the JVM.
+     */
+    private static void closeWhenStopped(Thread thread, IioBuffer buffer, IioContext context)
+    {
+        try
+        {
+            thread.join(LINGERING_STREAM_TIMEOUT_MILLISECONDS);
+        }
+        catch(InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+        }
+
+        if(thread.isAlive())
+        {
+            mLog.error("PlutoSDR stream thread is stuck in libiio - leaving its USB connection open.  Unplug the " +
+                    "PlutoSDR or restart sdrtrunk to release it.");
+            return;
+        }
+
+        closeQuietly(buffer, context);
+    }
+
+    /**
+     * Closes a sample buffer and then a context, either of which can be null, logging errors.
+     */
+    private static void closeQuietly(IioBuffer buffer, IioContext context)
+    {
+        if(buffer != null)
+        {
+            try
+            {
+                buffer.close();
+            }
+            catch(RuntimeException e)
+            {
+                mLog.error("Error closing PlutoSDR sample buffer", e);
+            }
+        }
 
         if(context != null)
         {
@@ -380,6 +485,46 @@ public class PlutoTunerController extends TunerController
                 mLog.error("Error closing PlutoSDR libiio context", e);
             }
         }
+    }
+
+    /**
+     * Closes the sample buffer of a stream thread that didn't stop in time, once that thread has exited.  Called with
+     * the lock held.
+     * @param waitMilliseconds to wait for the thread, or 0 to check without waiting
+     * @return true when no earlier stream thread is still running
+     */
+    private boolean reapLingeringStream(long waitMilliseconds)
+    {
+        Thread thread = mLingeringStreamThread;
+
+        if(thread == null)
+        {
+            return true;
+        }
+
+        if(thread.isAlive() && waitMilliseconds > 0)
+        {
+            try
+            {
+                thread.join(waitMilliseconds);
+            }
+            catch(InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        if(thread.isAlive())
+        {
+            return false;
+        }
+
+        mLog.info("PlutoSDR stream thread that was slow to stop has exited - closing its sample buffer");
+        closeQuietly(mLingeringBuffer, null);
+        mLingeringStreamThread = null;
+        mLingeringBuffer = null;
+        disableChannels();
+        return true;
     }
 
     /**
@@ -550,6 +695,7 @@ public class PlutoTunerController extends TunerController
         mReferenceRange = null;
         mReferenceNominal = NOMINAL_REFERENCE_HZ;
         mReferencePpm = 0;
+        mReferencePpmSet = false;
 
         try
         {
@@ -651,7 +797,8 @@ public class PlutoTunerController extends TunerController
         setRfBandwidth(bandwidth);
         config.setRfBandwidth(bandwidth);
 
-        if(isReferenceCorrectionAvailable() && config.getReferencePpm() != mReferencePpm)
+        //A configuration that has never set the crystal correction (null) leaves the Pluto's own correction alone
+        if(isReferenceCorrectionAvailable() && config.getReferencePpm() != null)
         {
             double[] range = getReferencePpmRange();
             double ppm = Math.clamp(config.getReferencePpm(), range[0], range[1]);
@@ -735,6 +882,7 @@ public class PlutoTunerController extends TunerController
             if(mLocalOscillator != null)
             {
                 mLocalOscillator.writeLong(ATTRIBUTE_FREQUENCY, frequency);
+                updateManualGainForBand(frequency);
             }
         }
         catch(IioException e)
@@ -933,7 +1081,7 @@ public class PlutoTunerController extends TunerController
                 throw new SourceException("Can't change PlutoSDR ports while channels are active");
             }
 
-            boolean streaming = mStreaming;
+            boolean streaming = isStreaming();
 
             if(streaming)
             {
@@ -1116,6 +1264,42 @@ public class PlutoTunerController extends TunerController
     }
 
     /**
+     * Writes the manual gain of the receivers in manual mode again when a retune moves into a band with a different
+     * gain maximum, so that a gain that was capped in one band isn't left capped (or left above the maximum) in the
+     * next.  Called with the lock held, after the local oscillator moved.
+     * @param frequency of the local oscillator
+     */
+    private void updateManualGainForBand(long frequency)
+    {
+        int maximum = getMaximumGain(frequency);
+
+        if(maximum == mGainBandMaximum)
+        {
+            return;
+        }
+
+        mGainBandMaximum = maximum;
+
+        for(int receiver = 0; receiver < mReceivers.length; receiver++)
+        {
+            IioChannel channel = mReceivers[receiver];
+
+            if(channel != null && mGainMode[receiver] == PlutoGainMode.MANUAL)
+            {
+                try
+                {
+                    channel.writeDouble(ATTRIBUTE_GAIN, Math.min(mGain[receiver], maximum));
+                }
+                catch(IioException e)
+                {
+                    mLog.warn("PlutoSDR [" + getSerial() + "] - couldn't reapply the RX" + (receiver + 1) +
+                            " manual gain of " + mGain[receiver] + " dB after a retune - " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /**
      * Highest manual gain of the AD9361 standard gain table at a local oscillator frequency (ADI driver documentation:
      * 73 dB from 70 to 1300 MHz, 71 dB from 1300 to 4000 MHz, 62 dB from 4000 to 6000 MHz).
      */
@@ -1191,17 +1375,34 @@ public class PlutoTunerController extends TunerController
     }
 
     /**
-     * Current gain of a receiver as reported by the AD9363, which the AGC modes change continuously.
+     * Current gain of a receiver as reported by the AD9363, which the AGC modes change continuously.  This doesn't
+     * wait for the controller lock, which is held while the stream stops or restarts and while the crystal correction
+     * steps: when the lock is busy, the last gain read is returned instead.  It reads the device over USB, so call it
+     * off the JavaFX thread.
      * @return gain in dB, or NaN when it can't be read
      */
     public double readCurrentGain(int receiver)
     {
-        getLock().lock();
+        if(!getLock().tryLock())
+        {
+            return getLastGain(receiver);
+        }
 
         try
         {
             IioChannel channel = mReceivers[receiver];
-            return channel != null ? channel.readDouble(ATTRIBUTE_GAIN) : Double.NaN;
+            double gain = channel != null ? channel.readDouble(ATTRIBUTE_GAIN) : Double.NaN;
+
+            if(receiver == 0)
+            {
+                mCurrentGainRx1 = gain;
+            }
+            else
+            {
+                mCurrentGainRx2 = gain;
+            }
+
+            return gain;
         }
         catch(IioException e)
         {
@@ -1211,6 +1412,15 @@ public class PlutoTunerController extends TunerController
         {
             getLock().unlock();
         }
+    }
+
+    /**
+     * Last gain read from a receiver by {@link #readCurrentGain(int)}, without accessing the device.
+     * @return gain in dB, or NaN when it hasn't been read
+     */
+    public double getLastGain(int receiver)
+    {
+        return receiver == 0 ? mCurrentGainRx1 : mCurrentGainRx2;
     }
 
     // ---------------------------------------------------------------------------------------------------- advanced
@@ -1456,6 +1666,15 @@ public class PlutoTunerController extends TunerController
     }
 
     /**
+     * Indicates if sdrtrunk has set the crystal correction, from the configuration or the editor.  When it hasn't,
+     * the Pluto is using its own correction, which isn't saved to the configuration.
+     */
+    public boolean isReferencePpmSet()
+    {
+        return mReferencePpmSet;
+    }
+
+    /**
      * Range of the crystal correction that can be set, in PPM: {minimum, maximum}, or null when the correction isn't
      * available.  The driver's xo_correction_available window is centered on the current value, but its width is
      * set by the clock-accuracy of the Pluto's devicetree (200 PPM on most, 0.5 PPM on some firmware), which limits
@@ -1510,6 +1729,9 @@ public class PlutoTunerController extends TunerController
                 throw new SourceException(String.format("This PlutoSDR accepts a crystal correction of %.2f to " +
                         "%.2f PPM.  Use the PPM setting under Frequency Correction instead.", limits[0], limits[1]));
             }
+
+            //From here the Pluto's correction is sdrtrunk's, even if stepping stops part way
+            mReferencePpmSet = true;
 
             long target = getReferenceFrequency(ppm, mReferenceNominal);
 
@@ -1630,7 +1852,7 @@ public class PlutoTunerController extends TunerController
 
         try
         {
-            boolean streaming = mStreaming;
+            boolean streaming = isStreaming();
 
             if(streaming)
             {
@@ -1734,7 +1956,7 @@ public class PlutoTunerController extends TunerController
         boolean wanted = mContext != null && (hasBufferListeners() ||
                 (mPortMode == PlutoPortMode.BOTH && port2 != null && port2.hasBufferListeners()));
 
-        if(wanted && !mStreaming)
+        if(wanted && !isStreaming())
         {
             try
             {
@@ -1745,7 +1967,7 @@ public class PlutoTunerController extends TunerController
                 mLog.error("Error starting streaming on PlutoSDR tuner", se);
             }
         }
-        else if(!wanted && mStreaming)
+        else if(!wanted && isStreaming())
         {
             stopStream();
         }
@@ -1770,6 +1992,12 @@ public class PlutoTunerController extends TunerController
      */
     private void startStream() throws SourceException
     {
+        //libiio allows one buffer per device: an earlier stream's buffer must be closed first
+        if(!reapLingeringStream(STREAM_STOP_TIMEOUT_MILLISECONDS))
+        {
+            throw new SourceException("PlutoSDR's previous sample stream hasn't stopped yet");
+        }
+
         IioBuffer buffer = null;
         PlutoPortMode mode = mPortMode;
         int[] channels = getStreamChannelIndexes(mode);
@@ -1845,10 +2073,12 @@ public class PlutoTunerController extends TunerController
         mStreamMonitor.start(mode.getReceiverCount(), getCurrentSampleRate(), overflowDetection);
 
         IioBuffer streamBuffer = buffer;
+        IioDevice receiveDevice = mReceiveDevice;
+        Object token = new Object();
         mBuffer = streamBuffer;
-        mStreaming = true;
-        mStreamThread = new Thread(() -> stream(streamBuffer, mode, overflowDetection), "sdrtrunk PlutoSDR " +
-                getSerial());
+        mStreamToken = token;
+        mStreamThread = new Thread(() -> stream(token, streamBuffer, receiveDevice, mode, overflowDetection),
+                "sdrtrunk PlutoSDR " + getSerial());
         mStreamThread.setDaemon(true);
         mStreamThread.setPriority(Thread.MAX_PRIORITY);
         mStreamThread.start();
@@ -1880,7 +2110,7 @@ public class PlutoTunerController extends TunerController
     {
         Thread thread = mStreamThread;
         IioBuffer buffer = mBuffer;
-        mStreaming = false;
+        mStreamToken = null;
         mStreamThread = null;
         mBuffer = null;
         mStreamMonitor.stop();
@@ -1902,20 +2132,31 @@ public class PlutoTunerController extends TunerController
             }
         }
 
+        if(thread != null && thread != Thread.currentThread() && thread.isAlive())
+        {
+            //Neither the buffer nor the context can be destroyed while the thread might still be using them: they're
+            //closed once it exits (reapLingeringStream, or closeContext)
+            mLog.warn("PlutoSDR stream thread didn't stop within " + STREAM_STOP_TIMEOUT_MILLISECONDS +
+                    " ms - leaving its sample buffer open until it does");
+            mLingeringStreamThread = thread;
+            mLingeringBuffer = buffer;
+            return;
+        }
+
         if(buffer != null)
         {
-            if(thread == null || !thread.isAlive())
-            {
-                buffer.close();
-            }
-            else
-            {
-                //The buffer can't be destroyed while the thread might still be using it
-                mLog.warn("PlutoSDR stream thread didn't stop - leaving its sample buffer open");
-            }
+            closeQuietly(buffer, null);
         }
 
         disableChannels();
+    }
+
+    /**
+     * Indicates if the sample stream is running.
+     */
+    private boolean isStreaming()
+    {
+        return mStreamToken != null;
     }
 
     /**
@@ -1942,11 +2183,14 @@ public class PlutoTunerController extends TunerController
     /**
      * Receives samples on the stream thread and dispatches them to the buffer listeners of the ports until the stream is
      * stopped or fails.  A failure, such as when the device is unplugged, is reported as a tuner error.
+     * @param token of this stream: the thread runs while it's the current stream token
      * @param buffer to refill
+     * @param receiveDevice that owns the buffer
      * @param mode of the stream
      * @param overflowDetection true when the DMA overflow flag can be read
      */
-    private void stream(IioBuffer buffer, PlutoPortMode mode, boolean overflowDetection)
+    private void stream(Object token, IioBuffer buffer, IioDevice receiveDevice, PlutoPortMode mode,
+                        boolean overflowDetection)
     {
         int valuesPerSample = mode.getReceiverCount() * 2;
         short[] samples = new short[mBufferSampleCount * valuesPerSample];
@@ -1954,7 +2198,7 @@ public class PlutoTunerController extends TunerController
         long nextOverflowCheck = System.nanoTime() + OVERFLOW_CHECK_INTERVAL_NANOSECONDS;
         boolean checkOverflow = overflowDetection;
 
-        while(mStreaming)
+        while(mStreamToken == token)
         {
             try
             {
@@ -1986,12 +2230,13 @@ public class PlutoTunerController extends TunerController
                 if(checkOverflow && System.nanoTime() >= nextOverflowCheck)
                 {
                     nextOverflowCheck = System.nanoTime() + OVERFLOW_CHECK_INTERVAL_NANOSECONDS;
-                    checkOverflow = checkOverflow();
+                    checkOverflow = checkOverflow(receiveDevice);
                 }
             }
             catch(IioException e)
             {
-                if(mStreaming)
+                //A refill that fails because this stream was stopped (cancelled) isn't an error
+                if(mStreamToken == token)
                 {
                     //ETIMEDOUT: 110 on linux, 138 on windows, 60 on macOS
                     if(e.code() == 110 || e.code() == 138 || e.code() == 60)
@@ -2015,7 +2260,13 @@ public class PlutoTunerController extends TunerController
             String message = "PlutoSDR sample stream stopped - " + failure;
             mLog.error(message);
             //Reported from another thread, since reporting the error stops the tuner, which waits for this thread
-            ThreadPool.CACHED.execute(() -> setErrorMessage(message));
+            ThreadPool.CACHED.execute(() -> {
+                //Not when the stream was stopped, or replaced by a newer stream, in the meantime
+                if(mStreamToken == token)
+                {
+                    setErrorMessage(message);
+                }
+            });
         }
     }
 
@@ -2023,16 +2274,16 @@ public class PlutoTunerController extends TunerController
      * Reads and clears the DMA overflow flag on the stream thread.
      * @return false when the flag can no longer be read
      */
-    private boolean checkOverflow()
+    private boolean checkOverflow(IioDevice receiveDevice)
     {
         try
         {
-            int status = mReceiveDevice.readRegister(DMA_STATUS_REGISTER);
+            int status = receiveDevice.readRegister(DMA_STATUS_REGISTER);
 
             if((status & DMA_OVERFLOW) != 0)
             {
                 mStreamMonitor.overflow();
-                mReceiveDevice.writeRegister(DMA_STATUS_REGISTER, DMA_OVERFLOW);
+                receiveDevice.writeRegister(DMA_STATUS_REGISTER, DMA_OVERFLOW);
             }
 
             return true;

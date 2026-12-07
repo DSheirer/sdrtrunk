@@ -120,6 +120,20 @@ public class PlutoPort2TunerEditor extends TunerEditor<PlutoPort2Tuner, PlutoPor
         return null;
     }
 
+    /**
+     * Auto-PPM runs on port 1 only: both ports share one frequency correction, and decoders on both ports adjusting
+     * it would fight each other.
+     */
+    @Override
+    protected void updateTuningControls()
+    {
+        super.updateTuningControls();
+        getAutoPPMCheckBox().setSelected(false);
+        getAutoPPMCheckBox().setDisable(true);
+        getAutoPPMCheckBox().setTooltip(new Tooltip("Both ports share one PPM correction, so auto-PPM runs on port " +
+                "1 only.  Its correction applies to both ports."));
+    }
+
     @Override
     protected void tunerStatusUpdated()
     {

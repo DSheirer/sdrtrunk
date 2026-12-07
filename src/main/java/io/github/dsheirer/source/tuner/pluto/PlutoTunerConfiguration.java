@@ -20,6 +20,7 @@
 package io.github.dsheirer.source.tuner.pluto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
@@ -41,7 +42,7 @@ public class PlutoTunerConfiguration extends TunerConfiguration
     private boolean mRfDcTracking = true;
     private boolean mBasebandDcTracking = true;
     private String mRfPort;
-    private double mReferencePpm;
+    private Double mReferencePpm; //null = never set: the Pluto keeps its own (fw_setenv) xo_correction
     private int mBufferSampleCount = PlutoTunerController.BUFFER_SIZE_DEFAULT;
     private int mKernelBufferCount = PlutoTunerController.KERNEL_BUFFER_COUNT_DEFAULT;
 
@@ -256,15 +257,22 @@ public class PlutoTunerConfiguration extends TunerConfiguration
     }
 
     /**
-     * Reference clock (crystal) correction in PPM.
+     * Reference clock (crystal) correction in PPM, or null when it has never been set in sdrtrunk.  Null leaves the
+     * Pluto's own xo_correction (such as one saved in its firmware environment with fw_setenv) as it is, which a
+     * value of 0 would reset to the nominal 40 MHz.
      */
     @JacksonXmlProperty(isAttribute = true, localName = "reference_ppm")
-    public double getReferencePpm()
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public Double getReferencePpm()
     {
         return mReferencePpm;
     }
 
-    public void setReferencePpm(double ppm)
+    /**
+     * Sets the reference clock (crystal) correction in PPM.
+     * @param ppm correction, or null to leave the Pluto's own correction as it is
+     */
+    public void setReferencePpm(Double ppm)
     {
         mReferencePpm = ppm;
     }

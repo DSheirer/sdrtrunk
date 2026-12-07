@@ -345,15 +345,31 @@ public class TunerManager implements IDiscoveredTunerStatusListener
      */
     private void updatePlutoPort2(DiscoveredTuner discoveredTuner)
     {
-        if(!(discoveredTuner instanceof DiscoveredUSBTuner port1) || port1.getTunerClass() != TunerClass.PLUTOSDR ||
-           !mDiscoveredTunerModel.hasTuner(port1))
+        if(!(discoveredTuner instanceof DiscoveredUSBTuner port1) || port1.getTunerClass() != TunerClass.PLUTOSDR)
         {
             return;
         }
 
-        DiscoveredTuner port2 = mDiscoveredTunerModel.getDiscoveredTuner(DiscoveredPlutoPort2Tuner.getId(port1));
-        boolean wanted = port1.getTunerStatus() == TunerStatus.ENABLED && port1.getTuner() instanceof PlutoTuner pluto &&
-                pluto.getController().getPortMode() == PlutoPortMode.BOTH;
+        boolean inModel = mDiscoveredTunerModel.hasTuner(port1);
+        DiscoveredTuner existing = mDiscoveredTunerModel.getDiscoveredTuner(DiscoveredPlutoPort2Tuner.getId(port1));
+        DiscoveredPlutoPort2Tuner port2 = existing instanceof DiscoveredPlutoPort2Tuner tuner ? tuner : null;
+
+        if(port2 != null && port2.getPort1() != port1)
+        {
+            //Port 2 of another instance of this PlutoSDR (the same ID): a stale one, left from before an unplug, is
+            //removed when the current port 1 updates.  An update from a port 1 that was removed leaves it alone.
+            if(!inModel)
+            {
+                return;
+            }
+
+            removePlutoPort2(port2);
+            port2 = null;
+        }
+
+        //Port 1 is removed from the model before it stops (USB unplug), so its port 2 is removed as well
+        boolean wanted = inModel && port1.getTunerStatus() == TunerStatus.ENABLED &&
+                port1.getTuner() instanceof PlutoTuner pluto && pluto.getController().getPortMode() == PlutoPortMode.BOTH;
 
         if(wanted && port2 == null)
         {
@@ -362,9 +378,17 @@ public class TunerManager implements IDiscoveredTunerStatusListener
         }
         else if(!wanted && port2 != null)
         {
-            port2.stop();
-            mDiscoveredTunerModel.removeDiscoveredTuner(port2);
+            removePlutoPort2(port2);
         }
+    }
+
+    /**
+     * Stops and removes the port 2 tuner of a PlutoSDR.
+     */
+    private void removePlutoPort2(DiscoveredPlutoPort2Tuner port2)
+    {
+        port2.removeTunerStatusListener(this);
+        mDiscoveredTunerModel.removeDiscoveredTuner(port2);
     }
 
     /**
@@ -831,6 +855,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener
                 if(removed != null)
                 {
                     mLog.info("Tuner Unplugged: " + removed.getId());
+                    //A PlutoSDR's port 2 tuner isn't a USB tuner of its own: remove it with port 1
+                    updatePlutoPort2(removed);
                 }
             }
             catch(Exception e)

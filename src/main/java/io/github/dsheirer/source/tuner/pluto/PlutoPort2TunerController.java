@@ -108,7 +108,8 @@ public class PlutoPort2TunerController extends TunerController
 
     /**
      * Applies the port 2 settings.  The frequency, frequency correction and sample rate are port 1's, so only the
-     * frequency limits and the auto-PPM setting are taken from the configuration.
+     * frequency limits are taken from the configuration.  Auto-PPM stays off on port 2: both ports share one
+     * correction, and decoders on both ports correcting it would fight each other, so it runs on port 1 only.
      */
     @Override
     public void apply(TunerConfiguration config) throws SourceException
@@ -127,7 +128,8 @@ public class PlutoPort2TunerController extends TunerController
                 setMaximumFrequency(Math.min(config.getMaximumFrequency(), mPort1.getMaximumTunableFrequency()));
             }
 
-            getTunerFrequencyErrorManager().setEnabled(config.getAutoPPMCorrectionEnabled());
+            getTunerFrequencyErrorManager().setEnabled(false);
+            config.setAutoPPMCorrectionEnabled(false);
             config.setFrequency(mPort1.getFrequency());
             config.setFrequencyCorrection(mPort1.getFrequencyCorrection());
             sync(mPort1.getFrequency(), mPort1.getFrequencyCorrection(), mPort1.getCurrentSampleRate());

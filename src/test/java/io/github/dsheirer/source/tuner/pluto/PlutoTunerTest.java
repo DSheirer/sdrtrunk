@@ -36,6 +36,7 @@ import io.github.dsheirer.source.tuner.TunerFactory;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioContextInfo;
+import io.github.dsheirer.source.tuner.pluto.libiio.IioException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -278,6 +279,58 @@ class PlutoTunerTest
         assertEquals(39_999_520L, PlutoTunerController.getReferenceFrequency(-12.0, 40_000_000L));
         assertEquals(12.5, PlutoTunerController.getReferencePpm(40_000_500L, 40_000_000L));
         assertEquals(0.0, PlutoTunerController.getReferencePpm(40_000_000L, 40_000_000L));
+    }
+
+    @Test
+    void newConfigurationLeavesTheCrystalCorrectionAlone() throws Exception
+    {
+        //Never set: the Pluto's own (fw_setenv) xo_correction must not be reset to 0 PPM
+        PlutoTunerConfiguration configuration = new PlutoTunerConfiguration("test");
+        assertNull(configuration.getReferencePpm());
+
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        String json = mapper.writeValueAsString(configuration);
+        assertFalse(json.contains("reference_ppm"));
+        PlutoTunerConfiguration restored = assertInstanceOf(PlutoTunerConfiguration.class,
+                mapper.readValue(json, TunerConfiguration.class));
+        assertNull(restored.getReferencePpm());
+
+        //Zero is a setting of its own
+        configuration.setReferencePpm(0.0);
+        restored = assertInstanceOf(PlutoTunerConfiguration.class,
+                mapper.readValue(mapper.writeValueAsString(configuration), TunerConfiguration.class));
+        assertEquals(0.0, restored.getReferencePpm());
+    }
+
+    @Test
+    void onlyTransientUsbErrorsAreRetried()
+    {
+        //EIO, EPIPE and ETIMEDOUT (linux, windows, macOS), wrapped as the start failure is
+        for(int code : new int[]{5, 32, 110, 138, 60})
+        {
+            assertTrue(PlutoTunerController.isTransientUsbError(new SourceException("start",
+                    new IioException("refill", code))), "errno " + code);
+        }
+
+        //No access (EACCES), no device (ENODEV/ENOENT), and failures that aren't libiio errors
+        assertFalse(PlutoTunerController.isTransientUsbError(new SourceException("start",
+                new IioException("open", 13))));
+        assertFalse(PlutoTunerController.isTransientUsbError(new SourceException("start",
+                new IioException("open", 19))));
+        assertFalse(PlutoTunerController.isTransientUsbError(new SourceException("start",
+                new IioException("open", 2))));
+        assertFalse(PlutoTunerController.isTransientUsbError(new SourceException("no PlutoSDR")));
+        assertFalse(PlutoTunerController.isTransientUsbError(new SourceException("start",
+                new IioException("libiio version 1.0 isn't supported"))));
+    }
+
+    @Test
+    void manualGainMaximumFollowsTheBand()
+    {
+        assertEquals(73, PlutoTunerController.getMaximumGain(433_920_000L));
+        assertEquals(71, PlutoTunerController.getMaximumGain(2_400_000_000L));
+        assertEquals(62, PlutoTunerController.getMaximumGain(5_800_000_000L));
     }
 
     @Test

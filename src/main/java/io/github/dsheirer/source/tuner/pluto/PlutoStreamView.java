@@ -19,8 +19,11 @@
 
 package io.github.dsheirer.source.tuner.pluto;
 
+import io.github.dsheirer.util.ThreadPool;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
+import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
@@ -46,11 +49,13 @@ public class PlutoStreamView
     private final Timeline mTimeline;
     private final java.util.function.Supplier<PlutoStreamStatistics> mStatistics;
     private final java.util.function.Supplier<String> mGain;
+    private final AtomicBoolean mGainReading = new AtomicBoolean();
 
     /**
      * Constructs an instance
      * @param statistics source, read on the JavaFX thread
-     * @param gain text of the current receiver gain(s), or null when it isn't shown
+     * @param gain text of the current receiver gain(s), or null when it isn't shown.  Read on a background thread,
+     * since it reads the device over USB.
      */
     public PlutoStreamView(java.util.function.Supplier<PlutoStreamStatistics> statistics,
                            java.util.function.Supplier<String> gain)
@@ -104,17 +109,46 @@ public class PlutoStreamView
     }
 
     /**
+     * Reads the current gain off the JavaFX thread, which mustn't wait on USB or on the tuner controller's lock, and
+     * shows it when it arrives.  A read that is still running is not repeated.
+     */
+    private void updateGain()
+    {
+        if(mGain == null || !mGainReading.compareAndSet(false, true))
+        {
+            return;
+        }
+
+        ThreadPool.CACHED.execute(() -> {
+            String gain = null;
+
+            try
+            {
+                gain = mGain.get();
+            }
+            catch(RuntimeException e)
+            {
+                //Shown as blank: the tuner may be stopping
+            }
+            finally
+            {
+                String text = gain != null ? gain : "";
+                Platform.runLater(() -> {
+                    mGainLabel.setText(text);
+                    mGainReading.set(false);
+                });
+            }
+        });
+    }
+
+    /**
      * Refreshes the labels.
      */
     public void update()
     {
         PlutoStreamStatistics stats = mStatistics.get();
 
-        if(mGain != null)
-        {
-            String gain = mGain.get();
-            mGainLabel.setText(gain != null ? gain : "");
-        }
+        updateGain();
 
         if(stats == null || !stats.streaming())
         {
