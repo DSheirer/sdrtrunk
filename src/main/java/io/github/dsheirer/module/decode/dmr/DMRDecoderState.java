@@ -414,7 +414,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         DecodeEvent smsEvent = DMRDecodeEvent.builder(DecodeEventType.SMS, sms.getTimestamp())
                 .channel(getCurrentChannel())
                 .details("MESSAGE: " + sms.getSMS())
-                .identifiers(new IdentifierCollection(sms.getIdentifiers(), getTimeslot()))
+                .identifiers(new IdentifierCollection(sms.getIdentifiers()))
                 .timeslot(getTimeslot())
                 .build();
         broadcast(smsEvent);
@@ -430,7 +430,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Hytera SDS Long SMS message
         if(packet.getPacket() instanceof HyteraSmsPacket hyteraSmsPacket)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
             mic.remove(Form.RADIO);
             mic.remove(Form.TALKGROUP);
             mic.update(hyteraSmsPacket.getSource());
@@ -447,7 +447,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Hytera Radio Registration Service (RRS)
         else if(packet.getPacket() instanceof HyteraRrsPacket rrs)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             StringBuilder sb = new StringBuilder();
             sb.append("HYTERA RRS REGISTER RADIO:");
@@ -463,7 +463,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Hytera Short Data
         else if(packet.getPacket() instanceof HyteraShortDataPacket hsdp)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             StringBuilder sb = new StringBuilder();
             sb.append("HYTERA");
@@ -489,7 +489,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Unknown Hytera Long Data Service Token Message
         else if(packet.getPacket() instanceof HyteraUnknownPacket hyteraUnknownPacket)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             DecodeEvent unknownTokenEvent = DMRDecodeEvent.builder(DecodeEventType.UNKNOWN_PACKET, packet.getTimestamp())
                     .channel(getCurrentChannel())
@@ -502,7 +502,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Motorola ARS
         else if(packet.getPacket() instanceof ARSPacket ars)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             DecodeEvent shortDataEvent = DMRDecodeEvent.builder(DecodeEventType.RADIO_REGISTRATION_SERVICE, packet.getTimestamp())
                     .channel(getCurrentChannel())
@@ -515,7 +515,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Motorola LRRP
         else if(packet.getPacket() instanceof LRRPPacket lrrp)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             DecodeEvent shortDataEvent = DMRDecodeEvent.builder(DecodeEventType.LRRP, packet.getTimestamp())
                     .channel(getCurrentChannel())
@@ -528,7 +528,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Motorola TMS
         else if(packet.getPacket() instanceof TMSPacket tms)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             DecodeEvent shortDataEvent = DMRDecodeEvent.builder(DecodeEventType.TEXT_MESSAGE, packet.getTimestamp())
                     .channel(getCurrentChannel())
@@ -541,7 +541,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         //Motorola XCMP
         else if(packet.getPacket() instanceof XCMPPacket xcmp)
         {
-            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers(), getTimeslot());
+            MutableIdentifierCollection mic = new MutableIdentifierCollection(packet.getIdentifiers());
 
             DecodeEvent shortDataEvent = DMRDecodeEvent.builder(DecodeEventType.XCMP, packet.getTimestamp())
                     .channel(getCurrentChannel())
@@ -555,7 +555,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         {
             DecodeEvent packetEvent = DMRDecodeEvent.builder(DecodeEventType.DATA_PACKET, packet.getTimestamp())
                     .channel(getCurrentChannel())
-                    .identifiers(new IdentifierCollection(packet.getIdentifiers(), getTimeslot()))
+                    .identifiers(new IdentifierCollection(packet.getIdentifiers()))
                     .timeslot(getTimeslot())
                     .details(packet.toString())
                     .build();
@@ -570,7 +570,7 @@ public class DMRDecoderState extends TimeslotDecoderState
         {
             PlottableDecodeEvent plottableDecodeEvent = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, packet.getTimestamp())
                     .channel(getCurrentChannel())
-                    .identifiers(getMergedIdentifierCollection(packet.getIdentifiers(), getTimeslot()))
+                    .identifiers(getMergedIdentifierCollection(packet.getIdentifiers()))
                     .protocol(Protocol.LRRP)
                     .location(geoPosition)
                     .build();
@@ -920,7 +920,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                     if(hasTrafficChannelManager())
                     {
-                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers(), 0);
+                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
                             csbk.getTimestamp(), csbk.isEncrypted());
                     }
@@ -1045,7 +1045,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                     if(hasTrafficChannelManager())
                     {
-                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers(), 0);
+                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
                             csbk.getTimestamp(), csbk.isEncrypted());
                     }
@@ -1061,7 +1061,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                 DecodeEvent event = DMRDecodeEvent.builder(DecodeEventType.REQUEST, csbk.getTimestamp())
                     .channel(getCurrentChannel())
                     .details("Registration Request")
-                    .identifiers(new IdentifierCollection(csbk.getIdentifiers(), getTimeslot()))
+                    .identifiers(new IdentifierCollection(csbk.getIdentifiers()))
                     .timeslot(getTimeslot())
                     .build();
                 broadcast(event);
@@ -1071,7 +1071,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                 DecodeEvent regRespEvent = DMRDecodeEvent.builder(DecodeEventType.RESPONSE, csbk.getTimestamp())
                     .channel(getCurrentChannel())
                     .details("Registration Response")
-                    .identifiers(new IdentifierCollection(csbk.getIdentifiers(), getTimeslot()))
+                    .identifiers(new IdentifierCollection(csbk.getIdentifiers()))
                     .timeslot(getTimeslot())
                     .build();
                 broadcast(regRespEvent);
@@ -1084,7 +1084,7 @@ public class DMRDecoderState extends TimeslotDecoderState
 
                     if(hasTrafficChannelManager())
                     {
-                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers(), 0);
+                        IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
                             csbk.getTimestamp(), csbk.isEncrypted());
                     }
@@ -1100,7 +1100,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                 DecodeEvent affiliateEvent = DMRDecodeEvent.builder(DecodeEventType.AFFILIATE, csbk.getTimestamp())
                     .channel(getCurrentChannel())
                     .details("TALKGROUP AFFILIATION")
-                    .identifiers(new IdentifierCollection(csbk.getIdentifiers(), getTimeslot()))
+                    .identifiers(new IdentifierCollection(csbk.getIdentifiers()))
                     .timeslot(getTimeslot())
                     .build();
                 broadcast(affiliateEvent);
@@ -1115,7 +1115,7 @@ public class DMRDecoderState extends TimeslotDecoderState
     private DecodeEvent getDecodeEvent(CSBKMessage csbk, DecodeEventType decodeEventType, String details) {
         return DMRDecodeEvent.builder(decodeEventType, csbk.getTimestamp())
                 .channel(getCurrentChannel())
-                .identifiers(new IdentifierCollection(csbk.getIdentifiers(), getTimeslot()))
+                .identifiers(new IdentifierCollection(csbk.getIdentifiers()))
                 .timeslot(getTimeslot())
                 .details(details)
                 .build();
@@ -1125,13 +1125,11 @@ public class DMRDecoderState extends TimeslotDecoderState
      * Creates a copy of the current identifier collection, removes any USER class identifiers and loads the identifiers
      * argument values into the collection.
      * @param identifiers to load into the collection.
-     * @param timeslot for the collection: this decoder's timeslot for events on this timeslot, or 0 for a channel grant,
-     * whose collection is passed to the traffic channel and must not be applied to a timeslot of the traffic channel.
      * @return copy identifier collection.
      */
-    private IdentifierCollection getMergedIdentifierCollection(List<Identifier> identifiers, int timeslot)
+    private IdentifierCollection getMergedIdentifierCollection(List<Identifier> identifiers)
     {
-        MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers(), timeslot);
+        MutableIdentifierCollection mic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
         mic.remove(IdentifierClass.USER);
         mic.update(identifiers);
         return mic;
@@ -1344,7 +1342,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                     PlottableDecodeEvent plottableGPS = PlottableDecodeEvent.plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
                             .channel(getCurrentChannel())
                             .details("LOCATION:" + gps.getGPSLocation())
-                            .identifiers(new IdentifierCollection(getIdentifierCollection().getIdentifiers(), getTimeslot()))
+                            .identifiers(new IdentifierCollection(getIdentifierCollection().getIdentifiers()))
                             .protocol(Protocol.DMR)
                             .location(gps.getPosition())
                             .build();
@@ -1393,7 +1391,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                         mEndedCallEvent.getIdentifierCollection().getIdentifier(IdentifierClass.USER, Form.RADIO, Role.FROM)))
                 {
                     MutableIdentifierCollection mic = new MutableIdentifierCollection(
-                            mEndedCallEvent.getIdentifierCollection().getIdentifiers(), getTimeslot());
+                            mEndedCallEvent.getIdentifierCollection().getIdentifiers());
                     mic.update(talkerAlias);
                     mEndedCallEvent.setIdentifierCollection(mic);
                     broadcast(mEndedCallEvent);

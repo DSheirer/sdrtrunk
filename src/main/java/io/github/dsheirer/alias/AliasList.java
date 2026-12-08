@@ -34,7 +34,7 @@ import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.alias.id.tone.TonesID;
-import io.github.dsheirer.identifier.ITimeslotIdentifier;
+import io.github.dsheirer.identifier.ITimeslotDependentIdentifier;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.dcs.DCSIdentifier;
@@ -746,7 +746,7 @@ public class AliasList
             //Attempt to match the talkgroup value
 
             //An alias limited to the identifier's timeslot takes precedence over an alias for any timeslot
-            if(identifier instanceof ITimeslotIdentifier timeslotIdentifier && timeslotIdentifier.getTimeslot() > 0)
+            if(identifier instanceof ITimeslotDependentIdentifier timeslotIdentifier && timeslotIdentifier.getTimeslot() > 0)
             {
                 Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.get(timeslotIdentifier.getTimeslot());
 

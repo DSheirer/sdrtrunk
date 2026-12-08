@@ -19,8 +19,7 @@
 
 package io.github.dsheirer.module.decode.dmr.identifier;
 
-import io.github.dsheirer.identifier.ITimeslotIdentifier;
-import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.ITimeslotDependentIdentifier;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
@@ -28,7 +27,7 @@ import io.github.dsheirer.protocol.Protocol;
 /**
  * DMR Talkgroup identifier
  */
-public class DMRTalkgroup extends TalkgroupIdentifier implements ITimeslotIdentifier
+public class DMRTalkgroup extends TalkgroupIdentifier implements ITimeslotDependentIdentifier
 {
     private boolean mCompressed = false;
     private int mOriginalValue;
@@ -62,7 +61,7 @@ public class DMRTalkgroup extends TalkgroupIdentifier implements ITimeslotIdenti
     }
 
     /**
-     * Timeslot the talkgroup was decoded on, or 0 when unknown.  Used to match aliases that are limited to a timeslot.
+     * Timeslot the talkgroup was used on, or 0 when unknown.  Used to match aliases that are limited to a timeslot.
      */
     @Override
     public int getTimeslot()
@@ -70,23 +69,14 @@ public class DMRTalkgroup extends TalkgroupIdentifier implements ITimeslotIdenti
         return mTimeslot;
     }
 
+    /**
+     * Sets the timeslot the talkgroup was used on.
+     * @param timeslot 1 or 2, or 0 when unknown
+     */
     @Override
-    public Identifier withTimeslot(int timeslot)
+    public void setTimeslot(int timeslot)
     {
-        if(timeslot == mTimeslot)
-        {
-            return this;
-        }
-
-        DMRTalkgroup copy = new DMRTalkgroup(mOriginalValue, getRole());
-
-        if(mCompressed)
-        {
-            copy.setCompressed(true);
-        }
-
-        copy.mTimeslot = timeslot;
-        return copy;
+        mTimeslot = timeslot;
     }
 
     @Override

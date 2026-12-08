@@ -19,9 +19,11 @@
 package io.github.dsheirer.module.decode.dmr;
 
 import io.github.dsheirer.edac.CRCDMR;
+import io.github.dsheirer.identifier.ITimeslotDependentIdentifier;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.dmr.channel.DMRChannel;
 import io.github.dsheirer.module.decode.dmr.channel.ITimeslotFrequencyReceiver;
 import io.github.dsheirer.module.decode.dmr.channel.TimeslotFrequency;
 import io.github.dsheirer.module.decode.dmr.identifier.DMRTalkgroup;
@@ -31,9 +33,14 @@ import io.github.dsheirer.module.decode.dmr.message.data.DataMessageWithLinkCont
 import io.github.dsheirer.module.decode.dmr.message.data.IDLEMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.CapacityMaxAdvantageModeVoiceChannelUpdate;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.CapacityMaxOpenModeVoiceChannelUpdate;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.ConnectPlusDataChannelGrant;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.ConnectPlusVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.Aloha;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.Preamble;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.announcement.Announcement;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.grant.ChannelGrant;
 import io.github.dsheirer.module.decode.dmr.message.data.header.DataHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.MBCHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.PacketSequenceHeader;
@@ -322,6 +329,8 @@ public class DMRMessageProcessor implements Listener<IMessage>
     {
         if(mMessageListener != null && message != null)
         {
+            setIdentifierTimeslots(message);
+
             //Configure compressed talkgroups for the DMR talkgroup identifiers in the message.
             if(mConfigDMR.isUseCompressedTalkgroups())
             {
@@ -347,6 +356,81 @@ public class DMRMessageProcessor implements Listener<IMessage>
     }
 
     /**
+     * Sets the timeslot on the message's timeslot dependent identifiers (DMR talkgroups) according to where the
+     * identifier is used, so that aliases limited to a timeslot can be matched from the identifier alone.
+     *
+     * A channel grant is sent on the control channel's timeslot, but its talkgroup is used on the granted channel's
+     * timeslot.  A Capacity Max channel update carries a talkgroup for each timeslot of the channel.  Identifiers in
+     * all other messages are used on the message's timeslot (0 when the message isn't tied to a timeslot).
+     *
+     * @param message with identifiers
+     */
+    static void setIdentifierTimeslots(IMessage message)
+    {
+        try
+        {
+            if(message instanceof CapacityMaxOpenModeVoiceChannelUpdate update)
+            {
+                setTimeslot(update.getTalkgroupTS1(), 1);
+                setTimeslot(update.getTalkgroupTS2(), 2);
+                return;
+            }
+
+            if(message instanceof CapacityMaxAdvantageModeVoiceChannelUpdate update)
+            {
+                setTimeslot(update.getTalkgroupCH1TS1(), 1);
+                setTimeslot(update.getTalkgroupCH1TS2(), 2);
+                setTimeslot(update.getTalkgroupCH2TS1(), 1);
+                setTimeslot(update.getTalkgroupCH2TS2(), 2);
+                return;
+            }
+
+            int timeslot = message.getTimeslot();
+
+            if(message instanceof ChannelGrant grant)
+            {
+                timeslot = getTimeslot(grant.getChannel());
+            }
+            else if(message instanceof ConnectPlusDataChannelGrant grant)
+            {
+                timeslot = getTimeslot(grant.getChannel());
+            }
+            else if(message instanceof ConnectPlusVoiceChannelUser user)
+            {
+                timeslot = getTimeslot(user.getChannel());
+            }
+
+            for(Identifier identifier: message.getIdentifiers())
+            {
+                setTimeslot(identifier, timeslot);
+            }
+        }
+        catch(Exception e)
+        {
+            mLog.error("Error setting the timeslot on identifiers in message: {} [{}]", message, message.getClass());
+        }
+    }
+
+    /**
+     * Timeslot of the channel, or 0 when the channel is unknown.
+     */
+    private static int getTimeslot(DMRChannel channel)
+    {
+        return channel != null ? channel.getTimeslot() : 0;
+    }
+
+    /**
+     * Sets the timeslot on the identifier when it's timeslot dependent.
+     */
+    private static void setTimeslot(Identifier identifier, int timeslot)
+    {
+        if(identifier instanceof ITimeslotDependentIdentifier timeslotDependentIdentifier)
+        {
+            timeslotDependentIdentifier.setTimeslot(timeslot);
+        }
+    }
+
+    /**
      * Prepares for disposal
      */
     public void dispose()
@@ -360,7 +444,11 @@ public class DMRMessageProcessor implements Listener<IMessage>
     public void setMessageListener(Listener<IMessage> listener)
     {
         mMessageListener = listener;
-        mPacketSequenceAssembler.setMessageListener(listener);
+        mPacketSequenceAssembler.setMessageListener(listener == null ? null : message ->
+        {
+            setIdentifierTimeslots(message);
+            listener.receive(message);
+        });
     }
 
     /**
