@@ -58,6 +58,7 @@ import io.github.dsheirer.module.decode.tetra.message.dmo.DmSetupPresence;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmShortDataMessage;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmTxCeased;
 import io.github.dsheirer.module.decode.tetra.message.mac.AccessAssign;
+import io.github.dsheirer.module.decode.tetra.message.mac.AccessAssignFrame18;
 import io.github.dsheirer.module.decode.tetra.message.mac.ChannelAllocation;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacEnd;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacMessage;
@@ -120,6 +121,13 @@ public class TetraDecoderState extends TimeslotDecoderState
     private TetraCall mLastCall;
     //Carrier of a traffic channel
     private TetraChannel mCarrier;
+    //Downlink usage marker of this timeslot from the last ACCESS-ASSIGN for frames 1-17, or -1 when not yet known
+    private int mDownlinkUsage = -1;
+    //Change away from common control that awaits confirmation by a later frame, or -1 when none, and its frame number
+    private int mPendingDownlinkUsage = -1;
+    private int mPendingDownlinkUsageFrame;
+    //State that this decoder state last reported, or null
+    private State mReportedState;
 
     /**
      * Constructs an instance without traffic channel following
@@ -214,22 +222,109 @@ public class TetraDecoderState extends TimeslotDecoderState
         {
             processSignalling(tetra);
         }
+
+        confirmDownlinkUsage(tetra);
+
+        //Access assignments are only dispatched when they change, so every message on the timeslot refreshes its role
+        refreshSlotState(tetra);
+    }
+
+    /**
+     * State for the role of this timeslot that the downlink usage marker of its ACCESS-ASSIGN describes: CONTROL for
+     * common and/or assigned control, ACTIVE for unallocated, otherwise null (traffic, which the call reports, or not
+     * yet known).  A traffic channel can't be a control channel, and the control state would keep it from fading, so
+     * its timeslots are ACTIVE.
+     */
+    private State getSlotState()
+    {
+        if(isTrafficChannel())
+        {
+            return State.ACTIVE;
+        }
+
+        return switch(mDownlinkUsage)
+        {
+            case AccessAssign.USAGE_UNALLOCATED -> State.ACTIVE;
+            case AccessAssign.USAGE_ASSIGNED_CONTROL, AccessAssign.USAGE_COMMON_CONTROL,
+                 AccessAssign.USAGE_COMMON_AND_ASSIGNED_CONTROL -> State.CONTROL;
+            default -> null;
+        };
+    }
+
+    /**
+     * Applies a pending change away from common control once a message from a later frame shows that the access
+     * assignment wasn't changed back.  The access assignment is dispatched only when it changes, and before the other
+     * messages of its burst except a MAC-SYNC, so a later frame's message other than a MAC-SYNC confirms it.  Frame 18
+     * has no access assignment for the downlink usage, so its messages don't confirm it.
+     */
+    private void confirmDownlinkUsage(TetraMessage message)
+    {
+        int frame = message.getContext().frame();
+
+        if(mPendingDownlinkUsage >= 0 && !(message instanceof MacSync) && !(message instanceof AccessAssign) &&
+            !(message instanceof AccessAssignFrame18) && frame != 18 && frame != mPendingDownlinkUsageFrame)
+        {
+            mDownlinkUsage = mPendingDownlinkUsage;
+            mPendingDownlinkUsage = -1;
+        }
+    }
+
+    /**
+     * Broadcasts a decoder state event.  The channel state won't change from CONTROL or ENCRYPTED to most other states
+     * (only to IDLE, FADE, ...), which keeps stray messages from changing a control channel or an encrypted call's
+     * state.  The role of a TETRA timeslot comes from its access assignments and calls, so when the role changes, the
+     * state changes to IDLE and then to the new state.
+     */
+    private void report(Event event, State state)
+    {
+        if(mReportedState != null && mReportedState != state && !mReportedState.canChangeTo(state) &&
+            mReportedState.canChangeTo(State.IDLE))
+        {
+            broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.IDLE, getTimeslot()));
+        }
+
+        mReportedState = state;
+        broadcast(new DecoderStateEvent(this, event, state, getTimeslot()));
+    }
+
+    /**
+     * State of this timeslot when it isn't carrying a call: its role, or ACTIVE when the role isn't known
+     */
+    private State getIdleState()
+    {
+        State state = getSlotState();
+        return state != null ? state : State.ACTIVE;
+    }
+
+    /**
+     * Reports the role of this timeslot while it isn't carrying a call.  Until an ACCESS-ASSIGN identifies the role,
+     * MAC-SYNC and MAC-SYSINFO broadcast signalling indicate a control channel.
+     */
+    private void refreshSlotState(TetraMessage message)
+    {
+        if(isTrafficChannel() || mCurrentCallEvent != null)
+        {
+            return;
+        }
+
+        State state = getSlotState();
+
+        if(state == null && mDownlinkUsage < 0 && (message instanceof MacSync || message instanceof MacSysinfo))
+        {
+            state = State.CONTROL;
+        }
+
+        if(state != null)
+        {
+            report(Event.DECODE, state);
+        }
     }
 
     private void processSignalling(TetraMessage message)
     {
         switch(message)
         {
-            case MacSync sync ->
-            {
-                mNetworkState.update(sync);
-
-                //A traffic channel can't be a control channel, and the control state would keep it from fading
-                if(!isTrafficChannel())
-                {
-                    broadcast(new DecoderStateEvent(this, Event.DECODE, State.CONTROL, getTimeslot()));
-                }
-            }
+            case MacSync sync -> mNetworkState.update(sync);
             case MacSysinfo sysinfo -> mNetworkState.update(sysinfo);
             case DNetworkBroadcast broadcast -> mNetworkState.update(broadcast);
             case MacResource resource ->
@@ -551,7 +646,7 @@ public class TetraDecoderState extends TimeslotDecoderState
             call.getTrafficChannel().getDownlinkFrequency() == getCarrier().getDownlinkFrequency())))
         {
             mLastCall = null;
-            broadcast(new DecoderStateEvent(this, Event.END, State.TEARDOWN, getTimeslot()));
+            report(Event.END, State.TEARDOWN);
         }
 
         mNetworkState.removeCall(callIdentifier);
@@ -637,6 +732,21 @@ public class TetraDecoderState extends TimeslotDecoderState
      */
     private void processAccessAssign(AccessAssign assign)
     {
+        int usage = assign.getDownlinkUsageMarker();
+
+        //A control channel timeslot rarely changes its role, so an access assignment that takes it away from common
+        //control waits for confirmation, so that a single access assignment reception error doesn't change the state
+        if(mDownlinkUsage == AccessAssign.USAGE_COMMON_CONTROL && usage != AccessAssign.USAGE_COMMON_CONTROL)
+        {
+            mPendingDownlinkUsage = usage;
+            mPendingDownlinkUsageFrame = assign.getContext().frame();
+        }
+        else
+        {
+            mDownlinkUsage = usage;
+            mPendingDownlinkUsage = -1;
+        }
+
         if(assign.isDownlinkTraffic())
         {
             //Start a call only when two access assignments agree, so that a reception error doesn't create a call.
@@ -730,7 +840,7 @@ public class TetraDecoderState extends TimeslotDecoderState
         //The channel state opens the audio squelch only for the CALL state, so encrypted and data calls aren't decoded
         //to audio
         State state = call.isEncrypted() ? State.ENCRYPTED : (call.isSpeech() ? State.CALL : State.DATA);
-        broadcast(new DecoderStateEvent(this, started ? Event.START : Event.CONTINUATION, state, getTimeslot()));
+        report(started ? Event.START : Event.CONTINUATION, state);
     }
 
     /**
@@ -833,7 +943,7 @@ public class TetraDecoderState extends TimeslotDecoderState
             mCurrentCallEvent = null;
             mCurrentCall = null;
             getIdentifierCollection().remove(IdentifierClass.USER);
-            broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.ACTIVE, getTimeslot()));
+            report(Event.CONTINUATION, getIdleState());
         }
     }
 
@@ -883,7 +993,12 @@ public class TetraDecoderState extends TimeslotDecoderState
             .identifiers(identifiers)
             .details(details + (message.getContext().isEncrypted() ? " ENCRYPTED" : ""))
             .build());
-        broadcast(new DecoderStateEvent(this, Event.DECODE, State.ACTIVE, getTimeslot()));
+
+        //A call keeps its own state
+        if(mCurrentCallEvent == null)
+        {
+            report(Event.DECODE, getIdleState());
+        }
     }
 
     @Override
@@ -894,6 +1009,9 @@ public class TetraDecoderState extends TimeslotDecoderState
         mRecentEvents.clear();
         mPendingAllocation = null;
         mLastCall = null;
+        mDownlinkUsage = -1;
+        mPendingDownlinkUsage = -1;
+        mReportedState = null;
 
         //The control channel owns the network state that it shares with its traffic channels
         if(!isTrafficChannel())

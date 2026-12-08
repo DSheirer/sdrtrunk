@@ -21,6 +21,7 @@ package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.settings.Setting;
 import com.google.common.eventbus.EventBus;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.gui.control.IntegerTextField;
 import io.github.dsheirer.identifier.IdentifierUpdateNotification;
@@ -223,6 +224,8 @@ public class P25P2Viewer extends VBox
                 P25P2MessageFramer messageFramer = new P25P2MessageFramer();
                 messageFramer.start();
                 messageFramer.setScrambleParameters(scrambleParameters);
+                //Message timestamps follow the recording from the time it's loaded, for the channel state fade timing
+                messageFramer.setTimestamp(System.currentTimeMillis());
                 P25P2MessageProcessor messageProcessor = new P25P2MessageProcessor();
                 messageFramer.setListener(messageProcessor);
                 Channel empty = new Channel("Empty");
@@ -239,13 +242,20 @@ public class P25P2Viewer extends VBox
                 //Register to receive events
                 trafficChannelManager.addDecodeEventListener(decodeEvent -> messagePackager.add(decodeEvent));
                 PatchGroupManager patchGroupManager = new PatchGroupManager();
+                ChannelStateTracker channelStateTracker = ChannelStateTracker.multiChannel(1, 2);
                 P25P2DecoderState decoderState1 = new P25P2DecoderState(empty, 1, trafficChannelManager,
                         patchGroupManager);
-                decoderState1.setDecoderStateListener(decoderStateEvent -> messagePackager.add(decoderStateEvent));
+                decoderState1.setDecoderStateListener(decoderStateEvent -> {
+                    messagePackager.add(decoderStateEvent);
+                    channelStateTracker.receive(decoderStateEvent);
+                });
                 decoderState1.addDecodeEventListener(decodeEvent -> messagePackager.add(decodeEvent));
                 P25P2DecoderState decoderState2 = new P25P2DecoderState(empty, 2, trafficChannelManager,
                         patchGroupManager);
-                decoderState2.setDecoderStateListener(decoderStateEvent -> messagePackager.add(decoderStateEvent));
+                decoderState2.setDecoderStateListener(decoderStateEvent -> {
+                    messagePackager.add(decoderStateEvent);
+                    channelStateTracker.receive(decoderStateEvent);
+                });
                 decoderState2.addDecodeEventListener(decodeEvent -> messagePackager.add(decodeEvent));
                 decoderState1.start();
                 decoderState2.start();
@@ -274,6 +284,8 @@ public class P25P2Viewer extends VBox
 //                        System.out.println(message);
                         //Add the initial message to the packager so that it can be combined with any decoder state events.
                         messagePackager.add(message);
+                        channelStateTracker.update(message.getTimestamp());
+
                         if(message.getTimeslot() == P25P1Message.TIMESLOT_1)
                         {
                             decoderState1.receive(message);
@@ -284,7 +296,9 @@ public class P25P2Viewer extends VBox
                         }
 
                         //Collect the packaged message with events
-                        messages.add(messagePackager.getMessageWithEvents());
+                        MessagePackage messagePackage = messagePackager.getMessageWithEvents();
+                        messagePackage.setChannelState(channelStateTracker.getState(message.getTimeslot()));
+                        messages.add(messagePackage);
                     }
                 });
 
@@ -544,6 +558,8 @@ public class P25P2Viewer extends VBox
             timeslotColumn.setText("TS");
             timeslotColumn.setCellValueFactory(new PropertyValueFactory<>("timeslot"));
 
+            TableColumn<MessagePackage,State> stateColumn = ChannelStateColumn.create();
+
             TableColumn messageColumn = new TableColumn();
             messageColumn.setPrefWidth(900);
             messageColumn.setText("Message");
@@ -572,8 +588,8 @@ public class P25P2Viewer extends VBox
             channelStartCountColumn.setText("Starts");
             channelStartCountColumn.setCellValueFactory(new PropertyValueFactory<>("channelStartProcessingRequestCount"));
 
-            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, messageColumn,
-                    decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn);
+            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, stateColumn,
+                    messageColumn, decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn);
         }
 
         return mMessagePackageTableView;

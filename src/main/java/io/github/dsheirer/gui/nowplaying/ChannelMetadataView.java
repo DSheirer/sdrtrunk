@@ -45,7 +45,6 @@ import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -78,21 +77,6 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private static final String SWING_TABLE_KEY = "channel.metadata.panel";
     private static final String EMPTY_IDENTIFIER = "-----";
     private static final String EMPTY_STATE = "----";
-    private static final Map<State,String> STATE_STYLES = new EnumMap<>(State.class);
-
-    static
-    {
-        //Colors match the Swing version of the table (java.awt.Color constants)
-        STATE_STYLES.put(State.ACTIVE, style("#00FFFF", "#0000FF"));
-        STATE_STYLES.put(State.CALL, style("#0000FF", "#FFFF00"));
-        STATE_STYLES.put(State.CONTROL, style("#FFC800", "#0000FF"));
-        STATE_STYLES.put(State.DATA, style("#00FF00", "#0000FF"));
-        STATE_STYLES.put(State.ENCRYPTED, style("#FF00FF", "#FFFFFF"));
-        STATE_STYLES.put(State.FADE, style("#C0C0C0", "#404040"));
-        STATE_STYLES.put(State.IDLE, style("#FFFFFF", "#404040"));
-        STATE_STYLES.put(State.RESET, style("#FFAFAF", "#FFFF00"));
-        STATE_STYLES.put(State.TEARDOWN, style("#404040", "#FFFFFF"));
-    }
 
     private final ChannelProcessingManager mChannelProcessingManager;
     private final ChannelMetadataModel mChannelMetadataModel;
@@ -333,7 +317,7 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
                 else
                 {
                     setText(state.getDisplayValue());
-                    setStyle(STATE_STYLES.get(state));
+                    setStyle(ChannelStateStyle.get(state));
                 }
             }
         });
@@ -506,11 +490,6 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private static String toText(Identifier identifier)
     {
         return identifier != null ? identifier.toString() : null;
-    }
-
-    private static String style(String background, String foreground)
-    {
-        return "-fx-background-color: " + background + "; -fx-text-fill: " + foreground + ";";
     }
 
     /**
