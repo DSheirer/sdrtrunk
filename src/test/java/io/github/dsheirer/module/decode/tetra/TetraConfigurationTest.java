@@ -60,7 +60,9 @@ public class TetraConfigurationTest
         assertEquals(TetraSpeechCodec.AMR, ((DecodeConfigTetra)restored).getSpeechCodec());
         assertEquals(TetraMode.DMO, ((DecodeConfigTetra)DecoderFactory.copy(config)).getMode());
         assertEquals(TetraSpeechCodec.AMR, ((DecodeConfigTetra)DecoderFactory.copy(config)).getSpeechCodec());
-        assertEquals(4, restored.getTimeslotCount());
+        //A DMO carrier has two DM channels (A and B), a trunked carrier four timeslots
+        assertEquals(2, restored.getTimeslotCount());
+        assertEquals(4, new DecodeConfigTetra().getTimeslotCount());
 
         //Traffic channel following options
         config.setTrafficChannelPoolSize(7);

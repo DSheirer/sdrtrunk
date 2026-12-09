@@ -21,6 +21,7 @@ package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.settings.Setting;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.tetra.TetraDecoderState;
 import io.github.dsheirer.module.decode.tetra.TetraMessageProcessor;
@@ -206,6 +207,7 @@ public class TetraViewer extends VBox
         MessagePackager messagePackager = new MessagePackager();
         TetraNetworkState networkState = new TetraNetworkState();
         TetraDecoderState[] decoderStates = new TetraDecoderState[TIMESLOT_COUNT];
+        ChannelStateTracker channelStateTracker = ChannelStateTracker.multiChannel(1, 2, 3, 4);
 
         for(int x = 0; x < TIMESLOT_COUNT; x++)
         {
@@ -213,6 +215,7 @@ public class TetraViewer extends VBox
             Broadcaster<DecoderStateEvent> broadcaster = new Broadcaster<>();
             decoderState.setDecoderStateListener(broadcaster);
             broadcaster.addListener(messagePackager::add);
+            broadcaster.addListener(channelStateTracker);
             decoderState.addDecodeEventListener(messagePackager::add);
             decoderState.start();
             decoderStates[x] = decoderState;
@@ -221,6 +224,8 @@ public class TetraViewer extends VBox
         messageProcessor.setMessageListener(message -> {
             //Add the initial message to the packager so that it can be combined with any decoder state events.
             messagePackager.add(message);
+
+            channelStateTracker.update(message.getTimestamp());
 
             if(message instanceof SyncLossMessage)
             {
@@ -235,7 +240,9 @@ public class TetraViewer extends VBox
             }
 
             //Collect the packaged message with events
-            messagePackages.add(messagePackager.getMessageWithEvents());
+            MessagePackage messagePackage = messagePackager.getMessageWithEvents();
+            messagePackage.setChannelState(channelStateTracker.getState(message.getTimeslot()));
+            messagePackages.add(messagePackage);
         });
 
         try(BinaryReader reader = new BinaryReader(path, 200))
@@ -417,6 +424,8 @@ public class TetraViewer extends VBox
             timeslotColumn.setText("TS");
             timeslotColumn.setCellValueFactory(new PropertyValueFactory<>("timeslot"));
 
+            TableColumn<MessagePackage,State> stateColumn = ChannelStateColumn.create();
+
             TableColumn validColumn = new TableColumn();
             validColumn.setPrefWidth(50);
             validColumn.setText("Valid");
@@ -450,8 +459,8 @@ public class TetraViewer extends VBox
             channelStartCountColumn.setText("Starts");
             channelStartCountColumn.setCellValueFactory(new PropertyValueFactory<>("channelStartProcessingRequestCount"));
 
-            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, messageColumn,
-                    decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn);
+            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, stateColumn,
+                    messageColumn, decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn);
         }
 
         return mMessagePackageTableView;

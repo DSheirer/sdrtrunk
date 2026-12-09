@@ -59,6 +59,11 @@ public enum SdsProtocolIdentifier
         mLabel = label;
     }
 
+    public int getValue()
+    {
+        return mValue;
+    }
+
     public static SdsProtocolIdentifier fromValue(int value)
     {
         for(SdsProtocolIdentifier identifier: values())

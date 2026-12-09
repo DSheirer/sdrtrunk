@@ -22,6 +22,7 @@ package io.github.dsheirer.gui.viewer;
 import io.github.dsheirer.settings.Setting;
 import com.google.common.eventbus.EventBus;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.dsp.symbol.Dibit;
 import io.github.dsheirer.identifier.IdentifierUpdateNotification;
@@ -180,6 +181,8 @@ public class NxdnViewer extends VBox
                 config.setTransmissionMode(transmissionMode);
                 empty.setDecodeConfiguration(new DecodeConfigNXDN());
                 NXDNMessageFramer messageFramer = new NXDNMessageFramer(messageProcessor, transmissionMode);
+                //Message timestamps follow the recording from the time it's loaded, for the channel state fade timing
+                messageFramer.setTimestamp(System.currentTimeMillis());
 
                 MessagePackager messagePackager = new MessagePackager();
 
@@ -198,6 +201,8 @@ public class NxdnViewer extends VBox
                 decoderState.setDecoderStateListener(decoderStateEventBroadcaster);
 
                 decoderStateEventBroadcaster.addListener(messagePackager::add);
+                ChannelStateTracker channelStateTracker = ChannelStateTracker.singleChannel();
+                decoderStateEventBroadcaster.addListener(channelStateTracker);
                 decoderState.addDecodeEventListener(messagePackager::add);
                 decoderState.start();
 //
@@ -218,10 +223,13 @@ public class NxdnViewer extends VBox
                         int a = 0;
                     }
                     messagePackager.add(message);
+                    channelStateTracker.update(message.getTimestamp());
                     decoderState.receive(message);
 
                     //Collect the packaged message with events
-                    messagePackages.add(messagePackager.getMessageWithEvents());
+                    MessagePackage messagePackage = messagePackager.getMessageWithEvents();
+                    messagePackage.setChannelState(channelStateTracker.getState(message.getTimeslot()));
+                    messagePackages.add(messagePackage);
                 });
 
                 try(BinaryReader reader = new BinaryReader(file.toPath(), 200))
@@ -468,6 +476,8 @@ public class NxdnViewer extends VBox
             timeslotColumn.setText("TS");
             timeslotColumn.setCellValueFactory(new PropertyValueFactory<>("timeslot"));
 
+            TableColumn<MessagePackage,State> stateColumn = ChannelStateColumn.create();
+
             TableColumn messageColumn = new TableColumn();
             messageColumn.setPrefWidth(900);
             messageColumn.setText("Message");
@@ -502,7 +512,7 @@ public class NxdnViewer extends VBox
             audioSegmentCountColumn.setCellValueFactory(new PropertyValueFactory<>("audioSegmentCount"));
 
             mMessagePackageTableView.getColumns().addAll(timestampColumn, bitCountColumn, elapsedColumn, validColumn,
-                    timeslotColumn, messageColumn, decodeEventCountColumn, decoderStateEventCountColumn,
+                    timeslotColumn, stateColumn, messageColumn, decodeEventCountColumn, decoderStateEventCountColumn,
                     channelStartCountColumn, audioSegmentCountColumn);
         }
 

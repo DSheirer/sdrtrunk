@@ -22,6 +22,7 @@ package io.github.dsheirer.gui.viewer;
 import io.github.dsheirer.settings.Setting;
 import com.google.common.eventbus.EventBus;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.decode.dmr.DMRCrcMaskManager;
 import io.github.dsheirer.module.decode.dmr.DMRDecoderState;
@@ -179,6 +180,8 @@ public class DmrViewer extends VBox
                     List<MessagePackage> messagePackages = new ArrayList<>();
                     DMRCrcMaskManager crcMaskManager = new DMRCrcMaskManager(false);
                     DMRMessageFramer messageFramer = new DMRMessageFramer(crcMaskManager);
+                    //Message timestamps follow the recording from the time it's loaded, for the channel state fade timing
+                    messageFramer.setTimestamp(System.currentTimeMillis());
                     messageFramer.start();
                     DMRHardSymbolProcessor symbolProcessor = new DMRHardSymbolProcessor(messageFramer);
                     DecodeConfigDMR config = new DecodeConfigDMR();
@@ -201,6 +204,8 @@ public class DmrViewer extends VBox
                     Broadcaster<DecoderStateEvent> decoderStateEventBroadcaster1 = new Broadcaster<>();
                     decoderState1.setDecoderStateListener(decoderStateEventBroadcaster1);
                     decoderStateEventBroadcaster1.addListener(messagePackager::add);
+                    ChannelStateTracker channelStateTracker = ChannelStateTracker.multiChannel(1, 2);
+                    decoderStateEventBroadcaster1.addListener(channelStateTracker);
                     DMRDecoderState decoderState2 = new DMRDecoderState(empty, 2, trafficChannelManager);
                     decoderState1.addDecodeEventListener(messagePackager::add);
                     decoderState1.start();
@@ -208,12 +213,15 @@ public class DmrViewer extends VBox
                     Broadcaster<DecoderStateEvent> decoderStateEventBroadcaster2 = new Broadcaster<>();
                     decoderState2.setDecoderStateListener(decoderStateEventBroadcaster2);
                     decoderStateEventBroadcaster2.addListener(messagePackager::add);
+                    decoderStateEventBroadcaster2.addListener(channelStateTracker);
                     decoderState2.addDecodeEventListener(messagePackager::add);
                     decoderState2.start();
 
                     messageProcessor.setMessageListener(message -> {
                         //Add the initial message to the packager so that it can be combined with any decoder state events.
                         messagePackager.add(message);
+                        channelStateTracker.update(message.getTimestamp());
+
                         if(message.getTimeslot() == P25P1Message.TIMESLOT_1)
                         {
                             decoderState1.receive(message);
@@ -224,7 +232,9 @@ public class DmrViewer extends VBox
                         }
 
                         //Collect the packaged message with events
-                        messagePackages.add(messagePackager.getMessageWithEvents());
+                        MessagePackage messagePackage = messagePackager.getMessageWithEvents();
+                        messagePackage.setChannelState(channelStateTracker.getState(message.getTimeslot()));
+                        messagePackages.add(messagePackage);
                     });
 
 
@@ -415,6 +425,8 @@ public class DmrViewer extends VBox
             timeslotColumn.setText("TS");
             timeslotColumn.setCellValueFactory(new PropertyValueFactory<>("timeslot"));
 
+            TableColumn<MessagePackage,State> stateColumn = ChannelStateColumn.create();
+
             TableColumn validColumn = new TableColumn();
             validColumn.setPrefWidth(50);
             validColumn.setText("Valid");
@@ -448,8 +460,8 @@ public class DmrViewer extends VBox
             channelStartCountColumn.setText("Starts");
             channelStartCountColumn.setCellValueFactory(new PropertyValueFactory<>("channelStartProcessingRequestCount"));
 
-            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, messageColumn,
-                    decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn);
+            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, stateColumn,
+                    messageColumn, decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn);
         }
 
         return mMessagePackageTableView;

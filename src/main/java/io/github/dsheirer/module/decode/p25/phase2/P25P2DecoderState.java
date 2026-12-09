@@ -154,6 +154,8 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
     private final TalkerAliasTracker mTalkerAliasTracker = new TalkerAliasTracker(getIdentifierCollection(),
             this::getTalkerAliasManager, TalkerAliasTracker.BetweenCalls.NEXT_TALKER);
     private int mEndPttOnFacchCounter = 0;
+    //State that this decoder state last reported, or null
+    private State mReportedState;
 
     /**
      * Constructs an APCO-25 decoder state instance for a traffic or control channel.
@@ -189,6 +191,37 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
     {
         super.reset();
         resetState();
+        mReportedState = null;
+    }
+
+    /**
+     * Broadcasts a decoder state event.  The channel state won't change from ENCRYPTED to anything but IDLE, FADE,
+     * TEARDOWN or RESET, so that stray messages can't change an encrypted call's state.  The decoder state reports
+     * ENCRYPTED or nothing until the encrypted call ends, so when it reports a different active state after an encrypted
+     * call, the state changes to IDLE and then to the new state, instead of holding ENCRYPTED until it fades.
+     */
+    @Override
+    protected void broadcast(DecoderStateEvent event)
+    {
+        switch(event.getEvent())
+        {
+            case CONTINUATION, DECODE, START ->
+            {
+                State state = event.getState();
+
+                if(mReportedState == State.ENCRYPTED && (state == State.ACTIVE || state == State.CALL ||
+                    state == State.DATA || state == State.CONTROL))
+                {
+                    super.broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.IDLE, getTimeslot()));
+                }
+
+                mReportedState = state;
+            }
+            case END -> mReportedState = event.getState();
+            default -> {}
+        }
+
+        super.broadcast(event);
     }
 
     /**

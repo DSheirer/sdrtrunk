@@ -40,7 +40,7 @@ public class SimpleTextMessage extends SdsMessage
     @Override
     public String getText()
     {
-        return SdsTextDecoder.decode(getMessage(), TEXT_START, getInt(TEXT_CODING_SCHEME));
+        return SdsTextDecoder.decodeReadable(getMessage(), TEXT_START, getInt(TEXT_CODING_SCHEME));
     }
 
     @Override
@@ -52,6 +52,17 @@ public class SimpleTextMessage extends SdsMessage
     @Override
     protected void describe(StringBuilder sb)
     {
-        sb.append(" TEXT:").append(getText());
+        String text = getText();
+
+        if(text != null)
+        {
+            sb.append(" TEXT:").append(text);
+        }
+        else
+        {
+            //Binary data sent with a text protocol identifier
+            sb.append(" NOT TEXT CODING SCHEME:").append(getInt(TEXT_CODING_SCHEME)).append(" DATA:")
+                .append(toHex(TEXT_START, length() - TEXT_START));
+        }
     }
 }

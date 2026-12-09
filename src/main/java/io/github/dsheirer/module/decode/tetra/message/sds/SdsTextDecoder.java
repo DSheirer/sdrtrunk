@@ -50,6 +50,43 @@ public class SdsTextDecoder
      */
     public static String decode(CorrectedBinaryMessage message, int start, int codingScheme)
     {
+        return decodeRaw(message, start, codingScheme).replace("\u0000", "");
+    }
+
+    /**
+     * Decodes the text when it is readable.  Some services send binary data with a text protocol identifier, and
+     * that data decodes to control characters, so text that has a control character (other than tab, line feed and
+     * carriage return) before its trailing NUL padding isn't text.
+     * @param message containing the text
+     * @param start bit index of the text
+     * @param codingScheme text coding scheme value
+     * @return decoded text, or null if the content isn't readable text
+     */
+    public static String decodeReadable(CorrectedBinaryMessage message, int start, int codingScheme)
+    {
+        String text = decodeRaw(message, start, codingScheme);
+        int end = text.length();
+
+        while(end > 0 && text.charAt(end - 1) == '\u0000')
+        {
+            end--;
+        }
+
+        for(int x = 0; x < end; x++)
+        {
+            char c = text.charAt(x);
+
+            if(Character.isISOControl(c) && c != '\t' && c != '\n' && c != '\r')
+            {
+                return null;
+            }
+        }
+
+        return text.substring(0, end);
+    }
+
+    private static String decodeRaw(CorrectedBinaryMessage message, int start, int codingScheme)
+    {
         int octets = Math.max(0, (message.size() - start) / 8);
         byte[] data = new byte[octets];
 
@@ -63,7 +100,7 @@ public class SdsTextDecoder
             return decodeSevenBit(data);
         }
 
-        return new String(data, getCharset(codingScheme)).replace("\u0000", "");
+        return new String(data, getCharset(codingScheme));
     }
 
     private static Charset getCharset(int codingScheme)

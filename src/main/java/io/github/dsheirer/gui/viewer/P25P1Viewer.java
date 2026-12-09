@@ -24,6 +24,7 @@ import com.google.common.eventbus.EventBus;
 import io.github.dsheirer.alias.AliasList;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.channel.state.SingleChannelState;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.dsp.symbol.Dibit;
@@ -169,6 +170,8 @@ public class P25P1Viewer extends VBox
                 Broadcaster<IMessage> messageBroadcaster = new Broadcaster<>();
                 messageFramer.setListener(messageBroadcaster);
                 messageFramer.start();
+                //Message timestamps follow the recording from the time it's loaded, for the channel state fade timing
+                messageFramer.setTimestamp(System.currentTimeMillis());
                 messageBroadcaster.addListener(messageProcessor);
 
                 Channel empty = new Channel("Empty");
@@ -190,6 +193,8 @@ public class P25P1Viewer extends VBox
                 decoderState.setDecoderStateListener(decoderStateEventBroadcaster);
 
                 decoderStateEventBroadcaster.addListener(messagePackager::add);
+                ChannelStateTracker channelStateTracker = ChannelStateTracker.singleChannel();
+                decoderStateEventBroadcaster.addListener(channelStateTracker);
                 decoderState.addDecodeEventListener(messagePackager::add);
                 decoderState.start();
 
@@ -208,10 +213,13 @@ public class P25P1Viewer extends VBox
                     {
                         //Add the initial message to the packager so that it can be combined with any decoder state events.
                         messagePackager.add(message);
+                        channelStateTracker.update(message.getTimestamp());
                         decoderState.receive(message);
 
                         //Collect the packaged message with events
-                        messagePackages.add(messagePackager.getMessageWithEvents());
+                        MessagePackage messagePackage = messagePackager.getMessageWithEvents();
+                        messagePackage.setChannelState(channelStateTracker.getState(message.getTimeslot()));
+                        messagePackages.add(messagePackage);
                     }
                 });
 
@@ -455,6 +463,8 @@ public class P25P1Viewer extends VBox
             timeslotColumn.setText("TS");
             timeslotColumn.setCellValueFactory(new PropertyValueFactory<>("timeslot"));
 
+            TableColumn<MessagePackage,State> stateColumn = ChannelStateColumn.create();
+
             TableColumn messageColumn = new TableColumn();
             messageColumn.setPrefWidth(900);
             messageColumn.setText("Message");
@@ -488,8 +498,9 @@ public class P25P1Viewer extends VBox
             audioSegmentCountColumn.setText("Audio");
             audioSegmentCountColumn.setCellValueFactory(new PropertyValueFactory<>("audioSegmentCount"));
 
-            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, messageColumn,
-                    decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn, audioSegmentCountColumn);
+            mMessagePackageTableView.getColumns().addAll(timestampColumn, validColumn, timeslotColumn, stateColumn,
+                    messageColumn, decodeEventCountColumn, decoderStateEventCountColumn, channelStartCountColumn,
+                    audioSegmentCountColumn);
         }
 
         return mMessagePackageTableView;

@@ -80,7 +80,7 @@ public class SdsTransfer extends SdsTlMessage
         }
 
         int textStart = start + 8 + (getMessage().get(start + TIMESTAMP_USED) ? 24 : 0);
-        return SdsTextDecoder.decode(getMessage(), textStart, getInt(TEXT_CODING_SCHEME, start));
+        return SdsTextDecoder.decodeReadable(getMessage(), textStart, getInt(TEXT_CODING_SCHEME, start));
     }
 
     @Override
