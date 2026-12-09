@@ -30,11 +30,15 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierClass;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.map.GeoPosition;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
+import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraIpAddress;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraPseudoRadioIdentifier;
 import io.github.dsheirer.module.decode.tetra.identifier.TetraRadioIdentifier;
 import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.tetra.message.TetraMessage;
@@ -51,6 +55,9 @@ import io.github.dsheirer.module.decode.tetra.message.cmce.DTxCeased;
 import io.github.dsheirer.module.decode.tetra.message.cmce.TransmissionControlMessage;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmConnectAcknowledge;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmMessage;
+import io.github.dsheirer.module.decode.tetra.message.dmo.DmAddressType;
+import io.github.dsheirer.module.decode.tetra.message.dmo.DmAddressing;
+import io.github.dsheirer.module.decode.tetra.message.dmo.DmInfo;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmOccupied;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmRelease;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmSetup;
@@ -72,7 +79,12 @@ import io.github.dsheirer.module.decode.tetra.message.mm.DAttachDetachGroupIdent
 import io.github.dsheirer.module.decode.tetra.message.mm.DLocationUpdateAccept;
 import io.github.dsheirer.module.decode.tetra.message.mm.DLocationUpdateReject;
 import io.github.dsheirer.module.decode.tetra.message.mm.GroupIdentity;
+import io.github.dsheirer.module.decode.tetra.message.sds.ConcatenatedSdsPart;
+import io.github.dsheirer.module.decode.tetra.message.sds.ISdsLocation;
+import io.github.dsheirer.module.decode.tetra.message.sds.SdsConcatenatedMessage;
 import io.github.dsheirer.module.decode.tetra.message.sds.SdsMessage;
+import io.github.dsheirer.module.decode.tetra.message.sds.lip.LipLocationReport;
+import io.github.dsheirer.module.decode.tetra.message.sndcp.Ipv4Packet;
 import io.github.dsheirer.module.decode.tetra.message.sndcp.SnData;
 import io.github.dsheirer.module.decode.tetra.message.sndcp.SnUnitData;
 import io.github.dsheirer.protocol.Protocol;
@@ -365,6 +377,8 @@ public class TetraDecoderState extends TimeslotDecoderState
             case DDisconnect disconnect -> processRelease(disconnect, disconnect.getCallIdentifier(),
                 disconnect.getDisconnectCause().toString());
             case DStatus status -> processStatus(status);
+            case SdsConcatenatedMessage concatenated -> processShortData(concatenated, concatenated.getSource(),
+                concatenated.getDestination(), concatenated.getSdsMessage());
             case DSdsData data -> processShortData(data, data.getCallingRadio() != null ?
                 data.getCallingRadio().getValue() : 0, data.getContext().address().ssi(), data.getSdsMessage());
             case DLocationUpdateAccept accept ->
@@ -387,10 +401,8 @@ public class TetraDecoderState extends TimeslotDecoderState
                     (acknowledgement.isRejected() ? "GROUP ATTACH REJECTED" : "GROUP ATTACH ACCEPTED") +
                         groups(acknowledgement.getGroupIdentities()));
             }
-            case SnData data -> event(data, DecodeEventType.DATA_PACKET, 0, data.getContext().address().ssi(),
-                data.getIpv4Summary() != null ? data.getIpv4Summary() : "PACKET DATA");
-            case SnUnitData data -> event(data, DecodeEventType.DATA_PACKET, 0, data.getContext().address().ssi(),
-                data.getIpv4Summary() != null ? data.getIpv4Summary() : "PACKET DATA");
+            case SnData data -> processPacket(data, data.getIpv4Packet(), data.getLipReport());
+            case SnUnitData data -> processPacket(data, data.getIpv4Packet(), data.getLipReport());
             case DmMessage dm -> processDirectMode(dm);
             default ->
             {
@@ -660,8 +672,42 @@ public class TetraDecoderState extends TimeslotDecoderState
         event(status, type, source, status.getContext().address().ssi(), status.getPreCodedStatus().toString());
     }
 
+    /**
+     * Packet data: a LIP location report in a UDP datagram is reported for the terminal it identifies, otherwise for
+     * the sending IP address
+     */
+    private void processPacket(TetraMessage message, Ipv4Packet packet, LipLocationReport report)
+    {
+        int destination = message.getContext().address().ssi();
+
+        if(report != null)
+        {
+            event(message, DecodeEventType.GPS, report.getTerminalSsi(), destination, report.getLocationSummary() +
+                " " + packet.summary(), false, report.hasPosition() ? report : null,
+                report.getTerminalSsi() > 0 ? null : TetraIpAddress.createFrom(packet.source()));
+            return;
+        }
+
+        event(message, DecodeEventType.DATA_PACKET, 0, destination, packet != null ? packet.summary() : "PACKET DATA");
+    }
+
     private void processShortData(TetraMessage message, int source, int destination, SdsMessage sds)
     {
+        //A concatenation part is reported with its reassembled message
+        if(sds instanceof ConcatenatedSdsPart part && part.isConcatenationPart())
+        {
+            return;
+        }
+
+        if(sds instanceof ISdsLocation location)
+        {
+            //A report forwarded for another terminal identifies it, otherwise the report is about the sender
+            int terminal = location.getTerminalSsi() > 0 ? location.getTerminalSsi() : source;
+            event(message, DecodeEventType.GPS, terminal, destination, location.getLocationSummary(),
+                mNetworkState.isKnownGroup(destination), location.hasPosition() ? location : null);
+            return;
+        }
+
         String text = sds.getText();
         DecodeEventType type = text != null ? DecodeEventType.TEXT_MESSAGE : DecodeEventType.SDM;
         event(message, type, source, destination, text != null ? text : sds.getDescription());
@@ -680,6 +726,7 @@ public class TetraDecoderState extends TimeslotDecoderState
             case DmConnectAcknowledge acknowledge -> directCall(acknowledge);
             case DmTxCeased ceased -> endCall(ceased.getTimestamp());
             case DmRelease release -> endCall(release.getTimestamp());
+            case DmInfo info -> directCallingParty(info);
             case DmShortDataMessage data ->
             {
                 if(data.getSdsMessage() != null)
@@ -708,6 +755,7 @@ public class TetraDecoderState extends TimeslotDecoderState
             endCall(message.getTimestamp());
             call = new TetraCall(message.getTimestamp());
             call.setSource(source);
+            call.setPseudoSource(message.getAddressing().isPseudoSource());
             call.setDestination(destination);
             call.setGroup(message.isGroupCall());
             call.setEncrypted(message.getAddressing().encryptionState() != 0);
@@ -721,10 +769,51 @@ public class TetraDecoderState extends TimeslotDecoderState
                 mNetworkState.addRadio(destination);
             }
 
-            mNetworkState.addRadio(source);
+            //A pseudo SSI is a temporary address, not a radio of the network
+            if(!call.isPseudoSource())
+            {
+                mNetworkState.addRadio(source);
+            }
         }
 
-        continueCall(call, message.getTimestamp(), "DIRECT MODE");
+        continueCall(call, message.getTimestamp(), directCallDetails(call));
+    }
+
+    /**
+     * Details of a DMO call event.  The FROM identifier shows a pseudo SSI source address, alone or with the true
+     * calling party, so the details only show a true SSI source address that the calling party replaced.
+     */
+    private static String directCallDetails(TetraCall call)
+    {
+        return call.hasCallingParty() && !call.isPseudoSource() ? "DIRECT MODE SOURCE SSI:" + call.getSource() :
+            "DIRECT MODE";
+    }
+
+    /**
+     * A DM-INFO during a call carries the caller's true identity (TPNI) when the call's source address isn't the
+     * caller's own ISSI (EN 300 396-3 clause 6.2.4.3).  It becomes the call's FROM identifier, and the event details
+     * keep the source address that the call was set up with.
+     */
+    private void directCallingParty(DmInfo info)
+    {
+        TetraCall call = mCurrentCall;
+        int ssi = info.getCallingPartySsi();
+
+        if(ssi <= 0 || call == null || mCurrentCallEvent == null ||
+            call.getDestination() != info.getAddressing().destination())
+        {
+            return;
+        }
+
+        int mcc = info.getCallingPartyMcc();
+        int mnc = info.getCallingPartyMnc();
+
+        if(!call.isCallingParty(ssi, mcc, mnc))
+        {
+            call.setCallingParty(ssi, mcc, mnc);
+            mCurrentCallEvent.setDetails(directCallDetails(call));
+            applyCall(call);
+        }
     }
 
     /**
@@ -884,9 +973,9 @@ public class TetraDecoderState extends TimeslotDecoderState
             identifiers.add(call.isGroup() ? talkgroup(call.getDestination()) : radio(call.getDestination(), Role.TO));
         }
 
-        if(call.getSource() > 0)
+        if(call.getSource() > 0 || call.hasCallingParty())
         {
-            identifiers.add(radio(call.getSource(), Role.FROM));
+            identifiers.add(source(call));
         }
 
         return identifiers;
@@ -903,10 +992,50 @@ public class TetraDecoderState extends TimeslotDecoderState
                 radio(call.getDestination(), Role.TO));
         }
 
-        if(call.getSource() > 0)
+        if(call.getSource() > 0 || call.hasCallingParty())
         {
-            getIdentifierCollection().update(radio(call.getSource(), Role.FROM));
+            getIdentifierCollection().update(source(call));
         }
+    }
+
+    /**
+     * FROM identifier of a call: the true calling party from a DMO DM-INFO when known, otherwise the source address
+     */
+    private TetraRadioIdentifier source(TetraCall call)
+    {
+        if(call.hasCallingParty())
+        {
+            //The true identity carries the pseudo SSI that the call was set up with
+            return new TetraRadioIdentifier(call.getCallingPartySsi(), call.getCallingPartyMcc(),
+                call.getCallingPartyMnc(), Role.FROM, call.isPseudoSource() ? call.getSource() : 0);
+        }
+
+        return call.isPseudoSource() ? new TetraPseudoRadioIdentifier(call.getSource(), Role.FROM) :
+            radio(call.getSource(), Role.FROM);
+    }
+
+    /**
+     * Radio identifier for an address of a message: a DMO pseudo SSI address is never aliased
+     */
+    private TetraRadioIdentifier radio(TetraMessage message, int ssi, Role role)
+    {
+        if(message instanceof DmMessage dm)
+        {
+            DmAddressing addressing = dm.getAddressing();
+
+            if(role == Role.FROM && ssi == addressing.source() && addressing.isPseudoSource())
+            {
+                return new TetraPseudoRadioIdentifier(ssi, role);
+            }
+
+            if(role == Role.TO && ssi == addressing.destination() &&
+                addressing.destinationType() == DmAddressType.PSEUDO_SSI)
+            {
+                return new TetraPseudoRadioIdentifier(ssi, role);
+            }
+        }
+
+        return radio(ssi, role);
     }
 
     /**
@@ -958,7 +1087,26 @@ public class TetraDecoderState extends TimeslotDecoderState
     private void event(TetraMessage message, DecodeEventType type, int source, int destination, String details,
                        boolean groupDestination)
     {
-        String key = type + ":" + source + ":" + destination + ":" + details;
+        event(message, type, source, destination, details, groupDestination, null);
+    }
+
+    /**
+     * Reports a decode event, suppressing retransmissions.  An event with a location report is plottable on the map.
+     */
+    private void event(TetraMessage message, DecodeEventType type, int source, int destination, String details,
+                       boolean groupDestination, ISdsLocation location)
+    {
+        event(message, type, source, destination, details, groupDestination, location, null);
+    }
+
+    /**
+     * Reports a decode event, suppressing retransmissions
+     * @param sourceAddress identifies the sender when there's no source SSI (ie an IP address), or null
+     */
+    private void event(TetraMessage message, DecodeEventType type, int source, int destination, String details,
+                       boolean groupDestination, ISdsLocation location, Identifier sourceAddress)
+    {
+        String key = type + ":" + source + ":" + sourceAddress + ":" + destination + ":" + details;
         Long previous = mRecentEvents.put(key, message.getTimestamp());
 
         if(mRecentEvents.size() > MAX_RECENT_EVENTS)
@@ -978,21 +1126,54 @@ public class TetraDecoderState extends TimeslotDecoderState
         if(destination > 0)
         {
             identifiers.update(groupDestination ? talkgroup(destination) :
-                radio(destination, Role.TO));
+                radio(message, destination, Role.TO));
         }
 
         if(source > 0)
         {
-            identifiers.update(radio(source, Role.FROM));
+            identifiers.update(radio(message, source, Role.FROM));
+        }
+        else if(sourceAddress != null)
+        {
+            identifiers.update(sourceAddress);
         }
 
-        broadcast(DecodeEvent.builder(type, message.getTimestamp())
-            .protocol(Protocol.TETRA)
-            .timeslot(getTimeslot())
-            .channel(getCurrentChannel())
-            .identifiers(identifiers)
-            .details(details + (message.getContext().isEncrypted() ? " ENCRYPTED" : ""))
-            .build());
+        String eventDetails = details + (message.getContext().isEncrypted() ? " ENCRYPTED" : "");
+
+        if(location != null)
+        {
+            PlottableDecodeEvent.PlottableDecodeEventBuilder builder = PlottableDecodeEvent
+                .plottableBuilder(type, message.getTimestamp())
+                .protocol(Protocol.TETRA)
+                .channel(getCurrentChannel())
+                .identifiers(identifiers)
+                .details(eventDetails)
+                .location(new GeoPosition(location.getLatitude(), location.getLongitude()));
+
+            if(location.getSpeed() != null)
+            {
+                builder.speed(location.getSpeed());
+            }
+
+            if(location.getHeading() != null)
+            {
+                builder.heading(location.getHeading());
+            }
+
+            PlottableDecodeEvent event = builder.build();
+            event.setTimeslot(getTimeslot());
+            broadcast(event);
+        }
+        else
+        {
+            broadcast(DecodeEvent.builder(type, message.getTimestamp())
+                .protocol(Protocol.TETRA)
+                .timeslot(getTimeslot())
+                .channel(getCurrentChannel())
+                .identifiers(identifiers)
+                .details(eventDetails)
+                .build());
+        }
 
         //A call keeps its own state
         if(mCurrentCallEvent == null)

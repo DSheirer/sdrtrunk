@@ -26,7 +26,7 @@ import io.github.dsheirer.module.decode.tetra.message.TetraContext;
 /**
  * Simple location system message (EN 300 392-2 clause 29.5.5).  Location coding scheme zero carries NMEA 0183 text.
  */
-public class SimpleLocationMessage extends SdsMessage
+public class SimpleLocationMessage extends SdsMessage implements ISdsLocation
 {
     private static final IntField LOCATION_CODING_SCHEME = IntField.range(8, 15);
     private static final int DATA_START = 16;
@@ -45,6 +45,50 @@ public class SimpleLocationMessage extends SdsMessage
     public String getText()
     {
         return getLocationCodingScheme() == 0 ? SdsTextDecoder.decode(getMessage(), DATA_START, 1) : null;
+    }
+
+    /**
+     * Position from the NMEA sentences, or null
+     */
+    public NmeaPosition getPosition()
+    {
+        return NmeaPosition.parse(getText());
+    }
+
+    @Override
+    public boolean hasPosition()
+    {
+        return getPosition() != null;
+    }
+
+    @Override
+    public double getLatitude()
+    {
+        return hasPosition() ? getPosition().latitude() : 0;
+    }
+
+    @Override
+    public double getLongitude()
+    {
+        return hasPosition() ? getPosition().longitude() : 0;
+    }
+
+    @Override
+    public Double getSpeed()
+    {
+        return hasPosition() ? getPosition().speed() : null;
+    }
+
+    @Override
+    public Double getHeading()
+    {
+        return hasPosition() ? getPosition().heading() : null;
+    }
+
+    @Override
+    public String getLocationSummary()
+    {
+        return hasPosition() ? getPosition().summary("SIMPLE LOCATION") : getDescription();
     }
 
     @Override

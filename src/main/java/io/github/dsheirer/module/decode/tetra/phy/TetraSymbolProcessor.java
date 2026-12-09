@@ -68,6 +68,7 @@ public class TetraSymbolProcessor
 
     private final FeedbackDecoder mFeedbackDecoder;
     private final ITetraBurstListener mBurstListener;
+    private static final int MAX_RECORDED_GAP_SLOTS = 72;
     private final DibitToByteBufferAssembler mDibitAssembler = new DibitToByteBufferAssembler(300);
     private final TetraSoftSyncDetector mSyncDetector = new TetraSoftSyncDetector(TetraTrainingSequence.SYNCHRONIZATION);
     private final TetraSoftSyncDetector mNormalDetector1 = new TetraSoftSyncDetector(TetraTrainingSequence.NORMAL_1);
@@ -93,6 +94,8 @@ public class TetraSymbolProcessor
     private float mOffset;
     private int mFailedBursts;
     private int mSlotsSinceLastBurst;
+    //Timeslot periods since the last burst in the recorded bit stream
+    private int mSlotsSinceLastRecorded;
     private int mGoodBursts;
     private long mTimestamp;
 
@@ -139,6 +142,7 @@ public class TetraSymbolProcessor
         mOffset = 0;
         mFailedBursts = 0;
         mSlotsSinceLastBurst = 0;
+        mSlotsSinceLastRecorded = 0;
     }
 
     public boolean isSynchronized()
@@ -331,6 +335,8 @@ public class TetraSymbolProcessor
                 double burstStart = best - SYNC_TRAINING_SYMBOL * mSamplesPerSymbol;
                 mOffset = offset;
                 mSlotsSinceLastBurst = 0;
+                //The gap since the last recorded burst isn't known after acquisition
+                mSlotsSinceLastRecorded = 0;
 
                 if(burstStart >= mSamplesPerSymbol + 2 &&
                     demodulate(burstStart, TetraTrainingSequence.SYNCHRONIZATION, bestScore))
@@ -389,6 +395,7 @@ public class TetraSymbolProcessor
         }
 
         mSlotsSinceLastBurst++;
+        mSlotsSinceLastRecorded++;
         boolean valid = false;
         //Base stations transmit in every slot, so decode every slot and rely on the block codes.  In DMO, only decode
         //slots that contain a training sequence.
@@ -524,6 +531,7 @@ public class TetraSymbolProcessor
         //The recorded bit stream contains every burst received while synchronized, to retain the timeslot timing
         if(valid || mSynchronized)
         {
+            recordGap();
             broadcast(softBits);
         }
 
@@ -572,6 +580,23 @@ public class TetraSymbolProcessor
         }
 
         return softBits;
+    }
+
+    /**
+     * DMO transmitters don't use every timeslot, so the recorded bit stream has filler symbols for the timeslots
+     * without a burst since the last recorded burst (up to one multiframe), so that playback can recover the timeslot
+     * of each burst from its position in the stream.  The filler (all +1 symbols) doesn't match a training sequence.
+     */
+    private void recordGap()
+    {
+        int slots = Math.min(mSlotsSinceLastRecorded - 1, MAX_RECORDED_GAP_SLOTS);
+
+        for(int x = 0; x < slots * SLOT_SYMBOLS; x++)
+        {
+            mDibitAssembler.receive(Dibit.D00_PLUS_1);
+        }
+
+        mSlotsSinceLastRecorded = 0;
     }
 
     /**

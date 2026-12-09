@@ -48,6 +48,15 @@ public abstract class RadioIdentifier extends IntegerIdentifier
     }
 
     /**
+     * Indicates if this is a pseudo identity: a temporary address that a radio chose at random instead of its own
+     * identity (e.g. a TETRA DMO pseudo SSI).  It doesn't identify a radio, so it is never aliased.
+     */
+    public boolean isPseudo()
+    {
+        return false;
+    }
+
+    /**
      * Overrides to compare just the radio value, class, form, role and protocol.  This allows a fully qualified
      * radio identifier to be equivalent to a standard radio identifier for the traffic channel manager.
      */

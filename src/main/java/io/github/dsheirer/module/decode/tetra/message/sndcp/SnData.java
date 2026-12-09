@@ -23,6 +23,8 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.module.decode.tetra.message.SndcpMessage;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
+import io.github.dsheirer.module.decode.tetra.message.sds.lip.LipLocationReport;
+import io.github.dsheirer.module.decode.tetra.message.sds.lip.LipMessage;
 
 /**
  * SNDCP SN-DATA: packet data carrying a network layer (IP) datagram
@@ -32,9 +34,6 @@ public class SnData extends SndcpMessage
     private static final IntField NSAPI = IntField.range(4, 7);
     private static final IntField PCOMP = IntField.range(8, 11);
     private static final IntField DCOMP = IntField.range(12, 15);
-    private static final IntField IP_VERSION = IntField.range(0, 3);
-    private static final IntField IP_PROTOCOL = IntField.range(72, 79);
-    private static final IntField IP_OCTET = IntField.range(0, 7);
 
     public SnData(CorrectedBinaryMessage message, TetraContext context)
     {
@@ -77,6 +76,12 @@ public class SnData extends SndcpMessage
         }
 
         sb.append(" N-PDU LENGTH:").append(getNpdu().size());
+        LipLocationReport lip = getLipReport();
+
+        if(lip != null)
+        {
+            sb.append(' ').append(lip.getDescription());
+        }
     }
 
     /**
@@ -88,29 +93,28 @@ public class SnData extends SndcpMessage
     }
 
     /**
+     * Uncompressed IPv4 packet in the N-PDU, or null when header or data compression is used or it isn't IPv4
+     */
+    public Ipv4Packet getIpv4Packet()
+    {
+        return getPcompValue() == 0 && getDcompValue() == 0 ? Ipv4Packet.parse(getNpdu()) : null;
+    }
+
+    /**
      * Summary of an uncompressed IPv4 header, or null
      */
     public String getIpv4Summary()
     {
-        CorrectedBinaryMessage npdu = getNpdu();
-
-        if(getPcompValue() != 0 || npdu.size() < 160 || npdu.getInt(IP_VERSION) != 4)
-        {
-            return null;
-        }
-
-        return "IP " + address(npdu, 96) + " > " + address(npdu, 128) + " PROTOCOL:" + npdu.getInt(IP_PROTOCOL);
+        Ipv4Packet packet = getIpv4Packet();
+        return packet != null ? packet.summary() : null;
     }
 
-    private static String address(CorrectedBinaryMessage npdu, int start)
+    /**
+     * LIP location report carried in a UDP datagram, or null
+     */
+    public LipLocationReport getLipReport()
     {
-        StringBuilder sb = new StringBuilder();
-
-        for(int x = 0; x < 4; x++)
-        {
-            sb.append(npdu.getInt(IP_OCTET, start + x * 8)).append(x < 3 ? "." : "");
-        }
-
-        return sb.toString();
+        Ipv4Packet packet = getIpv4Packet();
+        return packet != null && packet.isUdp() ? LipMessage.fromPacket(packet.payload(), getContext()) : null;
     }
 }

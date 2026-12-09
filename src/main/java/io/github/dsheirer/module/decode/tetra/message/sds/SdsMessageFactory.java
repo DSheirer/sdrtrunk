@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.tetra.message.sds;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
+import io.github.dsheirer.module.decode.tetra.message.sds.lip.LipMessage;
 
 /**
  * Creates the SDS content message for short data
@@ -53,7 +54,13 @@ public class SdsMessageFactory
 
             if(type == 0 && data.size() >= 24)
             {
-                return new SdsTransfer(data, context);
+                return switch(SdsProtocolIdentifier.fromValue(protocol))
+                {
+                    case LOCATION_SYSTEM -> new LocationSystemTransfer(data, context);
+                    case USER_DATA_HEADER -> new UdhTransfer(data, context);
+                    case TL_CONCATENATED_SDS -> new SdsTlConcatenationTransfer(data, context);
+                    default -> new SdsTransfer(data, context);
+                };
             }
             else if(type == 1 && data.size() >= 32)
             {
@@ -71,6 +78,12 @@ public class SdsMessageFactory
                 new SimpleTextMessage(data, context) : new SdsProtocolMessage(data, context);
             case SIMPLE_LOCATION -> data.size() >= 16 ? new SimpleLocationMessage(data, context) :
                 new SdsProtocolMessage(data, context);
+            case CONCATENATED_SDS -> new SdsConcatenationMessage(data, context);
+            case LOCATION_INFORMATION_PROTOCOL ->
+            {
+                LipMessage lip = LipMessage.create(data, context);
+                yield lip != null ? lip : new SdsProtocolMessage(data, context);
+            }
             default -> new SdsProtocolMessage(data, context);
         };
     }

@@ -23,6 +23,7 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
+import io.github.dsheirer.module.decode.tetra.message.dmo.DmAddressType;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmAddressing;
 import java.util.List;
 
@@ -59,19 +60,19 @@ public abstract class DmacMessage extends MacMessage
         int destination = 0;
         int source = 0;
         int mni = 0;
-        int type = getInt(ADDRESS_TYPE, pointer);
+        DmAddressType destinationType = DmAddressType.fromValue(getInt(ADDRESS_TYPE, pointer));
         pointer += 2;
 
-        if(type != 2)
+        if(destinationType.hasAddress())
         {
             destination = getInt(ADDRESS, pointer);
             pointer += 24;
         }
 
-        type = getInt(ADDRESS_TYPE, pointer);
+        DmAddressType sourceType = DmAddressType.fromValue(getInt(ADDRESS_TYPE, pointer));
         pointer += 2;
 
-        if(type != 2)
+        if(sourceType.hasAddress())
         {
             source = getInt(ADDRESS, pointer);
             pointer += 24;
@@ -83,7 +84,8 @@ public abstract class DmacMessage extends MacMessage
             pointer += 24;
         }
 
-        mAddressing = new DmAddressing(destination, source, mni, getInt(MESSAGE_TYPE, pointer), encryptionState);
+        mAddressing = new DmAddressing(destination, source, mni, getInt(MESSAGE_TYPE, pointer), encryptionState,
+            destinationType, sourceType);
         mMessageStart = pointer + 5;
     }
 
@@ -117,12 +119,12 @@ public abstract class DmacMessage extends MacMessage
     {
         if(mAddressing.source() > 0)
         {
-            sb.append(" SOURCE:").append(mAddressing.source());
+            DmAddressing.describe(sb, "SOURCE", mAddressing.source(), mAddressing.sourceType());
         }
 
         if(mAddressing.destination() > 0)
         {
-            sb.append(" DESTINATION:").append(mAddressing.destination());
+            DmAddressing.describe(sb, "DESTINATION", mAddressing.destination(), mAddressing.destinationType());
         }
 
         if(mAddressing.encryptionState() != 0)

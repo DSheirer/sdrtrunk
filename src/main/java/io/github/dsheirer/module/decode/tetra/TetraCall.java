@@ -31,6 +31,12 @@ public class TetraCall
     private volatile int mCallIdentifier = -1;
     private volatile int mDestination;
     private volatile int mSource;
+    //DMO: the source address is a pseudo SSI that the caller chose at random rather than its own ISSI
+    private volatile boolean mPseudoSource;
+    //True calling party identity from a DMO DM-INFO when the call's source address isn't the caller's own ISSI
+    private volatile int mCallingPartySsi = -1;
+    private volatile int mCallingPartyMcc;
+    private volatile int mCallingPartyMnc;
     private volatile int mUsageMarker = -1;
     private volatile boolean mGroup = true;
     private volatile boolean mSpeech = true;
@@ -78,6 +84,54 @@ public class TetraCall
     public void setSource(int source)
     {
         mSource = source;
+    }
+
+    /**
+     * Sets the true calling party identity (TPNI) that a DMO DM-INFO carries during a call
+     */
+    public void setCallingParty(int ssi, int mcc, int mnc)
+    {
+        mCallingPartySsi = ssi;
+        mCallingPartyMcc = mcc;
+        mCallingPartyMnc = mnc;
+    }
+
+    public boolean hasCallingParty()
+    {
+        return mCallingPartySsi >= 0;
+    }
+
+    /**
+     * Indicates if the true calling party identity matches the stored one
+     */
+    public boolean isCallingParty(int ssi, int mcc, int mnc)
+    {
+        return mCallingPartySsi == ssi && mCallingPartyMcc == mcc && mCallingPartyMnc == mnc;
+    }
+
+    public int getCallingPartySsi()
+    {
+        return mCallingPartySsi;
+    }
+
+    public int getCallingPartyMcc()
+    {
+        return mCallingPartyMcc;
+    }
+
+    public int getCallingPartyMnc()
+    {
+        return mCallingPartyMnc;
+    }
+
+    public boolean isPseudoSource()
+    {
+        return mPseudoSource;
+    }
+
+    public void setPseudoSource(boolean pseudoSource)
+    {
+        mPseudoSource = pseudoSource;
     }
 
     public int getUsageMarker()

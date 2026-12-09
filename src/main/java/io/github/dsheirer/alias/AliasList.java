@@ -476,6 +476,12 @@ public class AliasList
                 case RADIO:
                     RadioIdentifier radio = (RadioIdentifier)identifier;
 
+                    //A pseudo identity is a random temporary address that could match an unrelated radio's alias
+                    if(radio.isPseudo())
+                    {
+                        return Collections.emptyList();
+                    }
+
                     RadioAliasList radioAliasList = mRadioProtocolMap.get(identifier.getProtocol());
 
                     if(radioAliasList != null)

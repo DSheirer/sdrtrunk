@@ -72,8 +72,8 @@ public class TetraMessageFramer implements ITetraBurstListener
     private int mFrame = 1;
     private int mMultiframe = 1;
     private long mTimestamp;
-    //Traffic state for each of the timeslots, used for DMO where there is no access assignment channel
-    private final boolean[] mDirectModeTraffic = new boolean[4];
+    //Traffic state for DM channels A and B, used for DMO where there is no access assignment channel
+    private final boolean[] mDirectModeTraffic = new boolean[2];
 
     public void setListener(ITetraBlockListener listener)
     {
@@ -112,20 +112,34 @@ public class TetraMessageFramer implements ITetraBurstListener
     }
 
     /**
-     * Sets the traffic state for a DMO timeslot
+     * Sets the traffic state for a DM channel
+     * @param channel 1 for DM channel A, 2 for DM channel B
      */
-    public void setDirectModeTraffic(int timeslot, boolean traffic)
+    public void setDirectModeTraffic(int channel, boolean traffic)
     {
-        mDirectModeTraffic[(timeslot - 1) & 3] = traffic;
+        mDirectModeTraffic[(channel - 1) & 1] = traffic;
     }
 
     /**
-     * Sets the DMO slot and frame counters from the DM synchronization PDU
+     * Sets the DMO slot and frame counters from the DM synchronization PDU.  The counters are kept in channel A
+     * numbering: a call on DM channel A uses timeslots 1 and 3, and channel B uses the other two timeslots, which its
+     * DM-MSs number 1 and 3 (EN 300 396-3 clauses 4.2 and 8.4.1.3), so channel B slot N is channel A slot N + 1.
+     * @param timeslot slot number from the PDU
+     * @param frame frame number from the PDU
+     * @param channelB true when the PDU is from a call on DM channel B
      */
-    public void setCounters(int timeslot, int frame)
+    public void setCounters(int timeslot, int frame, boolean channelB)
     {
-        mTimeslot = timeslot;
+        mTimeslot = channelB ? timeslot % 4 + 1 : timeslot;
         mFrame = frame;
+    }
+
+    /**
+     * DM channel of a timeslot in channel A numbering: 1 (channel A) for timeslots 1 and 3, otherwise 2 (channel B)
+     */
+    public static int directModeChannel(int timeslot)
+    {
+        return (timeslot & 1) == 1 ? 1 : 2;
     }
 
     @Override
@@ -283,8 +297,10 @@ public class TetraMessageFramer implements ITetraBurstListener
             return false;
         }
 
-        //Frame 18 carries signalling only
-        boolean traffic = mDirectModeTraffic[mTimeslot - 1] && mFrame != 18;
+        //Traffic is only sent in slot 1 of frames 1 to 17 of the DM channel (EN 300 396-3 clause 4.3.1), which is
+        //timeslot 1 for channel A and timeslot 2 for channel B
+        boolean traffic = (mTimeslot == 1 || mTimeslot == 2) && mDirectModeTraffic[directModeChannel(mTimeslot) - 1] &&
+            mFrame != 18;
 
         if(burst.type() == TetraTrainingSequence.NORMAL_1)
         {
@@ -443,7 +459,9 @@ public class TetraMessageFramer implements ITetraBurstListener
     {
         if(mBlockListener != null)
         {
-            mBlockListener.receive(new TetraBlock(channel, bits, blockNumber, mTimeslot, mFrame, mMultiframe,
+            //A DMO block is reported for its DM channel: 1 for channel A, 2 for channel B
+            int timeslot = mMode == TetraMode.DMO ? directModeChannel(mTimeslot) : mTimeslot;
+            mBlockListener.receive(new TetraBlock(channel, bits, blockNumber, timeslot, mFrame, mMultiframe,
                 mTimestamp, softBits));
         }
     }

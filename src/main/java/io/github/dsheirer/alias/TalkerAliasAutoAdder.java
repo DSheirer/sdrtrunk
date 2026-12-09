@@ -136,7 +136,9 @@ public class TalkerAliasAutoAdder implements BiConsumer<RadioIdentifier,TalkerAl
     @Override
     public void accept(RadioIdentifier radio, TalkerAliasIdentifier talkerAlias)
     {
-        if(radio == null || talkerAlias == null || mAliasListName == null || mAliasListName.isEmpty())
+        //A pseudo identity is never aliased
+        if(radio == null || radio.isPseudo() || talkerAlias == null || mAliasListName == null ||
+            mAliasListName.isEmpty())
         {
             return;
         }

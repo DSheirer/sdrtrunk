@@ -123,7 +123,8 @@ public class DecodeConfigTetra extends DecodeConfiguration
     @Override
     public int getTimeslotCount()
     {
-        return 4;
+        //A DMO carrier has two DM channels (A and B), each using two of the four timeslots
+        return mMode == TetraMode.DMO ? 2 : 4;
     }
 
     @JsonIgnore

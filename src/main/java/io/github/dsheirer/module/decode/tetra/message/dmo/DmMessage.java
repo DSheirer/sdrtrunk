@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.tetra.message.dmo;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraPseudoRadioIdentifier;
 import io.github.dsheirer.module.decode.tetra.identifier.TetraRadioIdentifier;
 import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
@@ -63,13 +64,16 @@ public abstract class DmMessage extends TetraMessage
         {
             identifiers.add(isGroupCall() ?
                 new TetraTalkgroupIdentifier(mAddressing.destination(), mAddressing.mcc(), mAddressing.mnc(), Role.TO) :
-                new TetraRadioIdentifier(mAddressing.destination(), mAddressing.mcc(), mAddressing.mnc(), Role.TO));
+                mAddressing.destinationType() == DmAddressType.PSEUDO_SSI ?
+                    new TetraPseudoRadioIdentifier(mAddressing.destination(), Role.TO) :
+                    new TetraRadioIdentifier(mAddressing.destination(), mAddressing.mcc(), mAddressing.mnc(), Role.TO));
         }
 
         if(mAddressing.source() > 0)
         {
-            identifiers.add(new TetraRadioIdentifier(mAddressing.source(), mAddressing.mcc(), mAddressing.mnc(),
-                Role.FROM));
+            identifiers.add(mAddressing.isPseudoSource() ?
+                new TetraPseudoRadioIdentifier(mAddressing.source(), Role.FROM) :
+                new TetraRadioIdentifier(mAddressing.source(), mAddressing.mcc(), mAddressing.mnc(), Role.FROM));
         }
     }
 
@@ -78,12 +82,12 @@ public abstract class DmMessage extends TetraMessage
     {
         if(mAddressing.source() > 0)
         {
-            sb.append(" FROM:").append(mAddressing.source());
+            DmAddressing.describe(sb, "FROM", mAddressing.source(), mAddressing.sourceType());
         }
 
         if(mAddressing.destination() > 0)
         {
-            sb.append(" TO:").append(mAddressing.destination());
+            DmAddressing.describe(sb, "TO", mAddressing.destination(), mAddressing.destinationType());
         }
     }
 }

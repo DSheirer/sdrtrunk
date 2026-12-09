@@ -26,9 +26,45 @@ package io.github.dsheirer.module.decode.tetra.message.dmo;
  * @param mni mobile network identity (MCC 10 bits, MNC 14 bits), or zero
  * @param messageType DMO message type value
  * @param encryptionState air interface encryption state, where zero is clear
+ * @param destinationType destination address type: a true SSI or a pseudo SSI
+ * @param sourceType source address type: a true SSI, or a pseudo SSI that the DM-MS chose at random for the
+ * transaction when it doesn't send its own ISSI (EN 300 396-3 clause 8.4.7.7)
  */
-public record DmAddressing(int destination, int source, int mni, int messageType, int encryptionState)
+public record DmAddressing(int destination, int source, int mni, int messageType, int encryptionState,
+                           DmAddressType destinationType, DmAddressType sourceType)
 {
+    /**
+     * Addressing with true SSI destination and source addresses
+     */
+    public DmAddressing(int destination, int source, int mni, int messageType, int encryptionState)
+    {
+        this(destination, source, mni, messageType, encryptionState, DmAddressType.TRUE_SSI, DmAddressType.TRUE_SSI);
+    }
+
+    /**
+     * Indicates if the source address is a pseudo SSI rather than the DM-MS's own ISSI
+     */
+    public boolean isPseudoSource()
+    {
+        return sourceType == DmAddressType.PSEUDO_SSI;
+    }
+
+    /**
+     * Appends an address to a message description, labelled with its type when it isn't a true SSI
+     * @param label for a true SSI, e.g. FROM
+     */
+    public static void describe(StringBuilder sb, String label, int address, DmAddressType type)
+    {
+        if(type == DmAddressType.TRUE_SSI || type == null)
+        {
+            sb.append(' ').append(label).append(':').append(address);
+        }
+        else
+        {
+            sb.append(' ').append(label).append(' ').append(type).append(':').append(address);
+        }
+    }
+
     public int mcc()
     {
         return mni >> 14;

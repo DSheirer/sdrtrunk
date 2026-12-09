@@ -31,6 +31,8 @@ public class TetraRadioIdentifier extends RadioIdentifier
 {
     private final int mMcc;
     private final int mMnc;
+    //DMO pseudo SSI that the radio used as its layer 2 address in the call, or zero
+    private final int mPseudoSsi;
 
     /**
      * Constructs an instance
@@ -41,9 +43,33 @@ public class TetraRadioIdentifier extends RadioIdentifier
      */
     public TetraRadioIdentifier(int ssi, int mcc, int mnc, Role role)
     {
+        this(ssi, mcc, mnc, role, 0);
+    }
+
+    /**
+     * Constructs a true identity that also carries the DMO pseudo SSI the radio used as its layer 2 address.  The
+     * pseudo SSI is informational: equality and aliasing use the true identity only.
+     * @param pseudoSsi pseudo SSI, or zero
+     */
+    public TetraRadioIdentifier(int ssi, int mcc, int mnc, Role role, int pseudoSsi)
+    {
         super(ssi, role);
         mMcc = mcc;
         mMnc = mnc;
+        mPseudoSsi = pseudoSsi;
+    }
+
+    /**
+     * DMO pseudo SSI that the radio used as its layer 2 address, or zero
+     */
+    public int getPseudoSsi()
+    {
+        return mPseudoSsi;
+    }
+
+    public boolean hasPseudoSsi()
+    {
+        return mPseudoSsi > 0;
     }
 
     public static TetraRadioIdentifier createTo(int ssi)
@@ -88,11 +114,7 @@ public class TetraRadioIdentifier extends RadioIdentifier
     @Override
     public String toString()
     {
-        if(isFullyQualified())
-        {
-            return mMcc + "." + mMnc + "." + getValue();
-        }
-
-        return super.toString();
+        String identity = isFullyQualified() ? mMcc + "." + mMnc + "." + getValue() : super.toString();
+        return hasPseudoSsi() ? identity + "/P" + mPseudoSsi : identity;
     }
 }

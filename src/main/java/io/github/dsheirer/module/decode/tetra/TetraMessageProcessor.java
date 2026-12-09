@@ -26,9 +26,12 @@ import io.github.dsheirer.module.decode.tetra.message.TetraAddress;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
 import io.github.dsheirer.module.decode.tetra.message.TetraMessage;
 import io.github.dsheirer.module.decode.tetra.message.TetraMessageFactory;
+import io.github.dsheirer.module.decode.tetra.message.cmce.DSdsData;
+import io.github.dsheirer.module.decode.tetra.message.cmce.USdsData;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmAddressing;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmMessage;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmMessageFactory;
+import io.github.dsheirer.module.decode.tetra.message.dmo.DmShortDataMessage;
 import io.github.dsheirer.module.decode.tetra.message.llc.LlcMessage;
 import io.github.dsheirer.module.decode.tetra.message.llc.LlcMessageFactory;
 import io.github.dsheirer.module.decode.tetra.message.llc.SegmentMessage;
@@ -41,9 +44,12 @@ import io.github.dsheirer.module.decode.tetra.message.mac.MacFrag;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacResource;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacSync;
-import io.github.dsheirer.module.decode.tetra.message.mac.MacUSignal;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacTraffic;
+import io.github.dsheirer.module.decode.tetra.message.mac.MacUSignal;
 import io.github.dsheirer.module.decode.tetra.message.mle.DRestoreAck;
+import io.github.dsheirer.module.decode.tetra.message.sds.ConcatenatedSdsPart;
+import io.github.dsheirer.module.decode.tetra.message.sds.SdsConcatenatedMessage;
+import io.github.dsheirer.module.decode.tetra.message.sds.SdsReassembler;
 import io.github.dsheirer.module.decode.tetra.phy.ITetraBlockListener;
 import io.github.dsheirer.module.decode.tetra.phy.TetraBlock;
 import io.github.dsheirer.module.decode.tetra.phy.TetraLogicalChannel;
@@ -71,6 +77,7 @@ public class TetraMessageProcessor implements ITetraBlockListener
     private final Fragment[] mFragments = new Fragment[4];
     private final Map<String,Segments> mSegments = new LinkedHashMap<>();
     private final String[] mPreviousAccessAssign = new String[8];
+    private final SdsReassembler mSdsReassembler = new SdsReassembler();
     private TetraBlock mPendingSynchronization;
 
     /**
@@ -156,6 +163,32 @@ public class TetraMessageProcessor implements ITetraBlockListener
         if(message != null && mListener != null)
         {
             mListener.receive(message);
+            reassemble(message);
+        }
+    }
+
+    /**
+     * Adds a concatenated SDS part to its message and dispatches the message when this part completes it
+     */
+    private void reassemble(TetraMessage message)
+    {
+        SdsConcatenatedMessage assembled = switch(message)
+        {
+            case DSdsData data when data.getSdsMessage() instanceof ConcatenatedSdsPart part ->
+                mSdsReassembler.add(part, data.getContext(), data.getCallingRadio() != null ?
+                    data.getCallingRadio().getValue() : 0, data.getContext().address().ssi());
+            case USdsData data when data.getSdsMessage() instanceof ConcatenatedSdsPart part ->
+                mSdsReassembler.add(part, data.getContext(), data.getContext().address().ssi(),
+                    data.getCalledRadio() != null ? data.getCalledRadio().getValue() : 0);
+            case DmShortDataMessage data when data.getSdsMessage() instanceof ConcatenatedSdsPart part ->
+                mSdsReassembler.add(part, data.getContext(), data.getAddressing().source(),
+                    data.getAddressing().destination());
+            default -> null;
+        };
+
+        if(assembled != null)
+        {
+            mListener.receive(assembled);
         }
     }
 
@@ -390,7 +423,7 @@ public class TetraMessageProcessor implements ITetraBlockListener
         mPendingSynchronization = block;
         int slot = block.bits().getInt(12, 13) + 1;
         int frame = block.bits().getInt(14, 18);
-        mMessageFramer.setCounters(slot, frame);
+        mMessageFramer.setCounters(slot, frame, isChannelB(block.bits()));
     }
 
     private void processSynchronizationHalf(TetraBlock block)
@@ -404,19 +437,20 @@ public class TetraMessageProcessor implements ITetraBlockListener
         }
 
         CorrectedBinaryMessage combined = concatenate(synchronization.bits(), block.bits());
-        int slot = combined.getInt(12, 13) + 1;
         int frame = combined.getInt(14, 18);
-        TetraContext context = new TetraContext(block.timestamp(), slot, frame, block.multiframe(),
+        //Messages are reported for their DM channel (1 = A, 2 = B), whichever timeslot carries them
+        int channel = isChannelB(combined) ? 2 : 1;
+        TetraContext context = new TetraContext(block.timestamp(), channel, frame, block.multiframe(),
             TetraLogicalChannel.DM_SCH_S, TetraAddress.NONE, 0);
         DmacSync sync = new DmacSync(combined, context);
         dispatch(sync);
         DmAddressing addressing = sync.getAddressing();
-        updateDirectModeState(addressing, slot);
+        updateDirectModeState(addressing, channel);
         CorrectedBinaryMessage sdu = sync.getTmSdu();
 
         if(sync.isFragmentationStart())
         {
-            mFragments[slot - 1] = new Fragment(context, addressing, sdu != null ? sdu : new CorrectedBinaryMessage(0));
+            mFragments[channel - 1] = new Fragment(context, addressing, sdu != null ? sdu : new CorrectedBinaryMessage(0));
             setDirectModeColourCode(addressing);
         }
         else
@@ -426,19 +460,28 @@ public class TetraMessageProcessor implements ITetraBlockListener
     }
 
     /**
-     * Applies the DM colour code and traffic state from a DMO message
+     * Indicates if the DMAC-SYNC SCH/S A/B channel usage element (bits 10-11) is channel B (EN 300 396-3 clause 9.3.1)
      */
-    private void updateDirectModeState(DmAddressing addressing, int slot)
+    private static boolean isChannelB(CorrectedBinaryMessage sync)
+    {
+        return sync.getInt(10, 11) == 2;
+    }
+
+    /**
+     * Applies the DM colour code and traffic state from a DMO message
+     * @param channel DM channel: 1 for A, 2 for B
+     */
+    private void updateDirectModeState(DmAddressing addressing, int channel)
     {
         switch(addressing.messageType())
         {
             case DmMessageFactory.DM_SETUP, DmMessageFactory.DM_CONNECT_ACKNOWLEDGE, DmMessageFactory.DM_OCCUPIED ->
             {
                 setDirectModeColourCode(addressing);
-                mMessageFramer.setDirectModeTraffic(slot, true);
+                mMessageFramer.setDirectModeTraffic(channel, true);
             }
             case DmMessageFactory.DM_RELEASE, DmMessageFactory.DM_TX_CEASED, DmMessageFactory.DM_RESERVED ->
-                mMessageFramer.setDirectModeTraffic(slot, false);
+                mMessageFramer.setDirectModeTraffic(channel, false);
             default ->
             {
             }
