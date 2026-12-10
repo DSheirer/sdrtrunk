@@ -399,11 +399,13 @@ public class Alias
 
     /**
      * Adds an alias identifier to this alias and updates the recordable and streamable attributes.
+     *
+     * A Stream As Talkgroup is an alias property, not an identifier: it sets the property when the alias doesn't
+     * already have one, and isn't added to the identifiers.  Playlists saved after an earlier Radio Reference import
+     * hold it as an identifier, where it isn't used for streaming and shows as an invalid talkgroup.
      */
     public void addAliasID(AliasID id)
     {
-        //Stream As Talkgroup is an alias property, not an identifier.  The Radio Reference import added it to the
-        //identifiers, where it isn't used for streaming and shows as an invalid talkgroup, so move it to the property.
         if(id instanceof StreamAsTalkgroup streamAsTalkgroup)
         {
             if(getStreamTalkgroupAlias() == null)

@@ -43,7 +43,6 @@ import io.github.dsheirer.alias.id.status.UserStatusID;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroupRange;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
-import io.github.dsheirer.alias.id.talkgroup.StreamAsTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.alias.id.talkgroup.TetraTalkgroup;
@@ -247,12 +246,6 @@ public class AliasFactory
         copy.setIconName(original.getIconName());
         copy.setRecordable(original.isRecordable());
         copy.setDoNotFollow(original.isDoNotFollow());
-
-        if(original.getStreamTalkgroupAlias() != null)
-        {
-            copy.setStreamTalkgroupAlias(new StreamAsTalkgroup(original.getStreamTalkgroupAlias().getValue()));
-        }
-
         return copy;
     }
 

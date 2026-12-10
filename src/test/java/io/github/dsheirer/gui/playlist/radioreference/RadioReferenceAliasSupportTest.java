@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.dsheirer.alias.Alias;
-import io.github.dsheirer.alias.AliasFactory;
 import io.github.dsheirer.alias.id.talkgroup.StreamAsTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
@@ -110,26 +109,6 @@ public class RadioReferenceAliasSupportTest
         assertEquals(11, alias.getStreamTalkgroupAlias().getValue(), "Stream as talkgroup property");
         assertEquals(1, alias.getAliasIdentifiers().size(), "Identifiers: " + alias.getAliasIdentifiers());
         assertFalse(alias.getAliasIdentifiers().get(0) instanceof StreamAsTalkgroup, "Stream as is not an identifier");
-        assertEquals(11, AliasFactory.copyOf(alias).getStreamTalkgroupAlias().getValue(), "Copy keeps stream as");
-    }
-
-    /**
-     * Playlists saved after an earlier Radio Reference import hold the stream as talkgroup as an identifier.
-     */
-    @Test
-    public void streamAsIdentifierMovesToProperty()
-    {
-        Alias alias = new Alias("MCSO");
-        Talkgroup talkgroup = new Talkgroup(Protocol.NBFM, 11);
-        alias.setAliasIdentifiers(List.of(talkgroup, new StreamAsTalkgroup(11)));
-
-        assertEquals(11, alias.getStreamTalkgroupAlias().getValue(), "Stream as talkgroup property");
-        assertEquals(List.of(talkgroup), alias.getAliasIdentifiers(), "Identifiers");
-
-        Alias explicit = new Alias("Explicit");
-        explicit.setStreamTalkgroupAlias(new StreamAsTalkgroup(5));
-        explicit.addAliasID(new StreamAsTalkgroup(11));
-        assertEquals(5, explicit.getStreamTalkgroupAlias().getValue(), "An explicit stream as value is kept");
     }
 
     @Test

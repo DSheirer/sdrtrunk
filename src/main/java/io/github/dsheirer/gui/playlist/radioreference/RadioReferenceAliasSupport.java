@@ -149,11 +149,6 @@ public final class RadioReferenceAliasSupport
             {
                 for(AliasID aliasID : alias.getAliasIdentifiers())
                 {
-                    if(aliasID instanceof StreamAsTalkgroup)
-                    {
-                        continue;
-                    }
-
                     if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol)
                     {
                         max = Math.max(max, talkgroup.getValue());
@@ -178,11 +173,6 @@ public final class RadioReferenceAliasSupport
         {
             for(AliasID aliasID : alias.getAliasIdentifiers())
             {
-                if(aliasID instanceof StreamAsTalkgroup)
-                {
-                    continue;
-                }
-
                 if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol)
                 {
                     used.set(Math.max(talkgroup.getValue(), 0));
@@ -214,11 +204,6 @@ public final class RadioReferenceAliasSupport
         {
             for(AliasID aliasID : alias.getAliasIdentifiers())
             {
-                if(aliasID instanceof StreamAsTalkgroup)
-                {
-                    continue;
-                }
-
                 if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol &&
                     talkgroup.getValue() == value)
                 {
