@@ -290,6 +290,15 @@ public abstract class Tuner implements ISourceEventProcessor, ITunerErrorListene
     }
 
     /**
+     * Tells the listeners, such as an open tuner editor, that the tuner configuration was changed elsewhere (the web
+     * API), so they reload it.
+     */
+    public void notifyConfigurationChanged()
+    {
+        broadcast(new TunerEvent(this, TunerEvent.Event.UPDATE_CONFIGURATION));
+    }
+
+    /**
      * Broadcasts the tuner change event
      */
     protected void broadcast(TunerEvent tunerEvent)

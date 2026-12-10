@@ -248,6 +248,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
                 for(int x = 0; x < trafficChannelPoolSize; x++)
                 {
                     Channel trafficChannel = new Channel("T-" + mParentChannel.getName(), ChannelType.TRAFFIC);
+                    trafficChannel.setParentChannel(mParentChannel);
                     trafficChannel.setAliasListName(mParentChannel.getAliasListName());
                     trafficChannel.setSystem(mParentChannel.getSystem());
                     trafficChannel.setSite(mParentChannel.getSite());
@@ -279,6 +280,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
                 for(int x = 0; x < trafficChannelPoolSize; x++)
                 {
                     Channel trafficChannel = new Channel("T-" + mParentChannel.getName(), ChannelType.TRAFFIC);
+                    trafficChannel.setParentChannel(mParentChannel);
                     trafficChannel.setAliasListName(mParentChannel.getAliasListName());
                     trafficChannel.setSystem(mParentChannel.getSystem());
                     trafficChannel.setSite(mParentChannel.getSite());

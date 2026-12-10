@@ -34,10 +34,13 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -65,6 +68,8 @@ import org.slf4j.LoggerFactory;
 public class AudioSegment implements Listener<IdentifierUpdateNotification>
 {
     private final static Logger mLog = LoggerFactory.getLogger(AudioSegment.class);
+    private static final AtomicLong ID_GENERATOR = new AtomicLong();
+    private final long mId = ID_GENERATOR.incrementAndGet();
     private BooleanProperty mComplete = new SimpleBooleanProperty(false);
     private BooleanProperty mDuplicate = new SimpleBooleanProperty(false);
     private BooleanProperty mEncrypted = new SimpleBooleanProperty(false);
@@ -93,6 +98,15 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
         mAliasList = aliasList;
         mTimeslot = timeslot;
         mIdentifierCollection.setTimeslot(timeslot);
+    }
+
+    /**
+     * Unique identifier of this audio segment for the current application session.  The call manager uses it as the
+     * call key, which links a call that is playing on an audio channel to the call in the Calls tab.
+     */
+    public long getId()
+    {
+        return mId;
     }
 
     /**
@@ -197,6 +211,40 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
         }
 
         return new HashSet<>(mAliasList.getBroadcastChannels(mIdentifierCollection));
+    }
+
+    /**
+     * Aliases of the identifiers currently resident in this segment that stream to the broadcast channel, each with
+     * the identifier that it matched, in identifier order.  Like getBroadcastChannels(), this is evaluated against the
+     * current identifiers.
+     */
+    public Map<Alias,Identifier> getBroadcastChannelAliases(BroadcastChannel broadcastChannel)
+    {
+        Map<Alias,Identifier> aliases = new LinkedHashMap<>();
+
+        if(mAliasList != null)
+        {
+            for(Identifier identifier: mIdentifierCollection.getIdentifiers())
+            {
+                for(Alias alias: mAliasList.getAliases(identifier))
+                {
+                    if(alias != null && alias.isStreamable() && alias.getBroadcastChannels().contains(broadcastChannel))
+                    {
+                        aliases.putIfAbsent(alias, identifier);
+                    }
+                }
+            }
+        }
+
+        return aliases;
+    }
+
+    /**
+     * Indicates if this segment has audio streaming broadcast channels from its current identifiers.
+     */
+    public boolean hasBroadcastChannels()
+    {
+        return !getBroadcastChannels().isEmpty();
     }
 
     /**
@@ -540,7 +588,7 @@ public class AudioSegment implements Listener<IdentifierUpdateNotification>
         sb.append("Audio Segment\n      Timeslot:").append(getTimeslot()).append("\n");
         sb.append("    Start Time:").append(new Date(getStartTimestamp()));
         sb.append("        Linked:").append(isLinked()).append("\n");
-        sb.append("    Recordable:").append(recordAudioProperty().get()).append("\n");
+        sb.append("    Recordable:").append(isRecordAudio()).append("\n");
         sb.append("Do Not Monitor:").append(isDoNotMonitor()).append("\n");
         sb.append("     Stream To:").append(getBroadcastChannels()).append("\n");
         sb.append("   Identifiers:\n").append(getIdentifierCollection()).append("\n");

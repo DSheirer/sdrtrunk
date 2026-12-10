@@ -115,6 +115,7 @@ public class TunerEvent
     public enum Event
     {
         UPDATE_CHANNEL_COUNT,
+        UPDATE_CONFIGURATION,
         UPDATE_FREQUENCY,
         UPDATE_FREQUENCY_ERROR,
         UPDATE_LOCK_STATE,
