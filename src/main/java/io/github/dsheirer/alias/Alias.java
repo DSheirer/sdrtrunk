@@ -402,6 +402,18 @@ public class Alias
      */
     public void addAliasID(AliasID id)
     {
+        //Stream As Talkgroup is an alias property, not an identifier.  The Radio Reference import added it to the
+        //identifiers, where it isn't used for streaming and shows as an invalid talkgroup, so move it to the property.
+        if(id instanceof StreamAsTalkgroup streamAsTalkgroup)
+        {
+            if(getStreamTalkgroupAlias() == null)
+            {
+                setStreamTalkgroupAlias(streamAsTalkgroup);
+            }
+
+            return;
+        }
+
         mAliasIDs.add(id);
         validate();
         updateOverlapBinding();

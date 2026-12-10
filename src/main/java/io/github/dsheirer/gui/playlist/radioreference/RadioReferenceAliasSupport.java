@@ -248,12 +248,11 @@ public final class RadioReferenceAliasSupport
 
         for(Alias alias : aliases)
         {
-            for(AliasID aliasID : alias.getAliasIdentifiers())
+            StreamAsTalkgroup streamAs = alias.getStreamTalkgroupAlias();
+
+            if(streamAs != null && streamAs.getValue() == value)
             {
-                if(aliasID instanceof StreamAsTalkgroup streamAs && streamAs.getValue() == value)
-                {
-                    return alias;
-                }
+                return alias;
             }
         }
 
@@ -465,7 +464,7 @@ public final class RadioReferenceAliasSupport
 
         if(streamAsTalkgroup != null)
         {
-            alias.addAliasID(new StreamAsTalkgroup(streamAsTalkgroup));
+            alias.setStreamTalkgroupAlias(new StreamAsTalkgroup(streamAsTalkgroup));
         }
 
         if(broadcastChannel != null && !broadcastChannel.isBlank())
