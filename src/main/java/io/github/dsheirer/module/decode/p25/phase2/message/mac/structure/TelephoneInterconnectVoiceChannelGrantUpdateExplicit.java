@@ -55,6 +55,15 @@ public class TelephoneInterconnectVoiceChannelGrantUpdateExplicit extends MacStr
         super(message, offset);
     }
 
+    /**
+     * Octet 2 is Reserved and Length, so the service options are in octet 3 (TIA-102.BBAD-A Figure 106).
+     */
+    @Override
+    protected IntField getServiceOptionsField()
+    {
+        return SERVICE_OPTIONS_OCTET_3;
+    }
+
     @Override
     public String toString()
     {
