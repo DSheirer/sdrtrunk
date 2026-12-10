@@ -24,6 +24,7 @@ import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.APCO25Nac;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.Voice4VOffset;
 import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructure;
@@ -42,6 +43,7 @@ public class MacMessage extends P25P2Message
     private DataUnitID mDataUnitID;
     private MacStructure mMacStructure;
     private Identifier mNAC;
+    private SuperframeSequence mSuperframeSequence = SuperframeSequence.UNKNOWN;
 
     /**
      * Constructs the message
@@ -84,6 +86,22 @@ public class MacMessage extends P25P2Message
     public boolean hasNAC()
     {
         return mNAC != null;
+    }
+
+    /**
+     * Assigns the place of this message's superframe in the ultraframe, from the I-ISCH.
+     */
+    public void setSuperframeSequence(SuperframeSequence superframeSequence)
+    {
+        mSuperframeSequence = superframeSequence;
+    }
+
+    /**
+     * Place of this message's superframe in the ultraframe, or UNKNOWN.
+     */
+    public SuperframeSequence getSuperframeSequence()
+    {
+        return mSuperframeSequence;
     }
 
     /**
