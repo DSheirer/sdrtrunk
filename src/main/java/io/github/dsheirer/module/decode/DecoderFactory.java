@@ -93,6 +93,7 @@ import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIAnalogAudioFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoderState;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDigitalTrafficDecoderState;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIMessageFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficChannelManager;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficDecoderState;
@@ -244,7 +245,7 @@ public class DecoderFactory
                 processP25Phase2(channel, settings, modules, aliasList, trafficChannelManager, channelDescriptor);
                 break;
             case MOTOROLA_TYPE_II:
-                processMotorolaTypeII(channel, modules, aliasList, (DecodeConfigMotorolaTypeII)decodeConfig);
+                processMotorolaTypeII(channel, settings, modules, aliasList, (DecodeConfigMotorolaTypeII)decodeConfig);
                 break;
             case TETRA:
                 processTetra(channel, settings, modules, aliasList, (DecodeConfigTetra)decodeConfig,
@@ -268,16 +269,25 @@ public class DecoderFactory
     }
 
     /**
-     * Creates decoder modules for a Motorola Type II (SmartNet/SmartZone) control channel or analog traffic channel
+     * Creates decoder modules for a Motorola Type II (SmartNet/SmartZone) control channel or traffic channel
      * @param channel configuration
+     * @param settings reference
      * @param modules collection to add to
      * @param aliasList for the channel
      * @param decodeConfig for the channel
      */
-    private static void processMotorolaTypeII(Channel channel, List<Module> modules, AliasList aliasList,
-                                              DecodeConfigMotorolaTypeII decodeConfig)
+    private static void processMotorolaTypeII(Channel channel, Settings settings, List<Module> modules,
+                                              AliasList aliasList, DecodeConfigMotorolaTypeII decodeConfig)
     {
-        if(channel.isTrafficChannel())
+        if(channel.isTrafficChannel() && decodeConfig.isDigitalVoice())
+        {
+            //Digital traffic channel: P25 Phase 1 voice frames and IMBE audio via the JMBE library.  The talkgroup
+            //and radio of the call are the ones from the control channel grant.
+            modules.add(new P25P1DecoderC4FM());
+            modules.add(new MotorolaTypeIIDigitalTrafficDecoderState());
+            modules.add(new P25P1AudioModule(settings, aliasList));
+        }
+        else if(channel.isTrafficChannel())
         {
             DecodeConfigNBFM nbfmConfig = new DecodeConfigNBFM();
             modules.add(new NBFMDecoder(nbfmConfig));

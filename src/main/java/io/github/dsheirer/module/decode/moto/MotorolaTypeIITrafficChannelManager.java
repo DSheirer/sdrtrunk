@@ -64,7 +64,6 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
 {
     public static final String CHANNEL_START_REJECTED = "CHANNEL START REJECTED";
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
-    public static final String DIGITAL_VOICE_NOT_SUPPORTED = "DIGITAL VOICE NOT SUPPORTED";
     private static final String TRAFFIC_CHANNEL_GRANT = "Traffic Channel Grant";
     private static final String GROUP_UPDATE = "Group Update";
     private static final long STALE_EVENT_THRESHOLD_MS = 3000; //Same as ChannelEventTracker
@@ -75,6 +74,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
     private final TrafficChannelTeardownMonitor mTrafficChannelTeardownMonitor = new TrafficChannelTeardownMonitor();
     private final Channel mParentChannel;
     private final String mPreferredTuner;
+    private final DecodeConfigMotorolaTypeII mDecodeConfig;
     private List<Channel> mManagedTrafficChannels;
     private Listener<ChannelEvent> mChannelEventListener;
     private Listener<IDecodeEvent> mDecodeEventListener;
@@ -102,6 +102,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
     {
         mParentChannel = parentChannel;
         mPreferredTuner = getPreferredTuner(parentChannel);
+        mDecodeConfig = decodeConfig;
         createTrafficChannels(parentChannel, decodeConfig);
         calls(); //The calls of this control channel are counted (node health reports)
     }
@@ -135,8 +136,8 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
     }
 
     /**
-     * Processes a voice channel grant.  Starts a traffic channel for a clear analog call, and reports an encrypted or
-     * digital call without following it.
+     * Processes a voice channel grant.  Starts a traffic channel for a clear call, analog or digital, and reports an
+     * encrypted call without following it.
      * @param message that grants the channel
      * @param identifierCollection for the call
      * @param channel that is granted
@@ -174,22 +175,11 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         mCallMap.put(channel, new Call(grantEvent, to, message.isEncrypted(), message.isDigital(), true));
         String callKey = CallOutcomes.key(channel.getChannelNumber(), 0);
 
-        //Encrypted (SECURENET) voice is a 12 kbit/s digital signal that the analog decoder would play as noise, so
-        //the call is reported and not followed.
+        //An encrypted call is reported and not followed.
         if(message.isEncrypted())
         {
             grantEvent.setDetails(callOptions);
             calls().tally(callKey, true, CallOutcome.ENCRYPTED);
-            broadcast(grantEvent);
-            return;
-        }
-
-        //Analog voice only.  Digital voice is not decoded and the analog decoder would play it as noise, so a digital
-        //call is reported and not followed.
-        if(message.isDigital())
-        {
-            grantEvent.setDetails(DIGITAL_VOICE_NOT_SUPPORTED);
-            calls().tally(callKey, true, CallOutcome.IGNORED);
             broadcast(grantEvent);
             return;
         }
@@ -216,6 +206,8 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         sourceConfig.setFrequency(channel.getDownlinkFrequency());
         sourceConfig.setPreferredTuner(mPreferredTuner);
         trafficChannel.setSourceConfiguration(sourceConfig);
+        //Analog voice or digital (P25 Phase 1) voice, as granted.  A traffic channel is reused from call to call.
+        trafficChannel.setDecodeConfiguration(getTrafficDecodeConfiguration(message.isDigital()));
         mAllocatedTrafficChannelMap.put(channel, trafficChannel);
 
         //Counted before the request: one no tuner can take is rejected while it is posted, and the rejection moves
@@ -344,6 +336,23 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
 
         mAvailableTrafficChannelQueue.addAll(trafficChannelList);
         mManagedTrafficChannels = Collections.unmodifiableList(trafficChannelList);
+    }
+
+    /**
+     * Creates the decode configuration for the traffic channel of a call.
+     * @param digital true for a call that was granted for digital voice
+     */
+    private DecodeConfigMotorolaTypeII getTrafficDecodeConfiguration(boolean digital)
+    {
+        DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
+        config.setBandplanType(mDecodeConfig.getBandplanType());
+        config.setObtBaseFrequency(mDecodeConfig.getObtBaseFrequency());
+        config.setObtSpacing(mDecodeConfig.getObtSpacing());
+        config.setObtOffset(mDecodeConfig.getObtOffset());
+        config.setTrafficChannelPoolSize(mDecodeConfig.getTrafficChannelPoolSize());
+        config.setAnalogDeemphasis(mDecodeConfig.getAnalogDeemphasis());
+        config.setDigitalVoice(digital);
+        return config;
     }
 
     /**
