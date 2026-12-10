@@ -38,15 +38,13 @@ import java.util.List;
 public class SNDCPDataPageRequest extends OSPMessage
 {
     private static final int[] DATA_SERVICE_OPTIONS = {16, 17, 18, 19, 20, 21, 22, 23};
-    private static final int[] RESERVED = {24, 25, 26, 27, 28, 29, 30, 31};
-    private static final int[] TARGET_ADDRESS = {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
-        49, 50, 51, 52, 53, 54, 55};
-    private static final int[] SOURCE_ADDRESS = {56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
+    private static final int[] RESERVED = {24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39};
+    private static final int[] DATA_ACCESS_CONTROL = {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55};
+    private static final int[] TARGET_ADDRESS = {56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73,
         74, 75, 76, 77, 78, 79};
 
     private DataServiceOptions mServiceOptions;
     private Identifier mTargetAddress;
-    private Identifier mSourceAddress;
     private List<Identifier> mIdentifiers;
 
     /**
@@ -61,8 +59,8 @@ public class SNDCPDataPageRequest extends OSPMessage
     {
         StringBuilder sb = new StringBuilder();
         sb.append(getMessageStub());
-        sb.append(" FM:").append(getSourceAddress());
         sb.append(" TO:").append(getTargetAddress());
+        sb.append(" DATA ACCESS CONTROL:").append(String.format("%04X", getDataAccessControl()));
         sb.append(" ").append(getServiceOptions().toString());
         return sb.toString();
     }
@@ -90,14 +88,12 @@ public class SNDCPDataPageRequest extends OSPMessage
         return mTargetAddress;
     }
 
-    public Identifier getSourceAddress()
+    /**
+     * Data Access Control (DAC) value from octets 5-6.
+     */
+    public int getDataAccessControl()
     {
-        if(mSourceAddress == null)
-        {
-            mSourceAddress = APCO25RadioIdentifier.createFrom(getMessage().getInt(SOURCE_ADDRESS));
-        }
-
-        return mSourceAddress;
+        return getMessage().getInt(DATA_ACCESS_CONTROL);
     }
 
     @Override
@@ -107,7 +103,6 @@ public class SNDCPDataPageRequest extends OSPMessage
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTargetAddress());
-            mIdentifiers.add(getSourceAddress());
         }
 
         return mIdentifiers;
