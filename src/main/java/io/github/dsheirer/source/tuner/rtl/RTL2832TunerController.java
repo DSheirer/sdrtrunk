@@ -89,6 +89,8 @@ public class RTL2832TunerController extends TunerController
     private int[] mTunerGains = new int[0];
     private boolean mBiasTEnabled = false;
     private boolean mStreaming = false;
+    private long mTunerMinimumFrequency = 0;
+    private long mTunerMaximumFrequency = 0;
 
     /**
      * Constructs an instance
@@ -200,12 +202,32 @@ public class RTL2832TunerController extends TunerController
     /**
      * Applies the frequency limits and usable bandwidth for the embedded tuner type.
      */
-    private void configureTunerLimits(long minimum, long maximum, int dcSpikeHalfBandwidth, double usableBandwidth)
+    void configureTunerLimits(long minimum, long maximum, int dcSpikeHalfBandwidth, double usableBandwidth)
     {
+        mTunerMinimumFrequency = minimum;
+        mTunerMaximumFrequency = maximum;
         setMinimumFrequency(minimum);
         setMaximumFrequency(maximum);
         setMiddleUnusableHalfBandwidth(dcSpikeHalfBandwidth);
         setUsableBandwidthPercentage(usableBandwidth);
+    }
+
+    /**
+     * Hardware minimum tunable frequency of the embedded tuner, independent of any user configured limit.
+     * @return minimum in Hertz, or 0 if the embedded tuner type has not been configured yet
+     */
+    public long getTunerMinimumFrequency()
+    {
+        return mTunerMinimumFrequency;
+    }
+
+    /**
+     * Hardware maximum tunable frequency of the embedded tuner, independent of any user configured limit.
+     * @return maximum in Hertz, or 0 if the embedded tuner type has not been configured yet
+     */
+    public long getTunerMaximumFrequency()
+    {
+        return mTunerMaximumFrequency;
     }
 
     /**
