@@ -53,6 +53,7 @@ import io.github.dsheirer.source.tuner.ui.TunerSpectralDisplayManager;
 import io.github.dsheirer.util.DuplicateLibraryDetector;
 import io.github.dsheirer.util.ThreadPool;
 import io.github.dsheirer.vector.calibrate.CalibrationManager;
+import io.github.dsheirer.dsp.gpu.TornadoManager;
 import io.github.dsheirer.web.WebServer;
 import io.github.dsheirer.web.WebSources;
 import java.awt.GraphicsEnvironment;
@@ -145,6 +146,8 @@ public class SDRTrunk implements Listener<TunerEvent>
         SystemProperties.getInstance().logCurrentSettings();
 
 
+        //Optional GPU acceleration: loads the TornadoVM SDK in the background when enabled, before tuners start
+        TornadoManager.getInstance().initialize(mSettings.getTornadoVmSettings());
         mTunerManager = new TunerManager(mSettings);
         mTunerManager.start();
         HealthRegistry.getInstance().setTunerManager(mTunerManager);
@@ -294,7 +297,7 @@ public class SDRTrunk implements Listener<TunerEvent>
 
                     if(calibrate.isPresent() && calibrate.get().getText().equals("Calibrate"))
                     {
-                        //Opens the Performance settings page and starts calibrating, then auto-starts channels.  No
+                        //Opens the Calibrations settings page and starts calibrating, then auto-starts channels.  No
                         //channels or tuner channelizers exist yet, so they all use the new calibrations.
                         MyEventBus.getGlobalEventBus().post(new CalibrateRequest(this::autoStartChannels));
                     }

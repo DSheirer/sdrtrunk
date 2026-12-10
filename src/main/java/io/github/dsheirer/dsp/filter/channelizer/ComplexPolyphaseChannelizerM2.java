@@ -20,6 +20,8 @@ package io.github.dsheirer.dsp.filter.channelizer;
 
 import io.github.dsheirer.dsp.fft.ComplexFFT;
 import io.github.dsheirer.dsp.fft.ComplexFFTFactory;
+import io.github.dsheirer.dsp.gpu.TornadoComplexFFT;
+import io.github.dsheirer.dsp.gpu.TornadoManager;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.design.FilterDesignException;
 import io.github.dsheirer.sample.complex.InterleavedComplexSamples;
@@ -180,6 +182,19 @@ public class ComplexPolyphaseChannelizerM2 extends AbstractComplexPolyphaseChann
     {
         mIFFTProcessorDispatcher.stop();
         mBatchPool.clear();
+
+        //Release the GPU device, if the IFFT uses one.  It keeps working on the CPU if the channelizer starts again.
+        if(mFFT instanceof AutoCloseable closeable)
+        {
+            try
+            {
+                closeable.close();
+            }
+            catch(Exception e)
+            {
+                mLog.error("Error releasing the IFFT", e);
+            }
+        }
     }
 
     /**
@@ -457,7 +472,9 @@ public class ComplexPolyphaseChannelizerM2 extends AbstractComplexPolyphaseChann
     private void init(float[] coefficients)
     {
         int channelCount = getChannelCount();
-        mFFT = ComplexFFTFactory.getComplexFFT(channelCount);
+        //Runs the batched IFFT on a GPU when TornadoVM is enabled and a device is usable, otherwise on the CPU
+        mFFT = TornadoManager.getInstance().getInverseFFT(ComplexFFTFactory.getComplexFFT(channelCount),
+            PROCESSED_CHANNEL_RESULTS_THRESHOLD);
         mChannelDFT = ChannelDFTFactory.getChannelDFT(channelCount);
         int bufferLength = getSubChannelCount() * mTapsPerChannel;
         mSamplesPerBlock = channelCount; //Same as subChannelCount / 2
@@ -497,7 +514,11 @@ public class ComplexPolyphaseChannelizerM2 extends AbstractComplexPolyphaseChann
                     float[] samples = batch.getSamples();
                     int[] channels = prepareChannels();
 
-                    if(channels.length > 0 && channels.length <= mChannelDFT.getMaximumChannels())
+                    //When the IFFT runs on a GPU, use it for every batch to offload the work from the CPU.  Otherwise
+                    //a few channels are cheaper to compute individually with the channel DFT.
+                    boolean gpu = mFFT instanceof TornadoComplexFFT tornado && tornado.isOffloading();
+
+                    if(!gpu && channels.length > 0 && channels.length <= mChannelDFT.getMaximumChannels())
                     {
                         //Rotate only the channels that are in use to the correct phase
                         mChannelDFT.process(samples, channels);

@@ -38,6 +38,7 @@ public enum SettingsType
     RADIO_REFERENCE,
     RECORD,
     TALKGROUP_FORMAT,
+    TORNADOVM,
     TUNER,
     WEB;
 }

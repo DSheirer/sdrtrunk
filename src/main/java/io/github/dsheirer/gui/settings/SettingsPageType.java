@@ -21,7 +21,8 @@ package io.github.dsheirer.gui.settings;
 
 import io.github.dsheirer.gui.settings.application.AppearanceSettingsPage;
 import io.github.dsheirer.gui.settings.application.GeneralSettingsPage;
-import io.github.dsheirer.gui.settings.calibration.PerformanceSettingsPage;
+import io.github.dsheirer.gui.settings.calibration.CalibrationSettingsPage;
+import io.github.dsheirer.gui.settings.calibration.GpuAccelerationSettingsPage;
 import io.github.dsheirer.gui.settings.call.CallManagementSettingsPage;
 import io.github.dsheirer.gui.settings.database.DatabaseSettingsPage;
 import io.github.dsheirer.gui.settings.decoder.AudioCodecSettingsPage;
@@ -48,9 +49,13 @@ public enum SettingsPageType
     APPEARANCE(Group.GENERAL, "Appearance", FontAwesome.PAINT_BRUSH,
         "Theme, alias colors and the size of the user interface.",
         context -> new AppearanceSettingsPage(context.settings())),
-    PERFORMANCE(Group.GENERAL, "Performance", FontAwesome.TACHOMETER,
+
+    CALIBRATIONS(Group.PERFORMANCE, "Calibrations", FontAwesome.TACHOMETER,
         "CPU vector (SIMD) operations and their calibration.",
-        context -> new PerformanceSettingsPage(context.settings(), context.channelProcessingManager())),
+        context -> new CalibrationSettingsPage(context.settings(), context.channelProcessingManager())),
+    GPU_ACCELERATION(Group.PERFORMANCE, "GPU Acceleration", FontAwesome.BOLT,
+        "Optional TornadoVM GPU acceleration for the channelizer, the devices it may use, and their statistics.",
+        context -> new GpuAccelerationSettingsPage(context.settings())),
 
     TUNERS(Group.RADIO, "Tuners", FontAwesome.SIGNAL,
         "How tuner samples are divided into channels, and tuner specific options.",
@@ -162,6 +167,7 @@ public enum SettingsPageType
     public enum Group
     {
         GENERAL("General"),
+        PERFORMANCE("Performance"),
         RADIO("Radio"),
         AUDIO("Audio"),
         DATA("Data"),

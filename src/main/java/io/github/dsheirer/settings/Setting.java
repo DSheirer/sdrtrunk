@@ -225,6 +225,11 @@ public enum Setting
     TUNER_RSP_DUO_TUNER_MODE(Node.SOURCE, "rsp.duo.tuner.mode"),
     TUNER_CHANNEL_SIGNAL_LEVEL(Node.SOURCE, "channel.signal.level"),
 
+    //TornadoVM GPU acceleration
+    TORNADOVM_ENABLED(Node.TORNADOVM, "tornadovm.enabled"),
+    TORNADOVM_EXCLUDED_DEVICES(Node.TORNADOVM, "tornadovm.excluded.devices"),
+    TORNADOVM_SDK_PATH(Node.TORNADOVM, "tornadovm.sdk.path"),
+
     //Vector (SIMD) calibration
     VECTOR_CALIBRATION(Node.VECTOR_CALIBRATE, "%s"), //Argument: calibration type key
     VECTOR_CALIBRATION_ENVIRONMENT(Node.VECTOR_CALIBRATION, "calibration.environment"),
@@ -502,6 +507,7 @@ public enum Setting
         private static final String SOURCE = PREFERENCE + "source";
         private static final String SWING = PREFERENCE + "swing";
         private static final String TALKGROUP_FORMAT = PREFERENCE + "identifier";
+        private static final String TORNADOVM = PREFERENCE + "tornadovm";
         private static final String VECTOR_CALIBRATION = PREFERENCE + "calibration";
         private static final String WEB = PREFERENCE + "web";
 

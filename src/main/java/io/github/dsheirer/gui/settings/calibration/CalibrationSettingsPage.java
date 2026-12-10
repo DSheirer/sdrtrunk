@@ -63,11 +63,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Performance settings: CPU vector (SIMD) operations and their calibration
+ * Calibration settings: CPU vector (SIMD) operations and their calibration
  */
-public class PerformanceSettingsPage extends SettingsPage
+public class CalibrationSettingsPage extends SettingsPage
 {
-    private final static Logger mLog = LoggerFactory.getLogger(PerformanceSettingsPage.class);
+    private final static Logger mLog = LoggerFactory.getLogger(CalibrationSettingsPage.class);
     private static final DecimalFormat SPEEDUP_FORMAT = new DecimalFormat("0.00");
     private VectorCalibrationSettings mSettings;
     private ToggleSwitch mHideDialogSwitch;
@@ -89,9 +89,9 @@ public class PerformanceSettingsPage extends SettingsPage
      * @param settings to edit
      * @param channelProcessingManager to check that no channels are processing before calibrating, or null
      */
-    public PerformanceSettingsPage(Settings settings, ChannelProcessingManager channelProcessingManager)
+    public CalibrationSettingsPage(Settings settings, ChannelProcessingManager channelProcessingManager)
     {
-        super(SettingsPageType.PERFORMANCE, settings);
+        super(SettingsPageType.CALIBRATIONS, settings);
         MyEventBus.getGlobalEventBus().register(this);
         mSettings = settings.getVectorCalibrationSettings();
         mChannelProcessingManager = channelProcessingManager;
@@ -244,7 +244,7 @@ public class PerformanceSettingsPage extends SettingsPage
             grid.add(value(getShortName(calibration.getImplementation())), 1, row);
             grid.add(value(result.map(r -> SPEEDUP_FORMAT.format(r.getSelectedSpeedup()) + "x").orElse("-")), 2, row);
 
-            Label others = new Label(result.map(PerformanceSettingsPage::getOtherCandidates).orElse(
+            Label others = new Label(result.map(CalibrationSettingsPage::getOtherCandidates).orElse(
                 calibration.isCalibrated() ? "Recalibrate to measure" : ""));
             others.getStyleClass().add("settings-help");
             others.setWrapText(true);

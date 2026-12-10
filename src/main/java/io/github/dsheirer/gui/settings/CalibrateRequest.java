@@ -42,7 +42,7 @@ public class CalibrateRequest extends ViewSettingsEditorRequest
      */
     public CalibrateRequest(Runnable onComplete)
     {
-        super(SettingsPageType.PERFORMANCE);
+        super(SettingsPageType.CALIBRATIONS);
         mOnComplete = onComplete;
     }
 

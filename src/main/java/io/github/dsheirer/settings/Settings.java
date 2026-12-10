@@ -21,6 +21,7 @@ package io.github.dsheirer.settings;
 
 import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.settings.application.ApplicationSettings;
+import io.github.dsheirer.settings.calibration.TornadoVmSettings;
 import io.github.dsheirer.settings.calibration.VectorCalibrationSettings;
 import io.github.dsheirer.settings.database.DatabaseSettings;
 import io.github.dsheirer.settings.decoder.JmbeLibrarySettings;
@@ -74,6 +75,7 @@ public class Settings implements Listener<SettingsType>
     private TalkgroupFormatSettings mTalkgroupFormatSettings;
     private TunerSettings mTunerSettings;
     private VectorCalibrationSettings mVectorCalibrationSettings;
+    private TornadoVmSettings mTornadoVmSettings;
     private WebServerSettings mWebServerSettings;
 
     private SwingSettings mSwingSettings = new SwingSettings();
@@ -103,6 +105,14 @@ public class Settings implements Listener<SettingsType>
     public VectorCalibrationSettings getVectorCalibrationSettings()
     {
         return mVectorCalibrationSettings;
+    }
+
+    /**
+     * TornadoVM GPU acceleration settings
+     */
+    public TornadoVmSettings getTornadoVmSettings()
+    {
+        return mTornadoVmSettings;
     }
 
     /**
@@ -255,6 +265,7 @@ public class Settings implements Listener<SettingsType>
         mTalkgroupFormatSettings = new TalkgroupFormatSettings(this::receive);
         mTunerSettings = new TunerSettings(this::receive);
         mVectorCalibrationSettings = new VectorCalibrationSettings(this::receive);
+        mTornadoVmSettings = new TornadoVmSettings(this::receive);
         mWebServerSettings = new WebServerSettings(this::receive);
     }
 
