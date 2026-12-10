@@ -247,6 +247,7 @@ public enum Setting
     WEB_BIND_ADDRESS(Node.WEB, "bind.address"),
     WEB_ENABLED(Node.WEB, "enabled"),
     WEB_INSTANCE_ID(Node.WEB, "instance.id"),
+    WEB_MCP_ENABLED(Node.WEB, "mcp.enabled"),
     WEB_PORT(Node.WEB, "port"),
     WEB_REGISTRATION_ENABLED(Node.WEB, "registration.enabled"),
     WEB_SESSION_TIMEOUT_MINUTES(Node.WEB, "session.timeout.minutes"),

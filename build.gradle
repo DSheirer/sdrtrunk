@@ -162,6 +162,10 @@ dependencies {
     implementation 'io.github.jaredmdobson:concentus:1.0.2' //Pure Java Opus encoder (BSD) for web API live audio
     implementation 'org.webjars:swagger-ui:5.34.1' //API reference page at /api (Apache-2.0)
     implementation 'io.javalin:javalin:7.2.4' //Embedded web server (Jetty 12) for the web API
+    implementation('io.modelcontextprotocol.sdk:mcp-core:2.2.0') { //MCP server for AI clients at /mcp (MIT)
+        exclude group: 'jakarta.servlet' //Javalin's Jetty 12 ee10 supplies the servlet API
+    }
+    implementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0' //MCP JSON mapping on the Jackson 2 that the web API uses
     implementation 'io.javalin.community.openapi:javalin-openapi-plugin:7.2.4' //Serves the web API OpenAPI document
     annotationProcessor 'io.javalin.community.openapi:openapi-annotation-processor:7.2.4' //Builds the OpenAPI document from the @OpenApi annotations
     implementation 'io.github.dsheirer:jairspy:1.0.12.1' //Airspy tuners - GitHub release, see settings.gradle

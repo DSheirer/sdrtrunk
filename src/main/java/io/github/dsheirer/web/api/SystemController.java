@@ -67,16 +67,24 @@ public class SystemController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = SystemView.class)))
     private void getSystem(Context ctx)
     {
+        ctx.json(getSystemView());
+    }
+
+    /**
+     * Instance identity, version, uptime and resource use
+     */
+    public SystemView getSystemView()
+    {
         Runtime runtime = Runtime.getRuntime();
         long start = ManagementFactory.getRuntimeMXBean().getStartTime();
         DatabaseView database = mDatabaseManager == null ? null :
             new DatabaseView(mDatabaseManager.getConfiguration().type().name(), mDatabaseManager.isConnected());
 
-        ctx.json(new SystemView(mInstanceId.get(), mNodeName, mVersion, ApiSupport.iso(start),
+        return new SystemView(mInstanceId.get(), mNodeName, mVersion, ApiSupport.iso(start),
             System.currentTimeMillis() - start, System.getProperty("java.version"),
             System.getProperty("os.name") + " " + System.getProperty("os.version"), System.getProperty("os.arch"),
             runtime.availableProcessors(), new MemoryView(runtime.totalMemory() - runtime.freeMemory(),
-            runtime.maxMemory()), database));
+            runtime.maxMemory()), database);
     }
 
     private static String getHostName()

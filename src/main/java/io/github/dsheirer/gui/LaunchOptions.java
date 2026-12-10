@@ -33,9 +33,10 @@ import java.nio.file.Paths;
  * @param webBindAddress listen address for this run, or null for the stored setting
  * @param webPort listen port for this run, or null for the stored setting
  * @param jmbeLibrary JMBE library jar for this run, or null for the stored setting
+ * @param webMcpEnabled turns the MCP endpoint for AI clients on or off for this run, or null for the stored setting
  */
 public record LaunchOptions(boolean help, boolean headless, Boolean webEnabled, String webBindAddress, Integer webPort,
-                            Path jmbeLibrary)
+                            Path jmbeLibrary, Boolean webMcpEnabled)
 {
     public static final String USAGE = """
         Usage: sdr-trunk [options]
@@ -44,6 +45,8 @@ public record LaunchOptions(boolean help, boolean headless, Boolean webEnabled, 
           --no-web            Turn off the web server for this run
           --web-bind=ADDRESS  Web server listen address for this run, e.g. 127.0.0.1 or 0.0.0.0
           --web-port=PORT     Web server port for this run
+          --web-mcp           Turn on the MCP endpoint for AI clients (/mcp) for this run
+          --no-web-mcp        Turn off the MCP endpoint for AI clients for this run
           --jmbe=FILE         JMBE audio library (jmbe-x.y.z.jar) for this run, for digital voice
           --help              Show this help
         The --web and --jmbe options don't change the stored settings.""";
@@ -60,6 +63,7 @@ public record LaunchOptions(boolean help, boolean headless, Boolean webEnabled, 
         String bind = null;
         Integer port = null;
         Path jmbe = null;
+        Boolean mcp = null;
 
         for(String arg: args == null ? new String[0] : args)
         {
@@ -78,6 +82,14 @@ public record LaunchOptions(boolean help, boolean headless, Boolean webEnabled, 
             else if(arg.equals("--no-web"))
             {
                 webEnabled = false;
+            }
+            else if(arg.equals("--web-mcp"))
+            {
+                mcp = true;
+            }
+            else if(arg.equals("--no-web-mcp"))
+            {
+                mcp = false;
             }
             else if(arg.startsWith("--web-bind="))
             {
@@ -127,6 +139,6 @@ public record LaunchOptions(boolean help, boolean headless, Boolean webEnabled, 
             }
         }
 
-        return new LaunchOptions(help, headless, webEnabled, bind, port, jmbe);
+        return new LaunchOptions(help, headless, webEnabled, bind, port, jmbe, mcp);
     }
 }

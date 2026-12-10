@@ -98,16 +98,25 @@ public class RecordsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = CallView[].class)))
     private void listCalls(Context ctx)
     {
-        CallSearchCriteria criteria = RecordFilters.calls(ctx::queryParam);
-        int limit = ApiSupport.getLimit(ctx);
-        int offset = getOffset(ctx);
+        ctx.json(searchCalls(ctx::queryParam, getOffset(ctx), ApiSupport.getLimit(ctx)));
+    }
+
+    /**
+     * Stored calls, newest first
+     * @param parameter reads the GET /calls filters by name, null when absent
+     * @param offset rows to skip: the cursor of the previous page, or 0
+     * @param limit page size
+     */
+    public Page<CallView> searchCalls(java.util.function.Function<String,String> parameter, int offset, int limit)
+    {
+        CallSearchCriteria criteria = RecordFilters.calls(parameter);
         List<CallRecord> rows = query(database -> {
             try(Connection connection = database.getConnection())
             {
                 return database.getCallRepository().search(connection, criteria, offset, limit + 1);
             }
         });
-        ctx.json(page(rows, limit, offset, call -> CallView.of(call, null, mAliases)));
+        return page(rows, limit, offset, call -> CallView.of(call, null, mAliases));
     }
 
     @OpenApi(path = API_V1 + "/calls/count", methods = HttpMethod.GET, tags = "Calls",
@@ -144,7 +153,15 @@ public class RecordsController
         })
     private void getCall(Context ctx)
     {
-        long id = ApiSupport.getIdParam(ctx, "id");
+        ctx.json(getCall(ApiSupport.getIdParam(ctx, "id")));
+    }
+
+    /**
+     * One stored call
+     * @throws ApiException 404 when there's no such call
+     */
+    public CallView getCall(long id)
+    {
         CallRecord call = query(database -> {
             try(Connection connection = database.getConnection())
             {
@@ -157,7 +174,7 @@ public class RecordsController
             throw ApiException.notFound("No call with id " + id);
         }
 
-        ctx.json(CallView.of(call, null, mAliases));
+        return CallView.of(call, null, mAliases);
     }
 
     @OpenApi(path = API_V1 + "/calls/{id}/audio", methods = HttpMethod.GET, tags = "Calls",
@@ -251,16 +268,25 @@ public class RecordsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = EventView[].class)))
     private void listEvents(Context ctx)
     {
-        EventSearchCriteria criteria = RecordFilters.events(ctx::queryParam);
-        int limit = ApiSupport.getLimit(ctx);
-        int offset = getOffset(ctx);
+        ctx.json(searchEvents(ctx::queryParam, getOffset(ctx), ApiSupport.getLimit(ctx)));
+    }
+
+    /**
+     * Stored decode events, newest first
+     * @param parameter reads the GET /events filters by name, null when absent
+     * @param offset rows to skip: the cursor of the previous page, or 0
+     * @param limit page size
+     */
+    public Page<EventView> searchEvents(java.util.function.Function<String,String> parameter, int offset, int limit)
+    {
+        EventSearchCriteria criteria = RecordFilters.events(parameter);
         List<EventRecord> rows = query(database -> {
             try(Connection connection = database.getConnection())
             {
                 return database.getEventRepository().search(connection, criteria, offset, limit + 1);
             }
         });
-        ctx.json(page(rows, limit, offset, event -> EventView.of(event, null, mAliases)));
+        return page(rows, limit, offset, event -> EventView.of(event, null, mAliases));
     }
 
     @OpenApi(path = API_V1 + "/events/{id}", methods = HttpMethod.GET, tags = "Events",
@@ -290,8 +316,16 @@ public class RecordsController
 
     private static int getOffset(Context ctx)
     {
-        Long cursor = ApiSupport.getIdCursor(ctx);
+        return getOffset(ApiSupport.getIdCursor(ctx));
+    }
 
+    /**
+     * Row offset from a calls or events cursor
+     * @param cursor from the previous page, or null for the first page
+     * @throws ApiException 400 when it isn't a cursor from these collections
+     */
+    public static int getOffset(Long cursor)
+    {
         if(cursor == null)
         {
             return 0;

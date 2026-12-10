@@ -39,6 +39,7 @@ import java.util.Comparator;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import static io.github.dsheirer.web.api.ApiSupport.API_V1;
@@ -83,16 +84,25 @@ public class ChannelsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = ChannelView[].class)))
     private void list(Context ctx)
     {
-        int limit = ApiSupport.getLimit(ctx);
-        Long cursor = ApiSupport.getIdCursor(ctx);
-        Predicate<Channel> filter = filter(ctx);
+        ctx.json(list(ctx::queryParam, ApiSupport.getIdCursor(ctx), ApiSupport.getLimit(ctx)));
+    }
+
+    /**
+     * Channels of the active playlist, in id order
+     * @param parameter reads the system, site, decoder, processing and autoStart filters by name, null when absent
+     * @param cursor channel id that the page starts after, or null for the first page
+     * @param limit page size
+     */
+    public Page<ChannelView> list(Function<String,String> parameter, Long cursor, int limit)
+    {
+        Predicate<Channel> filter = filter(parameter);
         List<Channel> rows = getChannels().stream()
             .filter(channel -> cursor == null || channel.getUid() > cursor)
             .filter(filter)
             .sorted(Comparator.comparingInt(Channel::getUid))
             .limit(limit + 1L)
             .toList();
-        ctx.json(Page.of(rows, limit, channel -> String.valueOf(channel.getUid()), ChannelView::of));
+        return Page.of(rows, limit, channel -> String.valueOf(channel.getUid()), ChannelView::of);
     }
 
     @OpenApi(path = API_V1 + "/channels/{id}", methods = HttpMethod.GET, tags = "Channels", summary = "One channel",
@@ -113,10 +123,27 @@ public class ChannelsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = ChannelStatusResponse.class)))
     private void status(Context ctx)
     {
-        Channel channel = find(ApiSupport.getIdParam(ctx, "id"));
-        ctx.json(new ChannelStatusResponse(channel.getUid(), channel.isProcessing(),
+        ctx.json(getStatus(ApiSupport.getIdParam(ctx, "id")));
+    }
+
+    /**
+     * Runtime state of a channel
+     * @throws ApiException 404 when there's no such channel
+     */
+    public ChannelStatusResponse getStatus(long id)
+    {
+        Channel channel = find(id);
+        return new ChannelStatusResponse(channel.getUid(), channel.isProcessing(),
             getStatus(mPlaylistManager, mFormat).stream()
-                .filter(status -> status.channelId() == channel.getUid()).toList()));
+                .filter(status -> status.channelId() == channel.getUid()).toList());
+    }
+
+    /**
+     * Current status of every processing channel timeslot, including traffic channels.
+     */
+    public List<ChannelStatusView> getStatus()
+    {
+        return getStatus(mPlaylistManager, mFormat);
     }
 
     /**
@@ -146,15 +173,15 @@ public class ChannelsController
         return statuses;
     }
 
-    private Predicate<Channel> filter(Context ctx)
+    private static Predicate<Channel> filter(Function<String,String> parameter)
     {
-        String system = ApiSupport.getTextParam(ctx, "system");
-        String site = ApiSupport.getTextParam(ctx, "site");
-        String decoder = ApiSupport.getTextParam(ctx, "decoder");
-        Boolean processing = ctx.queryParam("processing") != null ?
-            RecordFilters.flag(ctx::queryParam, "processing", false) : null;
-        Boolean autoStart = ctx.queryParam("autoStart") != null ?
-            RecordFilters.flag(ctx::queryParam, "autoStart", false) : null;
+        String system = text(parameter, "system");
+        String site = text(parameter, "site");
+        String decoder = text(parameter, "decoder");
+        Boolean processing = text(parameter, "processing") != null ?
+            RecordFilters.flag(parameter, "processing", false) : null;
+        Boolean autoStart = text(parameter, "autoStart") != null ?
+            RecordFilters.flag(parameter, "autoStart", false) : null;
 
         return channel -> (system == null || system.equalsIgnoreCase(channel.getSystem())) &&
             (site == null || site.equalsIgnoreCase(channel.getSite())) &&
@@ -162,6 +189,12 @@ public class ChannelsController
                 channel.getDecodeConfiguration().getDecoderType().name().equals(decoder.toUpperCase(Locale.ROOT)))) &&
             (processing == null || channel.isProcessing() == processing) &&
             (autoStart == null || channel.isAutoStart() == autoStart);
+    }
+
+    private static String text(Function<String,String> parameter, String name)
+    {
+        String value = parameter.apply(name);
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private Channel find(long id)

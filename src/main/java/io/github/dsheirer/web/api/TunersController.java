@@ -413,7 +413,11 @@ public class TunersController
         }
     }
 
-    private List<DiscoveredTuner> getTuners()
+    /**
+     * Discovered tuners
+     * @throws ApiException 503 when tuners aren't available
+     */
+    public List<DiscoveredTuner> getTuners()
     {
         if(mTunerManager == null)
         {

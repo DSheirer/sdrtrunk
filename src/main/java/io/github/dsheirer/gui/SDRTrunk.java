@@ -96,6 +96,7 @@ public class SDRTrunk implements Listener<TunerEvent>
     {
         mSettings.getWebServerSettings().setOverrides(options.webEnabled(), options.webBindAddress(),
             options.webPort());
+        mSettings.getWebServerSettings().setMcpOverride(options.webMcpEnabled());
         mSettings.getJmbeLibrarySettings().setOverride(options.jmbeLibrary());
 
         try

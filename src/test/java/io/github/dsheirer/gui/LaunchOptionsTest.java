@@ -67,6 +67,14 @@ public class LaunchOptionsTest
         assertFalse(options.headless());
         assertNull(options.webEnabled());
         assertNull(options.jmbeLibrary());
+        assertNull(options.webMcpEnabled());
+    }
+
+    @Test
+    void mcpEndpointOption()
+    {
+        assertTrue(LaunchOptions.parse(new String[]{"--web", "--web-mcp"}).webMcpEnabled());
+        assertFalse(LaunchOptions.parse(new String[]{"--no-web-mcp"}).webMcpEnabled());
     }
 
     @Test

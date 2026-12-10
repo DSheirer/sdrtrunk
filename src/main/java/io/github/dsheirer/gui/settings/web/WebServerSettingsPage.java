@@ -251,6 +251,19 @@ public class WebServerSettingsPage extends SettingsPage
                 "server.");
         proxy.addContent(proxiesError);
 
+        SettingsSection mcp = addSection("AI Clients (MCP)");
+        mcp.addHelp("The Model Context Protocol endpoint at /mcp lets AI clients such as Claude Code or Claude " +
+            "Desktop read call history, events, channels, tuners and aliases.  A client signs in with an API token " +
+            "and can do only what the token's permissions allow.");
+        ToggleSwitch mcpEnabled = new ToggleSwitch();
+        mcpEnabled.setSelected(mWebSettings.isStoredMcpEnabled());
+        mcpEnabled.selectedProperty().addListener((observable, oldValue, selected) ->
+            mWebSettings.setMcpEnabled(selected));
+        mcp.addRow("Enable the MCP endpoint", mcpEnabled)
+            .defaultValue(mcpEnabled.selectedProperty(), WebServerSettings.DEFAULT_MCP_ENABLED,
+                mcpEnabled::setSelected)
+            .help("Applies at once, without restarting the web server.  The tools are read-only.");
+
         SettingsSection status = addSection("Status");
         mStatusLabel.setWrapText(true);
         mStatusLabel.setMaxWidth(420);
@@ -273,7 +286,7 @@ public class WebServerSettingsPage extends SettingsPage
 
         if(mWebSettings.hasOverrides())
         {
-            status.addHelp("Launcher options (--web, --web-bind, --web-port) override these settings until the " +
+            status.addHelp("Launcher options (--web, --web-bind, --web-port, --web-mcp) override these settings until the " +
                 "next start.");
         }
 

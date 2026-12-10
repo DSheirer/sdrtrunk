@@ -46,12 +46,14 @@ public class WebServerSettings extends AbstractSettings
     public static final int MAX_PORT = 65535;
     public static final int DEFAULT_SESSION_TIMEOUT_MINUTES = 60;
     public static final boolean DEFAULT_REGISTRATION_ENABLED = true;
+    public static final boolean DEFAULT_MCP_ENABLED = false;
     public static final int MIN_SESSION_TIMEOUT_MINUTES = 5;
     public static final int MAX_SESSION_TIMEOUT_MINUTES = 7 * 24 * 60;
 
     private Boolean mEnabledOverride;
     private String mBindAddressOverride;
     private Integer mPortOverride;
+    private Boolean mMcpEnabledOverride;
 
     /**
      * Constructs an instance
@@ -82,11 +84,42 @@ public class WebServerSettings extends AbstractSettings
     }
 
     /**
+     * Applies the launcher option for the MCP endpoint for this run.  Null leaves the stored value in effect.
+     */
+    public void setMcpOverride(Boolean enabled)
+    {
+        mMcpEnabledOverride = enabled;
+    }
+
+    /**
+     * Indicates if the MCP endpoint for AI clients (/mcp) is on, including the launcher override.  The web server
+     * reads this on each request, so a change doesn't restart it.
+     */
+    public boolean isMcpEnabled()
+    {
+        return mMcpEnabledOverride != null ? mMcpEnabledOverride : isStoredMcpEnabled();
+    }
+
+    /**
+     * Stored MCP endpoint setting, without the launcher override
+     */
+    public boolean isStoredMcpEnabled()
+    {
+        return Setting.WEB_MCP_ENABLED.getBoolean(DEFAULT_MCP_ENABLED);
+    }
+
+    public void setMcpEnabled(boolean enabled)
+    {
+        Setting.WEB_MCP_ENABLED.putBoolean(enabled);
+    }
+
+    /**
      * Indicates if a launcher option overrides any of the stored values for this run.
      */
     public boolean hasOverrides()
     {
-        return mEnabledOverride != null || mBindAddressOverride != null || mPortOverride != null;
+        return mEnabledOverride != null || mBindAddressOverride != null || mPortOverride != null ||
+            mMcpEnabledOverride != null;
     }
 
     /**

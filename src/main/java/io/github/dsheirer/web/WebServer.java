@@ -52,6 +52,8 @@ import io.github.dsheirer.web.auth.SessionManager;
 import io.github.dsheirer.web.live.LiveAudio;
 import io.github.dsheirer.web.live.LiveEndpoint;
 import io.github.dsheirer.web.live.LiveHub;
+import io.github.dsheirer.web.mcp.McpEndpoint;
+import io.github.dsheirer.web.mcp.McpTools;
 import io.github.dsheirer.web.playlist.BroadcastService;
 import io.github.dsheirer.web.playlist.ChannelMapService;
 import io.github.dsheirer.web.playlist.PlaylistService;
@@ -128,6 +130,7 @@ public class WebServer
     private volatile WebSources mSources = WebSources.none();
     private volatile LiveHub mLiveHub;
     private LiveAudio mLiveAudio;
+    private McpEndpoint mMcpEndpoint;
 
     /**
      * Constructs an instance
@@ -380,6 +383,12 @@ public class WebServer
             mLiveHub = null;
         }
 
+        if(mMcpEndpoint != null)
+        {
+            mMcpEndpoint.close();
+            mMcpEndpoint = null;
+        }
+
         if(mJavalin != null)
         {
             try
@@ -431,6 +440,9 @@ public class WebServer
         mLiveHub.attach();
         LiveEndpoint live = new LiveEndpoint(mLiveHub, mAccountService, mSessionManager, System::currentTimeMillis);
         String version = SystemController.class.getPackage().getImplementationVersion();
+        McpEndpoint mcp = new McpEndpoint(new McpTools(mMapper, system, tuners, channels, records, playlist,
+            System::currentTimeMillis), mMapper, mSettings::isMcpEnabled, version);
+        mMcpEndpoint = mcp;
 
         return Javalin.create(config -> {
             config.startup.showJavalinBanner = false;
@@ -517,6 +529,7 @@ public class WebServer
             channelMaps.register(config.routes);
             records.register(config.routes);
             live.register(config.routes);
+            mcp.register(config.routes);
 
             config.routes.exception(ApiException.class, (e, ctx) ->
                 problem(ctx, e.getStatus(), e.getTitle(), e.getDetail(), e.getErrors()));
@@ -652,7 +665,7 @@ public class WebServer
             ctx.header("Strict-Transport-Security", "max-age=31536000");
         }
 
-        if(path.startsWith(ApiSupport.API_V1 + "/"))
+        if(path.startsWith(ApiSupport.API_V1 + "/") || path.equals(McpEndpoint.PATH))
         {
             ctx.header("Cache-Control", "no-store");
         }
