@@ -23,9 +23,12 @@ import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.FragmentedIntField;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.message.AbstractMessage;
 import io.github.dsheirer.module.decode.p25.reference.Vendor;
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -52,6 +55,10 @@ public abstract class LinkControlWord extends AbstractMessage
     private static final int STANDARD_VENDOR_ID_FLAG = 1;
     private static final FragmentedIntField OPCODE = FragmentedIntField.of(2, 3, 4, 5, 6, 7);
     private static final IntField VENDOR = IntField.length8(OCTET_1_BIT_8);
+    //Voice channel user link control that identifies the talking radio (telephone interconnect carries one address)
+    private static final EnumSet<LinkControlOpcode> CHANNEL_USER_OPCODES = EnumSet.of(
+            LinkControlOpcode.GROUP_VOICE_CHANNEL_USER, LinkControlOpcode.MOTOROLA_GROUP_REGROUP_VOICE_CHANNEL_USER,
+            LinkControlOpcode.UNIT_TO_UNIT_VOICE_CHANNEL_USER, LinkControlOpcode.UNIT_TO_UNIT_VOICE_CHANNEL_USER_EXTENDED);
     private LinkControlOpcode mLinkControlOpcode;
     private boolean mValid;
 
@@ -161,6 +168,27 @@ public abstract class LinkControlWord extends AbstractMessage
      * List of identifiers provided by the message
      */
     public abstract List<Identifier> getIdentifiers();
+
+    /**
+     * Talking radio from a valid voice channel user link control.
+     * @return radio, or null for other link control or a source address of zero.
+     */
+    public Identifier getChannelUserRadio()
+    {
+        if(isValid() && CHANNEL_USER_OPCODES.contains(getOpcode()))
+        {
+            for(Identifier identifier: getIdentifiers())
+            {
+                if(identifier.getForm() == Form.RADIO && identifier.getRole() == Role.FROM &&
+                        identifier.getValue() instanceof Integer radio && radio != 0)
+                {
+                    return identifier;
+                }
+            }
+        }
+
+        return null;
+    }
 
     /**
      * Creates a string with the basic Link Control Word information
