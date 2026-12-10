@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.p25.phase2.message.mac;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.edac.CRCP25;
+import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRelease;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
@@ -140,4 +141,13 @@ public class MacMessageFactoryTest
         assertReleaseFollows(messages);
     }
 
+    @Test
+    public void motorolaExtendedFunctionCommandSupergroupArgumentIsATalkgroup()
+    {
+        List<MacMessage> messages = decode(new int[]{0x84, 0x90, 0x0B, 0x02, 0x00, 0x00, 0x01, 0x2C, 0x00, 0x03, 0xE8});
+        MotorolaGroupRegroupExtendedFunctionCommand command =
+            assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
+        APCO25Talkgroup supergroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
+        assertEquals(300, supergroup.getValue());
+    }
 }
