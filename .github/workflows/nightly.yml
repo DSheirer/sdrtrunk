@@ -8,9 +8,15 @@ on:
 #  pull_request:
 #    branches: [ master ]
 
+permissions:
+  contents: read
+
 jobs:
   nightly:
     runs-on: ubuntu-latest
+    permissions:
+      # action-gh-release replaces the assets of the 'nightly' release
+      contents: write
 
     steps:
       - uses: actions/checkout@v7
