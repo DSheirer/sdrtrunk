@@ -26,6 +26,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * an in-progress buffer, so when a producer is replaced, the outgoing dispatcher thread can still be inside the listener
  * when the incoming dispatcher thread delivers its first buffer.  This class makes the incoming thread wait for the
  * outgoing thread to leave the listener, which means that the thread that replaces the producer doesn't have to wait.
+ * That thread can use runExclusively() to reconfigure the listener without overlapping a delivery.
  *
  * Producers should acquire no other locks before calling receive(), so that this is always the outermost lock.
  *
@@ -43,6 +44,25 @@ public class SerializedListener<T> implements Listener<T>
     public void setListener(Listener<T> listener)
     {
         mListener = listener;
+    }
+
+    /**
+     * Runs the task once no other thread is delivering to the listener, so that the task, such as reconfiguring the
+     * listener, doesn't overlap a delivery.
+     * @param task to run
+     */
+    public void runExclusively(Runnable task)
+    {
+        mLock.lock();
+
+        try
+        {
+            task.run();
+        }
+        finally
+        {
+            mLock.unlock();
+        }
     }
 
     /**
