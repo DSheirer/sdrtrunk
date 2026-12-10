@@ -24,6 +24,7 @@ import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
@@ -39,6 +40,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     public static final int TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM = 1;
     public static final int TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM = 16;
     public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
+    public static final NoiseReduction NOISE_REDUCTION_DEFAULT = NoiseReduction.OFF;
 
     private BandplanType mBandplanType = BandplanType.EIGHT_HUNDRED_REBANDED;
     private double mObtBaseFrequency;
@@ -46,6 +48,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     private int mObtOffset;
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
+    private NoiseReduction mNoiseReduction = NOISE_REDUCTION_DEFAULT;
 
     /**
      * Constructs an instance
@@ -143,6 +146,20 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     public void setAnalogDeemphasis(AnalogDeemphasis deemphasis)
     {
         mAnalogDeemphasis = deemphasis != null ? deemphasis : ANALOG_DEEMPHASIS_DEFAULT;
+    }
+
+    /**
+     * Background noise reduction applied to analog voice on the traffic channels.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "noise_reduction")
+    public NoiseReduction getNoiseReduction()
+    {
+        return mNoiseReduction;
+    }
+
+    public void setNoiseReduction(NoiseReduction noiseReduction)
+    {
+        mNoiseReduction = noiseReduction != null ? noiseReduction : NOISE_REDUCTION_DEFAULT;
     }
 
     @JsonIgnore
