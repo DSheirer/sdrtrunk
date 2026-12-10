@@ -145,6 +145,12 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
         mAnalogDeemphasis = deemphasis != null ? deemphasis : ANALOG_DEEMPHASIS_DEFAULT;
     }
 
+    /**
+     * Channel specification, without a channel filter (ChannelSpecification.getChannelFilter()), so a source that
+     * filters each channel delivers this one unflagged and the decoder applies its own baseband filter.  The decoder's
+     * automatic frequency control removes the carrier offset ahead of that filter, tracking up to 7 kHz, so a filter
+     * applied by the source would sit off-center by the correction and can't stand in for the decoder's.
+     */
     @JsonIgnore
     @Override
     public ChannelSpecification getChannelSpecification()

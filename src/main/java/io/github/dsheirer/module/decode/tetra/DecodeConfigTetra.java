@@ -141,6 +141,6 @@ public class DecodeConfigTetra extends DecodeConfiguration
     @Override
     public ChannelSpecification getChannelSpecification()
     {
-        return new ChannelSpecification(50000.0, 25000, 12000.0, 13000.0);
+        return new ChannelSpecification(50000.0, 25000, 12000.0, 13000.0, TetraDecoder.getChannelFilter());
     }
 }

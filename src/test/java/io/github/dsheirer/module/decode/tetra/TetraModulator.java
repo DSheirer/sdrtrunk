@@ -33,7 +33,7 @@ import java.util.Random;
 
 /**
  * Test signal generator: builds TETRA bursts with the channel coding of EN 300 392-2 and EN 300 396-2, modulates them
- * as pi/4-DQPSK with root raised cosine shaping and produces 50 kHz complex sample buffers.
+ * as pi/4-DQPSK with root raised cosine shaping and produces 50 kHz complex sample buffers, or samples at any rate.
  */
 public class TetraModulator
 {
@@ -301,5 +301,76 @@ public class TetraModulator
         }
 
         return buffers;
+    }
+
+    /**
+     * Modulates the accumulated bursts at any sample rate, without carrier offset or noise, with root raised cosine
+     * pulses evaluated at each sample instant
+     * @param sampleRate of the samples
+     * @return i and q samples
+     */
+    public float[][] modulate(double sampleRate)
+    {
+        int symbols = mBits.length() / 2;
+        double[] symbolI = new double[symbols];
+        double[] symbolQ = new double[symbols];
+        double phase = 0;
+
+        for(int x = 0; x < symbols; x++)
+        {
+            if(mBits.charAt(2 * x) != 'x')
+            {
+                phase += TetraTrainingSequence.phase(mBits.charAt(2 * x) == '1', mBits.charAt(2 * x + 1) == '1');
+                symbolI[x] = Math.cos(phase);
+                symbolQ[x] = Math.sin(phase);
+            }
+        }
+
+        double samplesPerSymbol = sampleRate / 18000;
+        int length = (int)((symbols + 40) * samplesPerSymbol);
+        float[] i = new float[length];
+        float[] q = new float[length];
+
+        for(int n = 0; n < length; n++)
+        {
+            //Time in symbol periods, with a lead in of 20 symbols
+            double t = n / samplesPerSymbol - 20;
+            double sumI = 0;
+            double sumQ = 0;
+
+            for(int k = Math.max(0, (int)Math.ceil(t - 6)); k <= t + 6 && k < symbols; k++)
+            {
+                double pulse = rootRaisedCosine(t - k, 0.35);
+                sumI += symbolI[k] * pulse;
+                sumQ += symbolQ[k] * pulse;
+            }
+
+            i[n] = (float)sumI;
+            q[n] = (float)sumQ;
+        }
+
+        return new float[][]{i, q};
+    }
+
+    /**
+     * Root raised cosine pulse with unit area
+     * @param t time in symbol periods
+     * @param alpha roll-off
+     */
+    private static double rootRaisedCosine(double t, double alpha)
+    {
+        if(Math.abs(t) < 1e-9)
+        {
+            return 1.0 - alpha + 4.0 * alpha / Math.PI;
+        }
+
+        if(Math.abs(Math.abs(t) - 1.0 / (4.0 * alpha)) < 1e-9)
+        {
+            return alpha / Math.sqrt(2.0) * ((1.0 + 2.0 / Math.PI) * Math.sin(Math.PI / (4.0 * alpha)) +
+                (1.0 - 2.0 / Math.PI) * Math.cos(Math.PI / (4.0 * alpha)));
+        }
+
+        return (Math.sin(Math.PI * t * (1.0 - alpha)) + 4.0 * alpha * t * Math.cos(Math.PI * t * (1.0 + alpha))) /
+            (Math.PI * t * (1.0 - Math.pow(4.0 * alpha * t, 2.0)));
     }
 }
