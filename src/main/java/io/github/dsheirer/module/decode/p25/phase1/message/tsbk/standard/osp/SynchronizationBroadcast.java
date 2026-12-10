@@ -37,7 +37,8 @@ import java.util.TimeZone;
  */
 public class SynchronizationBroadcast extends OSPMessage
 {
-    public static final int[] RESERVED = {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28};
+    public static final int[] RESERVED = {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+    public static final int TDMA_UNSYNCHRONIZED_FLAG = 28;
     public static final int SYSTEM_TIME_NOT_LOCKED_TO_EXTERNAL_REFERENCE_FLAG = 29;
     public static final int MICRO_SLOTS_TO_MINUTE_ROLLOVER_UNLOCKED_FLAG = 30;
     public static final int[] LEAP_SECOND_CORRECTION = {31, 32};
@@ -49,7 +50,7 @@ public class SynchronizationBroadcast extends OSPMessage
     public static final int[] MONTH = {47, 48, 49, 50};
     public static final int[] DAY = {51, 52, 53, 54, 55};
     public static final int[] HOURS = {56, 57, 58, 59, 60};
-    public static final int[] MINUTES = {61, 62, 63, 65, 65, 66};
+    public static final int[] MINUTES = {61, 62, 63, 64, 65, 66};
     public static final int[] MICRO_SLOTS = {67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79};
 
     private static final DateFormat TIME_FORMATTER = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z");
@@ -78,11 +79,15 @@ public class SynchronizationBroadcast extends OSPMessage
         sb.append(" LEAP-SECOND CORRECTION:").append(getLeapSecondCorrection()).append("mS");
         if(isMicroslotsLockedToMinuteRollover())
         {
-            sb.append(" MICROSLOT-MINUTE ROLLOVER:SLOW");
+            sb.append(" MICROSLOT-MINUTE ROLLOVER:LOCKED");
         }
         else
         {
             sb.append(" MICROSLOT-MINUTE ROLLOVER:UNLOCKED");
+        }
+        if(isTdmaUnsynchronized())
+        {
+            sb.append(" TDMA CHANNELS:NOT SYNCHRONIZED");
         }
         return sb.toString();
     }
@@ -101,6 +106,15 @@ public class SynchronizationBroadcast extends OSPMessage
         cal.set(Calendar.MINUTE, getMinutes());
         cal.set(Calendar.MILLISECOND, getMilliSeconds());
         return cal.getTimeInMillis();
+    }
+
+    /**
+     * US (Un-Synced) flag.  True indicates the Phase 2 TDMA traffic channels are not synchronized with this FDMA
+     * control channel.
+     */
+    public boolean isTdmaUnsynchronized()
+    {
+        return getMessage().get(TDMA_UNSYNCHRONIZED_FLAG);
     }
 
     /**
@@ -146,7 +160,7 @@ public class SynchronizationBroadcast extends OSPMessage
      */
     public boolean isValidLocalTimeOffset()
     {
-        return !getMessage().get(LOCAL_TIME_OFFSET_VALID_FLAG);
+        return getMessage().get(LOCAL_TIME_OFFSET_VALID_FLAG);
     }
 
     /**
