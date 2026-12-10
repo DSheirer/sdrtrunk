@@ -23,8 +23,12 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.dmr.DMRCrcMaskManager;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.FullLCMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.GroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaRasGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaUnitToUnitVoiceChannelUser;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -172,5 +176,74 @@ public class LCMessageFactoryTest
         CorrectedBinaryMessage embedded = embeddedLc(groupVoice());
         embedded.setByte(24, (byte)(embedded.getByte(24) ^ 0x01));
         assertFalse(decode(embedded, false).isValid(), "Embedded link control with a bad checksum should be invalid");
+    }
+
+    /**
+     * Motorola FLCO 32 (RAS) is FLCO 0 with the 0x20 bit set, with a 24-bit talkgroup and source.  Bytes from an
+     * encrypted call on a Capacity Max site with RAS (lwvmobile/dsd-fme#384): the voice header carries FLCO 0 and the
+     * embedded link control FLCO 32, with the IDs of the call's grant, talkgroup 5790916 and source 2720633.
+     */
+    @Test
+    public void motorolaOpcode32Has24BitIds()
+    {
+        FullLCMessage header = decode(fullLc(new int[]{0x00, 0x10, 0x40, 0x58, 0x5C, 0xC4, 0x29, 0x83, 0x79},
+                VOICE_HEADER_MASK), false);
+        assertEquals(LCOpcode.FULL_MOTOROLA_GROUP_VOICE_CHANNEL_USER, header.getOpcode());
+        MotorolaGroupVoiceChannelUser group = assertInstanceOf(MotorolaGroupVoiceChannelUser.class, header);
+        assertTrue(group.isValid());
+        assertEquals(5790916, group.getTalkgroup().getValue());
+        assertEquals(2720633, group.getRadio().getValue());
+
+        FullLCMessage embedded = decode(embeddedLc(new int[]{0x20, 0x10, 0x40, 0x58, 0x5C, 0xC4, 0x29, 0x83, 0x79}),
+                false);
+        assertEquals(LCOpcode.FULL_MOTOROLA_RAS_GROUP_VOICE_CHANNEL_USER, embedded.getOpcode());
+        MotorolaRasGroupVoiceChannelUser flagged = assertInstanceOf(MotorolaRasGroupVoiceChannelUser.class,
+                embedded);
+        assertTrue(flagged.isValid());
+        assertEquals(5790916, flagged.getTalkgroup().getValue());
+        assertEquals(2720633, flagged.getRadio().getValue());
+        assertTrue(flagged.getServiceOptions().isEncrypted());
+
+        FullLCMessage terminator = decode(fullLc(new int[]{0x20, 0x10, 0x00, 0x58, 0x5C, 0xC4, 0x29, 0x83, 0x79},
+                TERMINATOR_MASK), true);
+        MotorolaRasGroupVoiceChannelUser clear = assertInstanceOf(MotorolaRasGroupVoiceChannelUser.class,
+                terminator);
+        assertTrue(clear.isValid());
+        assertEquals(5790916, clear.getTalkgroup().getValue());
+        assertEquals(2720633, clear.getRadio().getValue());
+        assertFalse(clear.getServiceOptions().isEncrypted());
+    }
+
+    /**
+     * Motorola FLCO 3, and FLCO 35 (RAS) with the 0x20 bit set, are unit-to-unit voice channel users with a 24-bit
+     * target and source radio.
+     */
+    @Test
+    public void motorolaUnitToUnitHas24BitIds()
+    {
+        FullLCMessage header = decode(fullLc(new int[]{0x03, 0x10, 0x00, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC},
+                VOICE_HEADER_MASK), false);
+        assertInstanceOf(MotorolaUnitToUnitVoiceChannelUser.class, header);
+        assertTrue(header.isValid());
+
+        FullLCMessage terminator = decode(fullLc(new int[]{0x03, 0x10, 0x00, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC},
+                TERMINATOR_MASK), true);
+        assertEquals(LCOpcode.FULL_MOTOROLA_UNIT_TO_UNIT_VOICE_CHANNEL_USER, terminator.getOpcode());
+        MotorolaUnitToUnitVoiceChannelUser clear = assertInstanceOf(MotorolaUnitToUnitVoiceChannelUser.class,
+                terminator);
+        assertTrue(clear.isValid());
+        assertEquals(0x123456, clear.getTargetRadio().getValue());
+        assertEquals(0x789ABC, clear.getSourceRadio().getValue());
+        assertFalse(clear.getServiceOptions().isEncrypted());
+
+        FullLCMessage embedded = decode(embeddedLc(new int[]{0x23, 0x10, 0x40, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC}),
+                false);
+        assertEquals(LCOpcode.FULL_MOTOROLA_RAS_UNIT_TO_UNIT_VOICE_CHANNEL_USER, embedded.getOpcode());
+        MotorolaUnitToUnitVoiceChannelUser flagged = assertInstanceOf(MotorolaUnitToUnitVoiceChannelUser.class,
+                embedded);
+        assertTrue(flagged.isValid());
+        assertEquals(0x123456, flagged.getTargetRadio().getValue());
+        assertEquals(0x789ABC, flagged.getSourceRadio().getValue());
+        assertTrue(flagged.getServiceOptions().isEncrypted());
     }
 }

@@ -40,9 +40,10 @@ import io.github.dsheirer.module.decode.dmr.message.data.lc.full.hytera.HyteraTe
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.hytera.HyteraUnitToUnitVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.hytera.HyteraXptChannelGrant;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.CapacityMaxVoiceChannelUser;
-import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.CapacityPlusEncryptedVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaRasGroupVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.CapacityPlusWideAreaVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaUnitToUnitVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.shorty.ActivityUpdateMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.shorty.CapacityPlusRestChannel;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.shorty.ConnectPlusControlChannel;
@@ -165,11 +166,15 @@ public class LCMessageFactory
             case FULL_MOTOROLA_GROUP_VOICE_CHANNEL_USER:
                 flc = new MotorolaGroupVoiceChannelUser(message, timestamp, timeslot);
                 break;
+            case FULL_MOTOROLA_UNIT_TO_UNIT_VOICE_CHANNEL_USER:
+            case FULL_MOTOROLA_RAS_UNIT_TO_UNIT_VOICE_CHANNEL_USER:
+                flc = new MotorolaUnitToUnitVoiceChannelUser(message, timestamp, timeslot);
+                break;
             case FULL_CAPACITY_MAX_GROUP_VOICE_CHANNEL_USER:
                 flc = new CapacityMaxVoiceChannelUser(message, timestamp, timeslot);
                 break;
-            case FULL_CAPACITY_PLUS_ENCRYPTED_VOICE_CHANNEL_USER:
-                flc = new CapacityPlusEncryptedVoiceChannelUser(message, timestamp, timeslot);
+            case FULL_MOTOROLA_RAS_GROUP_VOICE_CHANNEL_USER:
+                flc = new MotorolaRasGroupVoiceChannelUser(message, timestamp, timeslot);
                 break;
             case FULL_CAPACITY_PLUS_WIDE_AREA_VOICE_CHANNEL_USER:
                 flc = new CapacityPlusWideAreaVoiceChannelUser(message, timestamp, timeslot);
