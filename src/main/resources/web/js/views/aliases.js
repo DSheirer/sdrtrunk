@@ -30,6 +30,8 @@ const ID_TYPES = {
     fields: [['mcc', 'MCC', 'number'], ['mnc', 'MNC', 'number'], ['value', 'Talkgroup', 'number']]},
   tetraRadio: {label: 'TETRA radio (MCC/MNC)', protocol: 'TETRA',
     fields: [['mcc', 'MCC', 'number'], ['mnc', 'MNC', 'number'], ['value', 'Radio', 'number']]},
+  dmrTimeslotTalkgroup: {label: 'DMR talkgroup (one timeslot)', protocol: 'DMR',
+    fields: [['value', 'Talkgroup', 'talkgroup'], ['timeslot', 'Timeslot (1 or 2)', 'number']]},
   nxdnTypeDTalkgroup: {label: 'NXDN Type-D talkgroup', protocol: 'NXDN', fields: [['value', 'Talkgroup', 'number']]},
   nxdnTypeDTalkgroupRange: {label: 'NXDN Type-D talkgroup range', protocol: 'NXDN',
     fields: [['min', 'From', 'number'], ['max', 'To', 'number']]},
@@ -142,6 +144,8 @@ function describeId(id) {
     case 'p25FullyQualifiedRadio':
       return 'P25 ' + (id.type.endsWith('Radio') ? 'radio ' : 'TG ') + formatField('hex', null, id.wacn) + '.' +
         formatField('hex', null, id.system) + '.' + id.value;
+    case 'dmrTimeslotTalkgroup':
+      return 'DMR TG ' + tg(id.value) + ' slot ' + id.timeslot;
     case 'tetraTalkgroup':
     case 'tetraRadio':
       return 'TETRA ' + (id.type.endsWith('Radio') ? 'radio ' : 'TG ') + id.mcc + '-' + id.mnc + '-' + id.value;

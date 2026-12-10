@@ -554,8 +554,23 @@ public class AliasList
      */
     public Alias getTalkgroupAlias(Protocol protocol, int value, String fullyQualifiedAddress)
     {
+        return getTalkgroupAlias(protocol, value, fullyQualifiedAddress, 0);
+    }
+
+    /**
+     * Alias for a talkgroup that is identified by its stored values instead of an identifier instance, for example a
+     * talkgroup from the call database.
+     * @param protocol of the talkgroup
+     * @param value of the talkgroup
+     * @param fullyQualifiedAddress (wacn.system.id) of a fully qualified talkgroup, or null
+     * @param timeslot of the call (DMR), or 0: an alias limited to that timeslot takes precedence over an alias for any
+     * timeslot.
+     * @return alias or null
+     */
+    public Alias getTalkgroupAlias(Protocol protocol, int value, String fullyQualifiedAddress, int timeslot)
+    {
         TalkgroupAliasList talkgroupAliasList = protocol != null ? mTalkgroupProtocolMap.get(protocol) : null;
-        return talkgroupAliasList != null ? talkgroupAliasList.getAlias(value, fullyQualifiedAddress) : null;
+        return talkgroupAliasList != null ? talkgroupAliasList.getAlias(value, fullyQualifiedAddress, timeslot) : null;
     }
 
     /**
@@ -729,7 +744,9 @@ public class AliasList
                 }
             }
 
-            return getAlias(identifier.getValue(), null);
+            int timeslot = identifier instanceof ITimeslotDependentIdentifier timeslotIdentifier ?
+                timeslotIdentifier.getTimeslot() : 0;
+            return getAlias(identifier.getValue(), null, timeslot);
         }
 
         /**
@@ -740,6 +757,19 @@ public class AliasList
          */
         public Alias getAlias(int value, String fullyQualifiedAddress)
         {
+            return getAlias(value, fullyQualifiedAddress, 0);
+        }
+
+        /**
+         * Alias for a talkgroup value, or for a fully qualified talkgroup address.
+         * @param value of the talkgroup
+         * @param fullyQualifiedAddress (wacn.system.id) for a fully qualified talkgroup, which is matched exclusively,
+         * or null.
+         * @param timeslot the talkgroup was used on (DMR), or 0: an alias limited to that timeslot takes precedence
+         * over an alias for any timeslot.
+         */
+        public Alias getAlias(int value, String fullyQualifiedAddress, int timeslot)
+        {
             if(fullyQualifiedAddress != null)
             {
                 return mFullyQualifiedTalkgroupAliasMap.get(fullyQualifiedAddress);
@@ -747,10 +777,10 @@ public class AliasList
 
             //Attempt to match the talkgroup value
 
-            //An alias limited to the identifier's timeslot takes precedence over an alias for any timeslot
-            if(identifier instanceof ITimeslotDependentIdentifier timeslotIdentifier && timeslotIdentifier.getTimeslot() > 0)
+            //An alias limited to the talkgroup's timeslot takes precedence over an alias for any timeslot
+            if(timeslot > 0)
             {
-                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.get(timeslotIdentifier.getTimeslot());
+                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.get(timeslot);
 
                 if(timeslotMap != null)
                 {
