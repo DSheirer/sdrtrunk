@@ -26,6 +26,8 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRele
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
+import io.github.dsheirer.module.decode.p25.reference.ExtendedFunction;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -124,4 +126,18 @@ public class MacMessageFactoryTest
         assertEquals(0x654321, request.getTargetAddress().getValue());
         assertReleaseFollows(messages);
     }
+
+    @Test
+    public void motorolaExtendedFunctionCommandIsOpcode0x84()
+    {
+        //Opcode 0x84, MFID 0x90, length 11, create supergroup (class 0x02, operand 0x00), supergroup 300, target 1000
+        List<MacMessage> messages = decode(new int[]{0x84, 0x90, 0x0B, 0x02, 0x00, 0x00, 0x01, 0x2C, 0x00, 0x03, 0xE8});
+        MotorolaGroupRegroupExtendedFunctionCommand command =
+            assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
+        assertEquals(MacOpcode.MOTOROLA_84_GROUP_REGROUP_EXTENDED_FUNCTION_COMMAND, command.getOpcode());
+        assertEquals(ExtendedFunction.GROUP_REGROUP_CREATE_SUPERGROUP, command.getExtendedFunction());
+        assertEquals(1000, command.getTargetAddress().getValue());
+        assertReleaseFollows(messages);
+    }
+
 }
