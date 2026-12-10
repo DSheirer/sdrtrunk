@@ -75,9 +75,9 @@ public class AMBTCGroupAffiliationRequest extends AMBTCMessage
 
     public Identifier getGroupId()
     {
-        if(mGroupId == null)
+        if(mGroupId == null && hasDataBlock(0))
         {
-            mGroupId = APCO25Talkgroup.create(getHeader().getMessage().getInt(BLOCK_0_GROUP_ID));
+            mGroupId = APCO25Talkgroup.create(getDataBlock(0).getMessage().getInt(BLOCK_0_GROUP_ID));
         }
 
         return mGroupId;
@@ -108,9 +108,9 @@ public class AMBTCGroupAffiliationRequest extends AMBTCMessage
 
     public Identifier getSourceAddress()
     {
-        if(mSourceAddress == null && hasDataBlock(0))
+        if(mSourceAddress == null)
         {
-            mSourceAddress = APCO25RadioIdentifier.createFrom(getDataBlock(0).getMessage().getInt(HEADER_ADDRESS));
+            mSourceAddress = APCO25RadioIdentifier.createFrom(getHeader().getMessage().getInt(HEADER_ADDRESS));
         }
 
         return mSourceAddress;

@@ -108,9 +108,9 @@ public class AMBTCLocationRegistrationRequest extends AMBTCMessage
 
     public Identifier getSourceId()
     {
-        if(mSourceId == null)
+        if(mSourceId == null && hasDataBlock(0))
         {
-            mSourceId = APCO25RadioIdentifier.createFrom(getHeader().getMessage().getInt(BLOCK_0_SOURCE_ID));
+            mSourceId = APCO25RadioIdentifier.createFrom(getDataBlock(0).getMessage().getInt(BLOCK_0_SOURCE_ID));
         }
 
         return mSourceId;
@@ -141,9 +141,9 @@ public class AMBTCLocationRegistrationRequest extends AMBTCMessage
 
     public Identifier getSourceAddress()
     {
-        if(mSourceAddress == null && hasDataBlock(0))
+        if(mSourceAddress == null)
         {
-            mSourceAddress = APCO25RadioIdentifier.createFrom(getDataBlock(0).getMessage().getInt(HEADER_ADDRESS));
+            mSourceAddress = APCO25RadioIdentifier.createFrom(getHeader().getMessage().getInt(HEADER_ADDRESS));
         }
 
         return mSourceAddress;
