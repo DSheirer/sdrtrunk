@@ -173,7 +173,14 @@ public class DispatcherTest
 
         for(int x = 0; x < 3; x++)
         {
-            dispatcher.receive(5);
+            //The listener sees each element before the dispatcher releases its weight, so retry until it's accepted
+            long timeout = System.currentTimeMillis() + 5000;
+
+            while(!dispatcher.offer(5) && System.currentTimeMillis() < timeout)
+            {
+                Thread.sleep(5);
+            }
+
             awaitSize(received, 5 + x);
         }
 
