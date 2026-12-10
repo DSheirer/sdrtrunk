@@ -64,6 +64,7 @@ public class IcecastTCPConfiguration extends IcecastConfiguration
         copy.setHost(getHost());
         copy.setPort(getPort());
         copy.setInline(getInline());
+        copy.setTls(isTls());
         copy.setPassword(getPassword());
         copy.setDelay(getDelay());
         copy.setEnabled(false);

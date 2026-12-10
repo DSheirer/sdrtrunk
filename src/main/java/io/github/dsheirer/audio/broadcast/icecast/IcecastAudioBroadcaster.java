@@ -24,6 +24,10 @@ import io.github.dsheirer.audio.broadcast.BroadcastConfiguration;
 import io.github.dsheirer.audio.broadcast.IBroadcastMetadataUpdater;
 import io.github.dsheirer.audio.convert.InputAudioFormat;
 import io.github.dsheirer.audio.convert.MP3Setting;
+import java.security.NoSuchAlgorithmException;
+import javax.net.ssl.SSLContext;
+import org.apache.mina.core.filterchain.DefaultIoFilterChainBuilder;
+import org.apache.mina.filter.ssl.SslFilter;
 
 public abstract class IcecastAudioBroadcaster extends AudioStreamingBroadcaster
 {
@@ -43,6 +47,23 @@ public abstract class IcecastAudioBroadcaster extends AudioStreamingBroadcaster
     protected IcecastConfiguration getConfiguration()
     {
         return (IcecastConfiguration) getBroadcastConfiguration();
+    }
+
+    /**
+     * Adds a TLS filter to the head of the socket connector's filter chain when the configuration has TLS enabled.
+     * Uses the JVM default trust store and verifies that the server certificate matches the configured host name.
+     *
+     * @param filterChain of the socket connector
+     * @throws NoSuchAlgorithmException if the JVM default SSL context is not available
+     */
+    protected void addTlsFilter(DefaultIoFilterChainBuilder filterChain) throws NoSuchAlgorithmException
+    {
+        if(getConfiguration().isTls())
+        {
+            SslFilter sslFilter = new SslFilter(SSLContext.getDefault());
+            sslFilter.setEndpointIdentificationAlgorithm("HTTPS");
+            filterChain.addFirst("tls", sslFilter);
+        }
     }
 
     @Override

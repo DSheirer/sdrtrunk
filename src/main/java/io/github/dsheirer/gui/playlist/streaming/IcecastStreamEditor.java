@@ -30,6 +30,7 @@ import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import org.controlsfx.control.ToggleSwitch;
 
@@ -40,6 +41,7 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
 {
     private GridPane mEditorPane;
     private ToggleSwitch mInlineToggleSwitch;
+    private ToggleSwitch mTlsToggleSwitch;
     private TextField mMountPointTextField;
     private TextField mUserNameTextField;
     private TextField mDescriptionTextField;
@@ -56,6 +58,7 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
     {
         getMountPointTextField().setDisable(item == null);
         getInlineToggleSwitch().setDisable(item == null);
+        getTlsToggleSwitch().setDisable(item == null);
         getUserNameTextField().setDisable(item == null);
         getDescriptionTextField().setDisable(item == null);
         getGenreTextField().setDisable(item == null);
@@ -65,6 +68,7 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
         {
             getMountPointTextField().setText(item.getMountPoint());
             getInlineToggleSwitch().setSelected(item.getInline());
+            getTlsToggleSwitch().setSelected(item.isTls());
             getUserNameTextField().setText(item.getUserName());
             getDescriptionTextField().setText(item.getDescription());
             getGenreTextField().setText(item.getGenre());
@@ -74,6 +78,7 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
         {
             getMountPointTextField().setText(null);
             getInlineToggleSwitch().setSelected(false);
+            getTlsToggleSwitch().setSelected(false);
             getUserNameTextField().setText(null);
             getDescriptionTextField().setText(null);
             getGenreTextField().setText(null);
@@ -90,6 +95,7 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
         {
             getItem().setMountPoint(getMountPointTextField().getText());
             getItem().setInline(getInlineToggleSwitch().isSelected());
+            getItem().setTls(getTlsToggleSwitch().isSelected());
             getItem().setUserName(getUserNameTextField().getText());
             getItem().setDescription(getDescriptionTextField().getText());
             getItem().setGenre(getGenreTextField().getText());
@@ -153,6 +159,15 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
 
             GridPane.setConstraints(getPortTextField(), 3, 2);
             mEditorPane.getChildren().add(getPortTextField());
+
+            Label tlsLabel = new Label("TLS");
+            tlsLabel.setLabelFor(getTlsToggleSwitch());
+            GridPane.setHalignment(tlsLabel, HPos.RIGHT);
+            GridPane.setConstraints(tlsLabel, 2, 1);
+            mEditorPane.getChildren().add(tlsLabel);
+
+            GridPane.setConstraints(getTlsToggleSwitch(), 3, 1);
+            mEditorPane.getChildren().add(getTlsToggleSwitch());
 
             Label mountPointLabel = new Label("Mount Point");
             mountPointLabel.setLabelFor(getMountPointTextField());
@@ -266,6 +281,20 @@ public abstract class IcecastStreamEditor extends AbstractStreamEditor<IcecastCo
         }
 
         return mInlineToggleSwitch;
+    }
+
+    private ToggleSwitch getTlsToggleSwitch()
+    {
+        if(mTlsToggleSwitch == null)
+        {
+            mTlsToggleSwitch = new AccessibleToggleSwitch();
+            mTlsToggleSwitch.setDisable(true);
+            mTlsToggleSwitch.setTooltip(new Tooltip("Connect to the server using TLS (HTTPS).  Requires a TLS port on the server."));
+            mTlsToggleSwitch.selectedProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mTlsToggleSwitch;
     }
 
     private TextField getUserNameTextField()
