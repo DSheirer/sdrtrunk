@@ -120,7 +120,7 @@ public class AudioRecordingManager implements Listener<AudioSegment>
 //            mLog.debug("Audio Segment detected with NO TO identifiers");
         }
 
-        if(audioSegment.recordAudioProperty().get())
+        if(audioSegment.isRecordAudio())
         {
             mCompletedAudioSegmentQueue.add(audioSegment);
         }
