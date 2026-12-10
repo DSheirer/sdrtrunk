@@ -66,6 +66,43 @@ public class DMRAudioModuleTest
             0, TIMESLOT);
     }
 
+    private static VoiceAMessage getDirectModeVoice()
+    {
+        return new VoiceAMessage(DMRSyncPattern.DIRECT_VOICE_TIMESLOT_1, CorrectedBinaryMessage.loadHex(VOICE_BURST),
+            null, 0, TIMESLOT);
+    }
+
+    /**
+     * An encrypted TDMA direct mode call whose voice header is missed (ie late entry) is muted once its embedded link
+     * control shows that it is encrypted.  Direct mode voice is not assumed to be clear.
+     */
+    @Test
+    void directModeLateEntryEncryptedCallIsMuted()
+    {
+        TestDMRAudioModule module = new TestDMRAudioModule();
+
+        module.receive(getDirectModeVoice());
+        module.receive(getVoiceChannelUser(true));
+        module.receive(getDirectModeVoice());
+        assertEquals(0, module.mFramesProduced, "Encrypted direct mode call should not produce audio");
+    }
+
+    /**
+     * A clear TDMA direct mode call whose voice header is missed plays its queued voice, with the next voice, once its
+     * embedded link control shows that it is clear.
+     */
+    @Test
+    void directModeLateEntryClearCallPlaysQueuedAudio()
+    {
+        TestDMRAudioModule module = new TestDMRAudioModule();
+
+        module.receive(getDirectModeVoice());
+        assertEquals(0, module.mFramesProduced, "Audio waits for the encryption state");
+        module.receive(getVoiceChannelUser(false));
+        module.receive(getDirectModeVoice());
+        assertEquals(6, module.mFramesProduced, "Queued and new audio should play once the call is clear");
+    }
+
     /**
      * An encrypted call that ends without a terminator (ie lost to a fade) followed by a clear call on the same
      * timeslot.  The squelch at call end must reset the encrypted call state so that the clear call's audio is not
