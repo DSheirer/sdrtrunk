@@ -21,6 +21,8 @@ jobs:
         with:
           # Full history and tags, to find the previous release tag for the release notes
           fetch-depth: 0
+          # The steps after the checkout read git locally (git describe) and never push
+          persist-credentials: false
 
       # Release notes list the PRs since the previous version tag (never 'nightly'). A final release
       # starts from the previous final release, so it covers every alpha and beta in between.
