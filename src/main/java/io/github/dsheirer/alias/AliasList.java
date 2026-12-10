@@ -30,6 +30,7 @@ import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
@@ -138,6 +139,7 @@ public class AliasList
                 switch(id.getType())
                 {
                     case TALKGROUP:
+                    case DMR_TIMESLOT_TALKGROUP:
                     case TETRA_TALKGROUP:
                     case NXDN_TYPE_D_TALKGROUP:
                         Talkgroup talkgroup = (Talkgroup)id;
@@ -820,9 +822,9 @@ public class AliasList
                     mFullyQualifiedTalkgroupAliasMap.put(fqt.getHashKey(), alias);
                 }
             }
-            else if(talkgroup.getTimeslot() > 0)
+            else if(talkgroup instanceof DMRTimeslotTalkgroup timeslotTalkgroup)
             {
-                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.computeIfAbsent(talkgroup.getTimeslot(),
+                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.computeIfAbsent(timeslotTalkgroup.getTimeslot(),
                     timeslot -> new TreeMap<>());
 
                 //Detect talkgroup collisions within the timeslot and set overlap flag for both
@@ -834,9 +836,9 @@ public class AliasList
 
                     for(AliasID aliasID: existing.getAliasIdentifiers())
                     {
-                        if(aliasID instanceof Talkgroup existingTalkgroup &&
-                            existingTalkgroup.getValue() == talkgroup.getValue() &&
-                            existingTalkgroup.getTimeslot() == talkgroup.getTimeslot())
+                        if(aliasID instanceof DMRTimeslotTalkgroup existingTalkgroup &&
+                            existingTalkgroup.getValue() == timeslotTalkgroup.getValue() &&
+                            existingTalkgroup.getTimeslot() == timeslotTalkgroup.getTimeslot())
                         {
                             aliasID.setOverlap(true);
                         }
@@ -859,7 +861,7 @@ public class AliasList
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
                             if(aliasID instanceof Talkgroup && ((Talkgroup)aliasID).getValue() == talkgroup.getValue() &&
-                                ((Talkgroup)aliasID).getTimeslot() == 0)
+                                !(aliasID instanceof DMRTimeslotTalkgroup))
                             {
                                 aliasID.setOverlap(true);
                             }

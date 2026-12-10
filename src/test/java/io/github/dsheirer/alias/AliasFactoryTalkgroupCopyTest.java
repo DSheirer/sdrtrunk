@@ -20,7 +20,9 @@
 package io.github.dsheirer.alias;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.protocol.Protocol;
 import org.junit.jupiter.api.Test;
@@ -34,11 +36,10 @@ public class AliasFactoryTalkgroupCopyTest
     @Test
     public void copyKeepsTimeslot()
     {
-        Talkgroup original = new Talkgroup(Protocol.DMR, 2000);
-        original.setTimeslot(2);
+        DMRTimeslotTalkgroup original = new DMRTimeslotTalkgroup(2000, 2);
         original.setOverlap(true);
 
-        Talkgroup copy = (Talkgroup)AliasFactory.copyOf(original);
+        DMRTimeslotTalkgroup copy = assertInstanceOf(DMRTimeslotTalkgroup.class, AliasFactory.copyOf(original));
 
         assertEquals(Protocol.DMR, copy.getProtocol());
         assertEquals(2000, copy.getValue());
@@ -47,9 +48,10 @@ public class AliasFactoryTalkgroupCopyTest
     }
 
     @Test
-    public void copyKeepsAnyTimeslot()
+    public void plainTalkgroupCopyStaysPlain()
     {
         Talkgroup copy = (Talkgroup)AliasFactory.copyOf(new Talkgroup(Protocol.DMR, 2000));
-        assertEquals(Talkgroup.ANY_TIMESLOT, copy.getTimeslot());
+        assertEquals(Talkgroup.class, copy.getClass());
+        assertEquals(2000, copy.getValue());
     }
 }

@@ -24,6 +24,7 @@ public enum AliasIDType
 {
     BROADCAST_CHANNEL("Audio Broadcast Channel"),
     DCS("Digital Coded Squelch (DCS)"),
+    DMR_TIMESLOT_TALKGROUP("DMR Talkgroup (Timeslot)"),
     DO_NOT_FOLLOW("Do Not Follow"),
     ESN("ESN"),
     INVERT("Audio Inversion"),
@@ -64,7 +65,8 @@ public enum AliasIDType
     }
 
     //Values used by the View-By alias editor
-    public static EnumSet<AliasIDType> VIEW_BY_VALUES = EnumSet.of(TALKGROUP, TALKGROUP_RANGE, RADIO_ID, RADIO_ID_RANGE,
+    public static EnumSet<AliasIDType> VIEW_BY_VALUES = EnumSet.of(TALKGROUP, TALKGROUP_RANGE, DMR_TIMESLOT_TALKGROUP,
+        RADIO_ID, RADIO_ID_RANGE,
         NXDN_TYPE_D_RADIO_ID, NXDN_TYPE_D_RADIO_ID_RANGE, NXDN_TYPE_D_TALKGROUP, NXDN_TYPE_D_TALKGROUP_RANGE,
         P25_FULLY_QUALIFIED_RADIO_ID, P25_FULLY_QUALIFIED_TALKGROUP, TETRA_RADIO_ID, TETRA_TALKGROUP, UNIT_STATUS, STATUS, TONES);
 

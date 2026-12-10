@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.playlist.alias.identifier;
 
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.gui.control.HexFormatter;
 import io.github.dsheirer.gui.control.IntegerFormatter;
@@ -119,12 +120,19 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
             getTalkgroupField().setText(null);
         }
 
-        //The timeslot selection is only offered for DMR talkgroups
-        boolean dmr = talkgroup != null && talkgroup.getProtocol() == Protocol.DMR;
-        getTimeslotLabel().setVisible(dmr);
-        getTimeslotComboBox().setVisible(dmr);
+        //The timeslot selection is only offered for DMR talkgroups that are limited to a timeslot
+        boolean timeslotTalkgroup = talkgroup instanceof DMRTimeslotTalkgroup;
+        getTimeslotLabel().setVisible(timeslotTalkgroup);
+        getTimeslotComboBox().setVisible(timeslotTalkgroup);
         mUpdatingTimeslot = true;
-        getTimeslotComboBox().getSelectionModel().select(Integer.valueOf(dmr ? talkgroup.getTimeslot() : Talkgroup.ANY_TIMESLOT));
+        if(talkgroup instanceof DMRTimeslotTalkgroup dmrTimeslotTalkgroup)
+        {
+            getTimeslotComboBox().getSelectionModel().select(Integer.valueOf(dmrTimeslotTalkgroup.getTimeslot()));
+        }
+        else
+        {
+            getTimeslotComboBox().getSelectionModel().clearSelection();
+        }
         mUpdatingTimeslot = false;
 
         modifiedProperty().set(false);
@@ -201,25 +209,20 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
     }
 
     /**
-     * Timeslot selection for DMR talkgroups: any timeslot, or timeslot 1 or 2 only.
+     * Timeslot selection for DMR talkgroups limited to a timeslot: timeslot 1 or 2.
      */
     private ComboBox<Integer> getTimeslotComboBox()
     {
         if(mTimeslotComboBox == null)
         {
             mTimeslotComboBox = new ComboBox<>();
-            mTimeslotComboBox.getItems().addAll(Talkgroup.ANY_TIMESLOT, 1, 2);
+            mTimeslotComboBox.getItems().addAll(1, 2);
             mTimeslotComboBox.setConverter(new StringConverter<>()
             {
                 @Override
                 public String toString(Integer timeslot)
                 {
-                    if(timeslot == null || timeslot == Talkgroup.ANY_TIMESLOT)
-                    {
-                        return "Any Slot";
-                    }
-
-                    return "Slot " + timeslot + " Only";
+                    return timeslot == null ? "" : "Slot " + timeslot + " Only";
                 }
 
                 @Override
@@ -228,13 +231,13 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
                     return null;
                 }
             });
-            mTimeslotComboBox.setTooltip(new Tooltip("Limit this alias to a DMR timeslot, e.g. when a conventional " +
-                "repeater uses the same talkgroup on both timeslots.  Use Any Slot for trunked DMR systems."));
+            mTimeslotComboBox.setTooltip(new Tooltip("Timeslot this alias is limited to, e.g. when a conventional " +
+                "repeater uses the same talkgroup on both timeslots.  Use a plain DMR Talkgroup to match any timeslot."));
             mTimeslotComboBox.setVisible(false);
             mTimeslotComboBox.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
-                if(!mUpdatingTimeslot && getItem() != null && newValue != null)
+                if(!mUpdatingTimeslot && getItem() instanceof DMRTimeslotTalkgroup timeslotTalkgroup && newValue != null)
                 {
-                    getItem().setTimeslot(newValue);
+                    timeslotTalkgroup.setTimeslot(newValue);
                     modifiedProperty().set(true);
                 }
             });

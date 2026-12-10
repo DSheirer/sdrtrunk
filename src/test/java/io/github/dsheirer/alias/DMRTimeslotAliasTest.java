@@ -20,8 +20,13 @@
 package io.github.dsheirer.alias;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.dataformat.xml.XmlMapper;
+import io.github.dsheirer.alias.id.AliasID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.module.decode.dmr.identifier.DMRTalkgroup;
 import io.github.dsheirer.protocol.Protocol;
@@ -36,8 +41,7 @@ public class DMRTimeslotAliasTest
 {
     private static Alias alias(String name, int talkgroup, int timeslot, AliasList list)
     {
-        Talkgroup id = new Talkgroup(Protocol.DMR, talkgroup);
-        id.setTimeslot(timeslot);
+        Talkgroup id = timeslot > 0 ? new DMRTimeslotTalkgroup(talkgroup, timeslot) : new Talkgroup(Protocol.DMR, talkgroup);
         Alias alias = new Alias();
         alias.setName(name);
         alias.addAliasID(id);
@@ -68,7 +72,7 @@ public class DMRTimeslotAliasTest
     void anySlotAliasIsTheFallback()
     {
         AliasList list = new AliasList("test");
-        Alias any = alias("Any Slot", 2000, Talkgroup.ANY_TIMESLOT, list);
+        Alias any = alias("Any Slot", 2000, 0, list);
         Alias tac = alias("Fire Tac", 2000, 2, list);
 
         assertEquals(List.of(any), list.getAliases(talkgroup(2000, 1)));
@@ -80,5 +84,20 @@ public class DMRTimeslotAliasTest
     void timeslotDoesNotChangeIdentifierEquality()
     {
         assertEquals(talkgroup(2000, 1), talkgroup(2000, 2));
+    }
+
+    @Test
+    void timeslotTalkgroupRoundTripsThroughPlaylistXml() throws Exception
+    {
+        XmlMapper mapper = new XmlMapper();
+        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+        String xml = mapper.writeValueAsString(new DMRTimeslotTalkgroup(2000, 2));
+        AliasID restored = mapper.readValue(xml, AliasID.class);
+
+        DMRTimeslotTalkgroup talkgroup = assertInstanceOf(DMRTimeslotTalkgroup.class, restored, xml);
+        assertEquals(Protocol.DMR, talkgroup.getProtocol(), xml);
+        assertEquals(2000, talkgroup.getValue(), xml);
+        assertEquals(2, talkgroup.getTimeslot(), xml);
     }
 }

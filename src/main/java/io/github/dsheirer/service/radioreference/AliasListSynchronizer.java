@@ -24,6 +24,7 @@ import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.AliasListConfiguration;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.alias.id.AliasID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceDecoder;
 import io.github.dsheirer.gui.playlist.radioreference.TalkgroupEncryption;
 import io.github.dsheirer.settings.Settings;
@@ -424,7 +425,7 @@ public class AliasListSynchronizer
         {
             for(AliasID id: alias.getAliasIdentifiers())
             {
-                if(aliasId.matchesTalkgroup(id))
+                if(aliasId.matches(id))
                 {
                     matches.add(alias);
                     break;
@@ -443,9 +444,7 @@ public class AliasListSynchronizer
     {
         for(AliasID id: alias.getAliasIdentifiers())
         {
-            if(aliasId.matchesTalkgroup(id) &&
-                ((io.github.dsheirer.alias.id.talkgroup.Talkgroup)id).getTimeslot() ==
-                    io.github.dsheirer.alias.id.talkgroup.Talkgroup.ANY_TIMESLOT)
+            if(aliasId.matches(id) && !(id instanceof DMRTimeslotTalkgroup))
             {
                 return false;
             }
