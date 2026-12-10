@@ -20,6 +20,8 @@
 package io.github.dsheirer.module.decode.dmr.message.data.block;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.CRC;
+import io.github.dsheirer.edac.CRCDMR;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.dmr.message.CACH;
 import io.github.dsheirer.module.decode.dmr.message.data.DataMessage;
@@ -69,6 +71,33 @@ public abstract class DataBlock extends DataMessage
         return getMessage().getInt(DATA_BLOCK_SERIAL_NUMBER);
     }
 
+    /**
+     * Checks the CRC-9 of a confirmed data block and marks the block invalid when it fails.  Only the blocks of a
+     * confirmed packet carry a serial number and CRC-9, so this is only called once the packet sequence header shows
+     * that the packet is confirmed.
+     * @return true if the CRC-9 passes.  The base implementation has no CRC-9 and returns true.
+     */
+    public boolean checkConfirmedCRC()
+    {
+        return true;
+    }
+
+    /**
+     * Checks the confirmed data block CRC-9 and marks the block invalid when it fails.
+     * @param length of the block in bits
+     * @param mask for the data type
+     * @return true if the CRC-9 passes
+     */
+    protected boolean checkConfirmedCRC(int length, int mask)
+    {
+        if(CRCDMR.checkCRC9(getMessage(), length, mask) == CRC.PASSED)
+        {
+            return true;
+        }
+
+        setValid(false);
+        return false;
+    }
 
     @Override
     public String toString()
