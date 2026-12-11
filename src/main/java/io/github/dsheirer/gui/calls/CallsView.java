@@ -531,10 +531,25 @@ public class CallsView extends VBox
         status.setId("status");
         TableColumnMonitor.setName(status, "Status");
         status.setPrefWidth(34);
+        Label statusHeader = new Label("S");
+        statusHeader.setTooltip(new Tooltip("Status: in progress (green), playing (blue), recorded - double-click " +
+            "to play, encrypted, or no recording"));
+        status.setGraphic(statusHeader);
         status.setSortable(false);
         status.setCellValueFactory(cdf -> new ReadOnlyObjectWrapper<>(cdf.getValue()));
         status.setCellFactory(column -> new StatusCell());
         TableRowCopy.setCopyText(status, CallsView::getStatusText);
+
+        TableColumn<CallRecord,CallRecord> monitor = new TableColumn<>("");
+        monitor.setId("monitor");
+        TableColumnMonitor.setName(monitor, "Monitor");
+        monitor.setPrefWidth(40);
+        Label monitorHeader = new Label("M");
+        monitorHeader.setTooltip(new Tooltip("Monitor: duplicate call (orange) and/or Do Not Monitor alias (red)"));
+        monitor.setGraphic(monitorHeader);
+        monitor.setCellValueFactory(cdf -> new ReadOnlyObjectWrapper<>(cdf.getValue()));
+        monitor.setCellFactory(column -> new MonitorCell());
+        TableRowCopy.setCopyText(monitor, CallsView::getMonitorText);
 
         TableColumn<CallRecord,CallRecord> playing = new TableColumn<>("Playing");
         playing.setId("playing");
@@ -549,6 +564,7 @@ public class CallsView extends VBox
         mTableView.getColumns().add(start);
         mTableView.getColumns().add(duration);
         mTableView.getColumns().add(status);
+        mTableView.getColumns().add(monitor);
         mTableView.getColumns().add(playing);
         mTableView.getColumns().add(column("callType", "Type", 70, call -> call.getCallType().toString()));
         mTableView.getColumns().add(column("to", "To", 90, CallRecord::getToId));
@@ -666,6 +682,90 @@ public class CallsView extends VBox
             setGraphic(mIcon);
             setTooltip(new Tooltip(tip));
         }
+    }
+
+    /**
+     * Monitor flags cell: duplicate call and/or do not monitor alias priority.  Both flags can apply to one call.
+     */
+    private static class MonitorCell extends TableCell<CallRecord,CallRecord>
+    {
+        private final IconNode mDuplicateIcon = new IconNode(FontAwesome.CLONE);
+        private final IconNode mDoNotMonitorIcon = new IconNode(FontAwesome.VOLUME_OFF);
+        private final HBox mBox = new HBox(4);
+
+        MonitorCell()
+        {
+            mDuplicateIcon.setIconSize(12);
+            mDuplicateIcon.setFill(javafx.scene.paint.Color.web("#e8912d"));
+            mDoNotMonitorIcon.setIconSize(12);
+            mDoNotMonitorIcon.setFill(javafx.scene.paint.Color.web("#d9534f"));
+            mBox.setAlignment(Pos.CENTER);
+            setAlignment(Pos.CENTER);
+        }
+
+        @Override
+        protected void updateItem(CallRecord call, boolean empty)
+        {
+            super.updateItem(call, empty);
+            mBox.getChildren().clear();
+
+            if(empty || call == null)
+            {
+                setGraphic(null);
+                setTooltip(null);
+                return;
+            }
+
+            if(call.isDuplicate())
+            {
+                mBox.getChildren().add(mDuplicateIcon);
+            }
+
+            if(isDoNotMonitor(call))
+            {
+                mBox.getChildren().add(mDoNotMonitorIcon);
+            }
+
+            if(mBox.getChildren().isEmpty())
+            {
+                setGraphic(null);
+                setTooltip(null);
+            }
+            else
+            {
+                setGraphic(mBox);
+                setTooltip(new Tooltip(getMonitorText(call)));
+            }
+        }
+    }
+
+    /**
+     * Indicates if the call's alias audio priority is Do Not Monitor.
+     */
+    private static boolean isDoNotMonitor(CallRecord call)
+    {
+        return call.getPriority() <= io.github.dsheirer.alias.id.priority.Priority.DO_NOT_MONITOR;
+    }
+
+    /**
+     * Monitor flags text: Duplicate and/or Do Not Monitor, or empty.
+     */
+    public static String getMonitorText(CallRecord call)
+    {
+        if(call.isDuplicate() && isDoNotMonitor(call))
+        {
+            return "Duplicate, Do Not Monitor";
+        }
+        else if(call.isDuplicate())
+        {
+            return "Duplicate";
+        }
+        else if(isDoNotMonitor(call))
+        {
+            return "Do Not Monitor";
+        }
+
+        return "";
     }
 
     /**
