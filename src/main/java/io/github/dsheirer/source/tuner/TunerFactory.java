@@ -295,7 +295,8 @@ public class TunerFactory
         switch(tunerClass)
         {
             case AIRSPY:
-                return new AirspyTuner(new AirspyTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
+                return new AirspyTuner(new AirspyTunerController(bus, portAddress, tunerErrorListener,
+                    channelizerType == ChannelizerType.FAST_CONVOLUTION), tunerErrorListener, channelizerType);
             case AIRSPY_HF:
                 return new AirspyHfTuner(new AirspyHfTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             case BLADERF:
