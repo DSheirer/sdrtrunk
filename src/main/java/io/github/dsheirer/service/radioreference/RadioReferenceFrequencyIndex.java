@@ -364,6 +364,37 @@ public class RadioReferenceFrequencyIndex
     }
 
     /**
+     * Candidates from the minimum to the maximum frequency, in frequency order, with their distance from the user.
+     * Doesn't call the web service, so it can be called on the JavaFX application thread.
+     * @param minimum frequency in Hertz
+     * @param maximum frequency in Hertz
+     * @return candidates, or an empty list without a premium account or a user location
+     */
+    public List<RankedCandidate> lookupRange(long minimum, long maximum)
+    {
+        RadioReferenceSettings.Location location = mSettings.getRadioReferenceSettings().getLocation();
+
+        if(location == null || !mRadioReference.premiumAccountProperty().get() || maximum < minimum)
+        {
+            return Collections.emptyList();
+        }
+
+        List<RankedCandidate> candidates = new ArrayList<>();
+
+        for(List<FrequencyCandidate> listed: mFrequencies.subMap(minimum, true, maximum, true).values())
+        {
+            for(FrequencyCandidate candidate: listed)
+            {
+                double distance = candidate.hasLocation() ? Coverage.distanceKilometers(location.latitude(),
+                    location.longitude(), candidate.latitude(), candidate.longitude()) : Double.NaN;
+                candidates.add(new RankedCandidate(candidate, distance, 0));
+            }
+        }
+
+        return candidates;
+    }
+
+    /**
      * Candidates within the tolerance of the frequency, nearest to the location first, then nearest in frequency.
      * Candidates without a location are last.  Duplicate listings of the same frequency and title are removed.
      */
