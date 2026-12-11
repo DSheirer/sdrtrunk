@@ -56,6 +56,7 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     private static final String CHANNEL_DISPLAY = "channel.display";
     private static final String CHANNEL_HOVER_DETAILS = "channel.hover.details";
     private static final String RADIO_REFERENCE_HOVER = "radioreference.hover";
+    private static final String RADIO_REFERENCE_MARKERS = "radioreference.markers";
     private static final String MESSAGE_NO_TUNER = "No tuner selected - choose a tuner in the display settings";
 
     private final ChannelLayer mChannelLayer;
@@ -117,6 +118,8 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
         mChannelLayer.hoverDetailsProperty().addListener((ob, ov, nv) -> save(CHANNEL_HOVER_DETAILS, nv));
         mRadioReferenceLayer.hoverCandidatesProperty().set(properties.get(key(RADIO_REFERENCE_HOVER), true));
         mRadioReferenceLayer.hoverCandidatesProperty().addListener((ob, ov, nv) -> save(RADIO_REFERENCE_HOVER, nv));
+        mRadioReferenceLayer.frequencyMarkersProperty().set(properties.get(key(RADIO_REFERENCE_MARKERS), true));
+        mRadioReferenceLayer.frequencyMarkersProperty().addListener((ob, ov, nv) -> save(RADIO_REFERENCE_MARKERS, nv));
 
         installConfigPanel();
     }
