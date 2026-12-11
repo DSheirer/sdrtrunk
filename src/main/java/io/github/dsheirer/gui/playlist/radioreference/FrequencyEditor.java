@@ -996,7 +996,7 @@ public class FrequencyEditor extends VBox
             mTalkgroupTextField = new TextField();
             mTalkgroupTextField.setMaxWidth(Double.MAX_VALUE);
             mTalkgroupTextField.setDisable(true);
-            mTalkgroupTextField.setTooltip(new Tooltip("Analog: talkgroup assigned to the channel.  P25/NXDN: decoded talkgroup to alias (conventional default P25 1, NXDN 0)."));
+            mTalkgroupTextField.setTooltip(new Tooltip("Analog: talkgroup assigned to the channel.  P25/NXDN/YSF: decoded talkgroup to alias (conventional default P25 1, NXDN 0, YSF DG-ID 0)."));
             mTalkgroupTextField.textProperty().addListener((observable, oldValue, newValue) -> updateAliasWarning());
         }
 

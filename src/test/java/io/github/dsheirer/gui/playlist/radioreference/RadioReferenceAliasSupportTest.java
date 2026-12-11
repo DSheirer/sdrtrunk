@@ -22,6 +22,7 @@ package io.github.dsheirer.gui.playlist.radioreference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.id.talkgroup.StreamAsTalkgroup;
@@ -54,6 +55,7 @@ public class RadioReferenceAliasSupportTest
         assertNull(RadioReferenceAliasSupport.getAliasProtocol(ModeDecoderType.DMR));
         assertEquals(Protocol.NXDN, RadioReferenceAliasSupport.getAliasProtocol(ModeDecoderType.NXDN48));
         assertEquals(Protocol.NXDN, RadioReferenceAliasSupport.getAliasProtocol(ModeDecoderType.NXDN96));
+        assertEquals(Protocol.YSF, RadioReferenceAliasSupport.getAliasProtocol(ModeDecoderType.YAESU_SYSTEM_FUSION));
         assertNull(RadioReferenceAliasSupport.getAliasProtocol(null));
     }
 
@@ -143,5 +145,22 @@ public class RadioReferenceAliasSupportTest
         assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXY", RadioReferenceAliasSupport.getUniqueAliasListName(
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ", List.of()));
         assertNull(RadioReferenceAliasSupport.getUniqueAliasListName(" ", List.of()));
+    }
+
+    @Test
+    public void ysfMode()
+    {
+        assertEquals(ModeDecoderType.YAESU_SYSTEM_FUSION, ModeDecoderType.fromName("YSF"));
+        assertEquals(io.github.dsheirer.module.decode.DecoderType.YSF,
+            ModeDecoderType.YAESU_SYSTEM_FUSION.getDecoderType());
+        assertTrue(RadioReferenceAliasSupport.isDecodedTalkgroup(Protocol.YSF));
+        assertEquals(0, RadioReferenceAliasSupport.getSuggestedTalkgroup(Protocol.YSF, List.of()));
+        assertEquals(127, RadioReferenceAliasSupport.parseTalkgroup("127", Protocol.YSF));
+        assertNull(RadioReferenceAliasSupport.parseTalkgroup("128", Protocol.YSF));
+
+        io.github.dsheirer.controller.channel.Channel channel = RadioReferenceChannelFactory.conventional(
+            ModeDecoderType.YAESU_SYSTEM_FUSION, 147315000, "System", "Site", "Repeater", true);
+        assertEquals(io.github.dsheirer.module.decode.DecoderType.YSF,
+            channel.getDecodeConfiguration().getDecoderType());
     }
 }

@@ -182,7 +182,8 @@ public class RadioReferenceSettingsPage extends SettingsPage
         imports.addRow("Give each P25/NXDN conventional channel its own alias list", ownAliasList)
             .defaultValue(ownAliasList.selectedProperty(), RadioReferenceSettings.DEFAULT_CONVENTIONAL_OWN_ALIAS_LIST,
                 ownAliasList::setSelected)
-            .help("P25 and NXDN conventional channels nearly all use the same talkgroup (P25 1, NXDN 0), so aliases " +
+            .help("P25, NXDN and YSF conventional channels nearly all use the same talkgroup (P25 1, NXDN 0, " +
+                "YSF DG-ID 0), so aliases " +
                 "can only tell channels apart when each channel has its own alias list.  When enabled, an agency " +
                 "frequency import creates an alias list named from the channel name.");
 

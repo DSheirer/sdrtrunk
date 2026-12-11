@@ -57,6 +57,8 @@ public enum TalkgroupFormat
         "Passport valid value range is 1-65,535"),
     TETRA("********", 0, 0xFFFFFF, "0 to 16,777,215",
         "<html>TETRA GSSI valid range is 0 to 16,777,215"),
+    YSF("***", 0, 127, "0 to 127",
+        "YSF Digital Group ID (DG-ID) valid range is 0 to 127"),
     UNKNOWN("********", 1, 0xFFFFFF, "1 to 16,777,215",
         "Unknown protocol valid value range is 1-16,777,215");
 
@@ -154,6 +156,8 @@ public enum TalkgroupFormat
                 return PASSPORT;
             case TETRA:
                 return TETRA;
+            case YSF:
+                return YSF;
             default:
                 return UNKNOWN;
         }

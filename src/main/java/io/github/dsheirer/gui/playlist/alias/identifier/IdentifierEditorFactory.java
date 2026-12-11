@@ -43,6 +43,8 @@ public class IdentifierEditorFactory
         {
             case DCS:
                 return new DcsEditor();
+            case CALLSIGN:
+                return new CallsignEditor();
             case ESN:
                 return new EsnEditor();
             case LOJACK:

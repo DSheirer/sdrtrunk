@@ -54,6 +54,7 @@ public class TalkgroupFormatter
         AnalogTalkgroupFormatter analogTalkgroupFormatter = new AnalogTalkgroupFormatter();
         mFormatterMap.put(Protocol.AM, analogTalkgroupFormatter);
         mFormatterMap.put(Protocol.NBFM, analogTalkgroupFormatter);
+        mFormatterMap.put(Protocol.YSF, analogTalkgroupFormatter);
 
         mFormatterMap.put(Protocol.APCO25, new APCO25TalkgroupFormatter());
         mFormatterMap.put(Protocol.DMR, new DMRTalkgroupFormatter());

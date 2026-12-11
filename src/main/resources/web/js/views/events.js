@@ -8,7 +8,8 @@ const CATEGORIES = [['VOICE_CALL', 'Voice call'], ['ENCRYPTED_CALL', 'Encrypted 
   ['COMMAND', 'Command'], ['REGISTRATION', 'Registration'], ['OTHER', 'Other']];
 const CATEGORY_LABELS = Object.fromEntries(CATEGORIES);
 const PROTOCOLS = ['AM', 'APCO25', 'APCO25_PHASE2', 'DMR', 'EDACS', 'FLEETSYNC', 'FLEX', 'LOJACK', 'LTR', 'LTR_NET',
-  'MDC1200', 'MOTOROLA_TYPE_II', 'MPT1327', 'NBFM', 'NXDN', 'PASSPORT', 'POCSAG', 'TAIT1200', 'TETRA'];
+  'MDC1200', 'MOTOROLA_TYPE_II', 'MPT1327', 'NBFM', 'NXDN', 'PASSPORT', 'POCSAG', 'TAIT1200', 'TETRA',
+  'YSF'];
 const PAGE_SIZE = 50;
 
 export function mount(container, toast) {

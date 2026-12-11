@@ -540,7 +540,7 @@ public class RadioReferenceSettings extends AbstractSettings
 
     /**
      * Indicates if the user is warned when importing a P25 or NXDN conventional channel with a talkgroup other than
-     * the conventional default (P25 1, NXDN 0).
+     * the conventional default (P25 1, NXDN 0, YSF 0).
      */
     public boolean isConventionalDefaultTalkgroupWarning()
     {

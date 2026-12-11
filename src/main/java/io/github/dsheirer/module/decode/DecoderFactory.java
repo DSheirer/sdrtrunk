@@ -144,6 +144,12 @@ import io.github.dsheirer.module.decode.tetra.TetraTrafficChannelManager;
 import io.github.dsheirer.module.decode.tetra.audio.TetraAudioModule;
 import io.github.dsheirer.module.decode.tetra.message.filter.TetraMessageFilterSet;
 import io.github.dsheirer.module.decode.tetra.phy.TetraMode;
+import io.github.dsheirer.module.decode.ysf.DecodeConfigYSF;
+import io.github.dsheirer.module.decode.ysf.YSFDecoder;
+import io.github.dsheirer.module.decode.ysf.YSFDecoderState;
+import io.github.dsheirer.module.decode.ysf.YSFMessageFilter;
+import io.github.dsheirer.module.decode.ysf.audio.YSFAudioModule;
+import io.github.dsheirer.module.decode.ysf.audio.YSFFullRateAudioModule;
 import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
 import io.github.dsheirer.module.demodulate.fm.FMDemodulatorModule;
 import io.github.dsheirer.settings.Settings;
@@ -250,6 +256,9 @@ public class DecoderFactory
                 processTetra(channel, settings, modules, aliasList, (DecodeConfigTetra)decodeConfig,
                     trafficChannelManager, channelDescriptor);
                 break;
+            case YSF:
+                processYSF(settings, modules, aliasList, (DecodeConfigYSF)decodeConfig);
+                break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
         }
@@ -336,6 +345,26 @@ public class DecoderFactory
                 }
             }
         }
+    }
+
+    /**
+     * Creates the Yaesu System Fusion (YSF) decoder, decoder state and audio modules.  YSF transmissions use AMBE+2
+     * half-rate (V/D mode 1 and 2) or IMBE full-rate (voice full rate) audio, so the channel has an audio module for
+     * each codec.
+     */
+    private static void processYSF(Settings settings, List<Module> modules, AliasList aliasList,
+                                   DecodeConfigYSF decodeConfig)
+    {
+        modules.add(new YSFDecoder(decodeConfig));
+        modules.add(new YSFDecoderState());
+
+        YSFAudioModule halfRateAudioModule = new YSFAudioModule(settings, aliasList);
+        configureJMBEAudioModule(halfRateAudioModule, decodeConfig);
+        modules.add(halfRateAudioModule);
+
+        YSFFullRateAudioModule fullRateAudioModule = new YSFFullRateAudioModule(settings, aliasList);
+        configureJMBEAudioModule(fullRateAudioModule, decodeConfig);
+        modules.add(fullRateAudioModule);
     }
 
     /**
@@ -1078,6 +1107,9 @@ public class DecoderFactory
             case TETRA:
                 filters.add(new TetraMessageFilterSet());
                 break;
+            case YSF:
+                filters.add(new YSFMessageFilter());
+                break;
             default:
                 break;
         }
@@ -1120,6 +1152,8 @@ public class DecoderFactory
                 return new DecodeConfigP25Phase2();
             case TETRA:
                 return new DecodeConfigTetra();
+            case YSF:
+                return new DecodeConfigYSF();
             default:
                 throw new IllegalArgumentException("DecodeConfigFactory - unknown decoder type [" + decoder + "]");
         }
@@ -1221,6 +1255,10 @@ public class DecoderFactory
                     copyTetra.setIgnoreDataCalls(((DecodeConfigTetra)config).isIgnoreDataCalls());
                     copyTetra.setIgnoreEncryptedCalls(((DecodeConfigTetra)config).isIgnoreEncryptedCalls());
                     return copyTetra;
+                case YSF:
+                    DecodeConfigYSF copyYSF = new DecodeConfigYSF();
+                    transferJMBESettings((DecodeConfigYSF)config, copyYSF);
+                    return copyYSF;
                 case P25_PHASE1:
                     DecodeConfigP25Phase1 originalP25P1 = (DecodeConfigP25Phase1)config;
                     DecodeConfigP25Phase1 copyP25P1 = new DecodeConfigP25Phase1();
