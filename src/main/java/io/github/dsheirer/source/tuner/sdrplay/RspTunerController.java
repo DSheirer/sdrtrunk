@@ -25,6 +25,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.sdrplay.DeviceEvent;
 import io.github.dsheirer.sdrplay.DeviceEventListener;
 import io.github.dsheirer.sdrplay.SampleBuffer;
@@ -32,6 +33,7 @@ import io.github.dsheirer.sdrplay.SampleListener;
 import io.github.dsheirer.sdrplay.Tuner;
 import io.github.dsheirer.util.ThreadPool;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,6 +49,7 @@ public abstract class RspTunerController<I extends IControlRsp> extends TunerCon
     protected static final int MIDDLE_UNUSABLE_BANDWIDTH = 0;
     private I mControlRsp;
     private RspNativeBufferFactory mNativeBufferFactory = new RspNativeBufferFactory(RspSampleRate.RATE_8_000);
+    private final AtomicLong mOverloadCount = new AtomicLong();
 
     /**
      * Abstract tuner controller class.  The tuner controller manages frequency bandwidth and currently tuned channels
@@ -100,6 +103,81 @@ public abstract class RspTunerController<I extends IControlRsp> extends TunerCon
     }
 
     /**
+     * Gain ladder of the LNA states, from the most attenuation (least gain) to LNA state 0 (most gain).  The IF gain
+     * reduction and IF AGC mode are left as they are: with IF AGC on, the API holds the ADC level while the LNA state
+     * sets the front end noise figure.  The number of LNA states depends on the model and the frequency band, so the
+     * ladder uses the count at the current frequency.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        return new GainLadder()
+        {
+            private int mSavedLNA;
+            private int mSavedGainReduction;
+
+            @Override
+            public int getStepCount()
+            {
+                return getControlRsp().getMaximumLNASetting() + 1;
+            }
+
+            @Override
+            public int getStep()
+            {
+                return Math.clamp(getControlRsp().getMaximumLNASetting() - getControlRsp().getLNA(), 0,
+                    getStepCount() - 1);
+            }
+
+            @Override
+            public void setStep(int step) throws SourceException
+            {
+                try
+                {
+                    getControlRsp().setGain(getControlRsp().getMaximumLNASetting() - step,
+                        getControlRsp().getBasebandGainReduction());
+                }
+                catch(RspException re)
+                {
+                    throw new SourceException("Couldn't set the LNA state", re);
+                }
+            }
+
+            @Override
+            public String getStepLabel(int step)
+            {
+                return "LNA state " + (getControlRsp().getMaximumLNASetting() - step);
+            }
+
+            @Override
+            public void prepare()
+            {
+                mSavedLNA = getControlRsp().getLNA();
+                mSavedGainReduction = getControlRsp().getBasebandGainReduction();
+            }
+
+            @Override
+            public void restore() throws SourceException
+            {
+                try
+                {
+                    getControlRsp().setGain(mSavedLNA, mSavedGainReduction);
+                }
+                catch(RspException re)
+                {
+                    throw new SourceException("Couldn't restore the LNA state", re);
+                }
+            }
+
+            @Override
+            public long getOverloadCount()
+            {
+                return mOverloadCount.get();
+            }
+        };
+    }
+
+    /**
      * The RSP control for this tuner controller
      */
     public I getControlRsp()
@@ -148,6 +226,11 @@ public abstract class RspTunerController<I extends IControlRsp> extends TunerCon
             {
                 if(overload.overloaded())
                 {
+                    if(overload.tuner() == getSdrplayTuner())
+                    {
+                        mOverloadCount.incrementAndGet();
+                    }
+
                     getControlRsp().processPowerOverload(overload.tuner());
                 }
             }

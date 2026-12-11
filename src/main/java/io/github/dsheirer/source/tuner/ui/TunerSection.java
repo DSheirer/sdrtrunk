@@ -160,6 +160,24 @@ public class TunerSection extends VBox
     }
 
     /**
+     * Adds a node below the section's grid of rows.  Disabling the rows doesn't disable it.
+     */
+    public void addFooter(Node node)
+    {
+        getChildren().add(node);
+        bindManaged(node);
+    }
+
+    /**
+     * Disables or enables all of the section's rows, without changing each control's own disabled state, which
+     * applies again once the rows are enabled.  Footer nodes aren't affected.
+     */
+    public void setRowsDisabled(boolean disabled)
+    {
+        mGrid.setDisable(disabled);
+    }
+
+    /**
      * Creates a row label.
      */
     public static Label createLabel(String text)

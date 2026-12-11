@@ -88,6 +88,7 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
         mIFGainLabel = gain.addRow("IF", getIFGainSlider(), new Region());
         mMixerGainLabel = gain.addRow("Mixer", getMixerGainSlider(), getMixerAGCCheckBox());
         mLNAGainLabel = gain.addRow("LNA", getLNAGainSlider(), getLNAAGCCheckBox());
+        addOptimizeGainRow(gain);
 
         TunerSection options = addSection("Options");
         options.addControl(getBiasTCheckBox());
@@ -382,6 +383,16 @@ public class HydraSdrTunerEditor extends TunerEditor<HydraSdrTuner, HydraSdrTune
             getMixerAGCCheckBox().setSelected(false);
             getMixerGainSlider().setDisable(true);
             getMixerGainSlider().setValue(0);
+        }
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            getConfiguration().setGain(getTuner().getController().getGain());
+            saveConfiguration();
         }
     }
 

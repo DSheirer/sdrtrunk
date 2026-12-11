@@ -34,6 +34,7 @@ import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.source.tuner.manager.UsbDeviceLookup;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -87,6 +88,12 @@ public class HydraSdrTunerController extends TunerController
     private volatile float mSamplesPerMillisecond = 0.0f;
     private volatile int mBufferSampleCount = UNDECIMATED_BUFFER_SAMPLE_COUNT;
     private boolean mStreaming = false;
+    private Gain mGain = LINEARITY_GAIN_DEFAULT;
+    private int mLNAGain;
+    private int mMixerGain;
+    private int mIFGain;
+    private boolean mLNAAGC;
+    private boolean mMixerAGC;
 
     /**
      * Constructs an instance
@@ -532,6 +539,7 @@ public class HydraSdrTunerController extends TunerController
     public void setMixerAGC(boolean enabled) throws SourceException
     {
         execute(device -> device.setGain(GainType.MIXER_AGC, enabled ? 1 : 0));
+        mMixerAGC = enabled;
     }
 
     /**
@@ -543,6 +551,7 @@ public class HydraSdrTunerController extends TunerController
     public void setLNAAGC(boolean enabled) throws SourceException
     {
         execute(device -> device.setGain(GainType.LNA_AGC, enabled ? 1 : 0));
+        mLNAAGC = enabled;
     }
 
     public void setGain(Gain gain) throws SourceException
@@ -555,6 +564,105 @@ public class HydraSdrTunerController extends TunerController
             setMixerGain(gain.getMixer());
             setIFGain(gain.getIF());
         }
+
+        mGain = gain;
+    }
+
+    /**
+     * Gain ladder of the linearity gains, or of the sensitivity gains when the tuner is in sensitivity mode.  Steps
+     * map to the master gain values 1-22.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        return new GainLadder()
+        {
+            private Gain mSavedGain;
+            private int mSavedLNAGain;
+            private int mSavedMixerGain;
+            private int mSavedIFGain;
+            private boolean mSavedLNAAGC;
+            private boolean mSavedMixerAGC;
+            private List<Gain> mGains = new ArrayList<>(Gain.getLinearityGains());
+
+            @Override
+            public int getStepCount()
+            {
+                return mGains.size();
+            }
+
+            @Override
+            public int getStep()
+            {
+                int step = mGains.indexOf(mGain);
+                return step >= 0 ? step : mGains.indexOf(LINEARITY_GAIN_DEFAULT);
+            }
+
+            @Override
+            public void setStep(int step) throws SourceException
+            {
+                setGain(mGains.get(step));
+            }
+
+            @Override
+            public String getStepLabel(int step)
+            {
+                Gain gain = mGains.get(step);
+                return (gain.getGainMode() == GainMode.SENSITIVITY ? "Sensitivity " : "Linearity ") + gain.getValue();
+            }
+
+            @Override
+            public void prepare() throws SourceException
+            {
+                mSavedGain = mGain;
+                mSavedLNAGain = mLNAGain;
+                mSavedMixerGain = mMixerGain;
+                mSavedIFGain = mIFGain;
+                mSavedLNAAGC = mLNAAGC;
+                mSavedMixerAGC = mMixerAGC;
+
+                if(mGain.getGainMode() == GainMode.SENSITIVITY)
+                {
+                    mGains = new ArrayList<>(Gain.getSensitivityGains());
+                }
+                else
+                {
+                    //Custom gain switches to linearity mode, which suits strong signal environments
+                    mGains = new ArrayList<>(Gain.getLinearityGains());
+
+                    if(mGain == Gain.CUSTOM)
+                    {
+                        setGain(LINEARITY_GAIN_DEFAULT);
+                    }
+                }
+            }
+
+            @Override
+            public void restore() throws SourceException
+            {
+                if(mSavedGain == Gain.CUSTOM)
+                {
+                    setIFGain(mSavedIFGain);
+                    setMixerGain(mSavedMixerGain);
+                    setLNAGain(mSavedLNAGain);
+                    setMixerAGC(mSavedMixerAGC);
+                    setLNAAGC(mSavedLNAAGC);
+                    mGain = Gain.CUSTOM;
+                }
+                else
+                {
+                    setGain(mSavedGain);
+                }
+            }
+        };
+    }
+
+    /**
+     * Current gain: a linearity or sensitivity gain, or CUSTOM when the individual gains are set separately.
+     */
+    public Gain getGain()
+    {
+        return mGain;
     }
 
     /**
@@ -569,6 +677,7 @@ public class HydraSdrTunerController extends TunerController
         if(LNA_GAIN_MIN <= gain && gain <= LNA_GAIN_MAX)
         {
             execute(device -> device.setGain(GainType.LNA, gain));
+            mLNAGain = gain;
         }
         else
         {
@@ -589,6 +698,7 @@ public class HydraSdrTunerController extends TunerController
         if(MIXER_GAIN_MIN <= gain && gain <= MIXER_GAIN_MAX)
         {
             execute(device -> device.setGain(GainType.MIXER, gain));
+            mMixerGain = gain;
         }
         else
         {
@@ -609,6 +719,7 @@ public class HydraSdrTunerController extends TunerController
         if(IF_GAIN_MIN <= gain && gain <= IF_GAIN_MAX)
         {
             execute(device -> device.setGain(GainType.VGA, gain));
+            mIFGain = gain;
         }
         else
         {
