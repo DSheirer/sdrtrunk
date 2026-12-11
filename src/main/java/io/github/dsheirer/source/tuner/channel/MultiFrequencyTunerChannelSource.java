@@ -110,6 +110,15 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
      */
     private void rotate()
     {
+        TunerChannelSource current = mTunerChannelSource;
+
+        //The tuner holds rotation while its gain optimizer measures this channel, whose decoder can lose sync at low
+        //gain steps
+        if(current != null && current.isChannelRotationHeld())
+        {
+            return;
+        }
+
         if(mChangingChannels.compareAndSet(false, true))
         {
             long frequency = getNextFrequency();

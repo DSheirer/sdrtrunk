@@ -22,6 +22,7 @@ import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.tuner.fcd.FCDTuner;
 import io.github.dsheirer.source.tuner.manager.DiscoveredTuner;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
+import io.github.dsheirer.source.tuner.ui.GainSlider;
 import io.github.dsheirer.source.tuner.ui.TunerEditor;
 import io.github.dsheirer.source.tuner.ui.TunerSection;
 import javafx.scene.control.CheckBox;
@@ -35,6 +36,7 @@ public class FCD2TunerEditor extends TunerEditor<FCDTuner, FCD2TunerConfiguratio
     private CheckBox mLnaGainCheckBox;
     private CheckBox mMixerGainCheckBox;
     private CheckBox mBiasTCheckBox;
+    private GainSlider mIFGainSlider;
 
     /**
      * Constructs an instance
@@ -48,6 +50,8 @@ public class FCD2TunerEditor extends TunerEditor<FCDTuner, FCD2TunerConfiguratio
         TunerSection gain = addSection("Gain");
         gain.addControl(getLnaGainCheckBox());
         gain.addControl(getMixerGainCheckBox());
+        gain.addRow("IF", getIFGainSlider());
+        addOptimizeGainRow(gain);
         TunerSection options = addSection("Options");
         options.addControl(getBiasTCheckBox());
         refresh();
@@ -80,12 +84,14 @@ public class FCD2TunerEditor extends TunerEditor<FCDTuner, FCD2TunerConfiguratio
     {
         getLnaGainCheckBox().setDisable(!hasTuner());
         getMixerGainCheckBox().setDisable(!hasTuner());
+        getIFGainSlider().setDisable(!hasTuner());
         getBiasTCheckBox().setDisable(!hasTuner());
 
         if(hasTuner() && hasConfiguration())
         {
             getLnaGainCheckBox().setSelected(getConfiguration().getGainLNA());
             getMixerGainCheckBox().setSelected(getConfiguration().getGainMixer());
+            getIFGainSlider().setValue(getController().getIFGain());
             getBiasTCheckBox().setSelected(getConfiguration().isBiasT());
         }
     }
@@ -126,6 +132,26 @@ public class FCD2TunerEditor extends TunerEditor<FCDTuner, FCD2TunerConfiguratio
         return mMixerGainCheckBox;
     }
 
+    private GainSlider getIFGainSlider()
+    {
+        if(mIFGainSlider == null)
+        {
+            mIFGainSlider = new GainSlider(FCD2TunerController.IF_GAIN_MINIMUM, FCD2TunerController.IF_GAIN_MAXIMUM,
+                FCD2TunerController.IF_GAIN_MINIMUM);
+            mIFGainSlider.setDisable(true);
+            mIFGainSlider.setFormatter(value -> value + " dB");
+            mIFGainSlider.setTooltip("IF gain.  A high IF gain with the LNA and mixer gain on can overload the tuner");
+            mIFGainSlider.setOnChange(gain -> {
+                if(hasTuner() && !isLoading() && applyToTuner("IF gain", () -> getController().setIFGain(gain)))
+                {
+                    save();
+                }
+            });
+        }
+
+        return mIFGainSlider;
+    }
+
     private CheckBox getBiasTCheckBox()
     {
         if(mBiasTCheckBox == null)
@@ -159,6 +185,18 @@ public class FCD2TunerEditor extends TunerEditor<FCDTuner, FCD2TunerConfiguratio
     }
 
     @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            getConfiguration().setGainLNA(getController().isLNAGain());
+            getConfiguration().setGainMixer(getController().isMixerGain());
+            getConfiguration().setGainIF(getController().getIFGain());
+            saveConfiguration();
+        }
+    }
+
+    @Override
     public void save()
     {
         if(hasConfiguration() && !isLoading())
@@ -167,6 +205,12 @@ public class FCD2TunerEditor extends TunerEditor<FCDTuner, FCD2TunerConfiguratio
             saveCommonSettings(config);
             config.setGainLNA(getLnaGainCheckBox().isSelected());
             config.setGainMixer(getMixerGainCheckBox().isSelected());
+
+            //Only once the IF gain is known from the tuner, so an unset IF gain stays unset until it's changed
+            if(hasTuner())
+            {
+                config.setGainIF(getIFGainSlider().getValue());
+            }
             config.setBiasT(getBiasTCheckBox().isSelected());
             saveConfiguration();
         }

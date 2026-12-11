@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.dsheirer.bladerf.GainMode;
+import io.github.dsheirer.bladerf.RxFir;
 import io.github.dsheirer.bladerf.Version;
 import io.github.dsheirer.buffer.SignedByteNativeBuffer;
 import io.github.dsheirer.dsp.filter.channelizer.ComplexPolyphaseChannelizerM2;
@@ -182,5 +183,28 @@ class BladeRfTunerTest
         assertEquals(12, bladeRf.getGain());
         assertEquals(true, bladeRf.isBiasT());
         assertEquals("test", bladeRf.getUniqueID());
+    }
+
+    /**
+     * RX FIR by sample rate, from the live measurements: DEC4 below 2.5 MHz (libbladeRF's own choice), DEC2 from 5 to
+     * 50 MHz, and DEC1 at 2.5 MHz and from 55 MHz, where DEC2 raised the noise.
+     */
+    @Test
+    void rxFirFollowsTheSampleRate()
+    {
+        assertEquals(RxFir.DEC4, BladeRfTunerController.getRxFir(BladeRfSampleRate.RATE_1_25));
+        assertEquals(RxFir.DEC1, BladeRfTunerController.getRxFir(BladeRfSampleRate.RATE_2_5));
+
+        for(BladeRfSampleRate rate: BladeRfSampleRate.values())
+        {
+            if(!rate.isOversampled() && rate.getRate() >= 5_000_000 && rate.getRate() <= 50_000_000)
+            {
+                assertEquals(RxFir.DEC2, BladeRfTunerController.getRxFir(rate), rate.toString());
+            }
+        }
+
+        assertEquals(RxFir.DEC1, BladeRfTunerController.getRxFir(BladeRfSampleRate.RATE_55_0));
+        assertEquals(RxFir.DEC1, BladeRfTunerController.getRxFir(BladeRfSampleRate.RATE_60_0));
+        assertEquals(RxFir.DEC1, BladeRfTunerController.getRxFir(BladeRfSampleRate.RATE_61_44));
     }
 }

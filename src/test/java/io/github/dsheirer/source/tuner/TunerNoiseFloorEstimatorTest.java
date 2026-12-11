@@ -19,6 +19,8 @@
 
 package io.github.dsheirer.source.tuner;
 
+import io.github.dsheirer.dsp.window.WindowFactory;
+import io.github.dsheirer.dsp.window.WindowType;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.ComplexSamplesNativeBufferAdapter;
 import io.github.dsheirer.vector.calibrate.CalibrationManager;
@@ -30,6 +32,8 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -224,6 +228,109 @@ public class TunerNoiseFloorEstimatorTest
         estimator.receive(new Generator(2_400_000.0, 0.0).next(1024));
         estimator.process(2000);
         assertFalse(estimator.isActive());
+    }
+
+    /**
+     * Runs 2 seconds of buffers through an estimator that has had channel density and peak requests.
+     */
+    private static TunerNoiseFloorEstimator runRequested(double sampleRate, Generator generator, long channel)
+    {
+        TunerNoiseFloorEstimator estimator = new TunerNoiseFloorEstimator(() -> CENTER, () -> sampleRate,
+            () -> (int)(sampleRate * 0.98), false);
+        assertNull(estimator.getChannelDensity(channel, 12500), "no estimate before measuring");
+        assertTrue(Double.isNaN(estimator.getPeak()), "no peak before measuring");
+        int bufferLength = TunerNoiseFloorEstimator.getFftSize(sampleRate) * 8;
+
+        for(long now = 0; now <= 2000; now += 50)
+        {
+            estimator.receive(generator.next(bufferLength));
+            estimator.process(now);
+        }
+
+        return estimator;
+    }
+
+    /**
+     * Test: a channel with only noise measures a (S+N)/N of about 0 dB, and a channel with a tone at a bin center
+     * measures the tone's bin power over the noise: 1 + m^2 * (sum w)^2 / (sum w^2 * noise variance).
+     */
+    @Test
+    void channelSignalPlusNoiseToNoise()
+    {
+        double sampleRate = 2_400_000.0;
+        long channel = CENTER + 150_000;
+        TunerNoiseFloorEstimator.ChannelDensity empty = runRequested(sampleRate, new Generator(sampleRate, 0.0),
+            channel).getChannelDensity(channel, 12500);
+        assertEquals(0.0, empty.getSignalPlusNoiseToNoise(), 0.6, "noise only");
+
+        double magnitude = 0.01;
+        TunerNoiseFloorEstimator.ChannelDensity tone = runRequested(sampleRate,
+            new Generator(sampleRate, magnitude, 150_000), channel).getChannelDensity(channel, 12500);
+        float[] window = WindowFactory.getWindow(WindowType.BLACKMAN_HARRIS_7,
+            TunerNoiseFloorEstimator.getFftSize(sampleRate));
+        double sum = 0.0;
+        double sumSquares = 0.0;
+
+        for(float coefficient: window)
+        {
+            sum += coefficient;
+            sumSquares += coefficient * coefficient;
+        }
+
+        double expected = 10.0 * Math.log10(1.0 + magnitude * magnitude * sum * sum / (sumSquares * NOISE_VARIANCE));
+        assertEquals(expected, tone.getSignalPlusNoiseToNoise(), 0.5, "tone");
+        assertEquals(expected(sampleRate), 10.0 * Math.log10(tone.noiseDensity()), 0.5, "noise unaffected by tone");
+    }
+
+    /**
+     * Test: the peak is the largest sample component magnitude.
+     */
+    @Test
+    void peak()
+    {
+        double sampleRate = 2_400_000.0;
+        TunerNoiseFloorEstimator estimator = runRequested(sampleRate, new Generator(sampleRate, 0.5, 150_000),
+            CENTER + 150_000);
+        double peak = estimator.getPeak();
+        assertTrue(peak > 0.5 && peak < 0.56, "peak " + peak);
+    }
+
+    /**
+     * Test: a restart discards the estimate until a full estimate interval of new buffers is measured.
+     */
+    @Test
+    void restart()
+    {
+        double sampleRate = 2_400_000.0;
+        long channel = CENTER + 150_000;
+        Generator generator = new Generator(sampleRate, 0.0);
+        TunerNoiseFloorEstimator estimator = runRequested(sampleRate, generator, channel);
+        long count = estimator.getEstimateCount();
+        assertTrue(count > 0);
+        assertNotNull(estimator.getChannelDensity(channel, 12500));
+
+        estimator.restart();
+        assertNull(estimator.getChannelDensity(channel, 12500), "restart discards the estimate");
+        estimator.process(2050);
+        assertNull(estimator.getChannelDensity(channel, 12500), "the held buffer was dropped");
+
+        long now = 2100;
+
+        for(; now < 3050; now += 50)
+        {
+            estimator.receive(generator.next(1024));
+            estimator.process(now);
+            assertNull(estimator.getChannelDensity(channel, 12500), "no estimate before a full interval at " + now);
+        }
+
+        for(; now <= 3200; now += 50)
+        {
+            estimator.receive(generator.next(1024));
+            estimator.process(now);
+        }
+
+        assertNotNull(estimator.getChannelDensity(channel, 12500), "new estimate");
+        assertEquals(count + 1, estimator.getEstimateCount());
     }
 
     /**

@@ -460,6 +460,12 @@ public class PolyphaseChannelSourceManager extends ChannelSourceManager
 
                         if(updatedCenterFrequency != currentCenterFrequency && updatedCenterFrequency != 0)
                         {
+                            //The channel needs a retune, which isn't allowed while the frequency is held
+                            if(mTunerController.isFrequencyHeld())
+                            {
+                                return null;
+                            }
+
                             mTunerController.setFrequency(updatedCenterFrequency);
                         }
 

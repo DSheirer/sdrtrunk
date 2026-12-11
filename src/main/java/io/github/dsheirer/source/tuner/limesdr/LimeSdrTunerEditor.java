@@ -70,6 +70,7 @@ public class LimeSdrTunerEditor extends TunerEditor<LimeSdrTuner, LimeSdrTunerCo
 
         TunerSection gain = addSection("Gain");
         gain.addRow("Gain", getGainSlider());
+        addOptimizeGainRow(gain);
     }
 
     @Override
@@ -168,6 +169,16 @@ public class LimeSdrTunerEditor extends TunerEditor<LimeSdrTuner, LimeSdrTunerCo
         }
 
         return mGainSlider;
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            getConfiguration().setGain(getTuner().getController().getGain());
+            saveConfiguration();
+        }
     }
 
     @Override

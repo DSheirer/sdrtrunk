@@ -33,6 +33,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -297,6 +298,30 @@ public class MultiFrequencyTunerChannelSourceRotationTest
         rotation.join(5000);
         delivery.join(5000);
         assertEquals(List.of("start " + FREQUENCY_A, "rate 51200.0", "start " + FREQUENCY_B), mLog);
+        source.stop();
+    }
+
+    /**
+     * While the current source's tuner holds rotation (gain optimization), rotation requests are ignored, and once
+     * released the next request rotates.
+     */
+    @Test
+    void rotationHeldByTuner() throws Exception
+    {
+        AtomicBoolean held = new AtomicBoolean(true);
+        TestSource initial = new TestSource(FREQUENCY_A, 50000.0);
+        initial.setChannelRotationHold(held::get);
+        TestMultiFrequencySource source = start(initial, List.of(FREQUENCY_A, FREQUENCY_B));
+        source.addNextSource(new TestSource(FREQUENCY_B, 50000.0));
+
+        rotate(source);
+        rotate(source);
+        assertEquals(List.of("start " + FREQUENCY_A), mLog, "held rotation was ignored");
+        assertEquals(FREQUENCY_A, source.getTunerChannel().getFrequency());
+
+        held.set(false);
+        rotate(source);
+        assertEquals(List.of("start " + FREQUENCY_A, "rate 50000.0", "start " + FREQUENCY_B), mLog);
         source.stop();
     }
 

@@ -54,6 +54,10 @@ import org.slf4j.LoggerFactory;
  * (0 dBFS).  The channelizers preserve the tuner's full scale, so the noise density applies directly to channel
  * samples.
  *
+ * The estimate also gives the mean density of a channel's own bins, for the channel's signal plus noise to noise
+ * ratio, and the peak sample level, which the gain optimizer uses to detect overload.  A restart discards the
+ * estimate after a tuner setting change, so that the next estimate only measures buffers with the new setting.
+ *
  * Measurement is on demand.  A noise density request turns it on and it turns itself off when there are no requests
  * for a few seconds.  While it's off, the tuner's buffer delivery thread only checks a flag.  While it's on, the
  * delivery thread keeps a reference to the latest buffer and a scheduled task measures a few FFT blocks from it 20
@@ -87,7 +91,23 @@ public class TunerNoiseFloorEstimator
      * Noise density of each bin, with the tuner frequency and sample rate that it was measured at.  Bins are in FFT
      * order: bin 0 is DC and bins above size / 2 are negative frequencies.
      */
-    private record Estimate(long frequency, double sampleRate, double[] density, boolean[] usable) {}
+    private record Estimate(long frequency, double sampleRate, double[] density, boolean[] usable, float peak) {}
+
+    /**
+     * Noise density near a channel and the mean density of the bins that the channel occupies.
+     * @param noiseDensity median density of the channel's noise neighborhood, full-scale units per Hertz
+     * @param channelDensity mean density of the channel's own bins (signal plus noise), full-scale units per Hertz
+     */
+    public record ChannelDensity(double noiseDensity, double channelDensity)
+    {
+        /**
+         * Ratio of the channel's signal plus noise to the noise, in dB.  A channel with no signal measures about 0 dB.
+         */
+        public double getSignalPlusNoiseToNoise()
+        {
+            return 10.0 * Math.log10(channelDensity / noiseDensity);
+        }
+    }
 
     private final LongSupplier mFrequency;
     private final DoubleSupplier mSampleRate;
@@ -98,6 +118,9 @@ public class TunerNoiseFloorEstimator
     private volatile boolean mActive;
     private volatile long mLastRequestTimestamp;
     private volatile Estimate mEstimate;
+    private volatile long mEstimateCount;
+    private volatile int mGeneration;
+    private volatile long mLastPeakRequestTimestamp;
     private ScheduledFuture<?> mProcessingTask;
 
     //Measurement state, accessed only by the processing task
@@ -111,6 +134,8 @@ public class TunerNoiseFloorEstimator
     private double[] mBinPowerAccumulator;
     private int mAccumulatedBlocks;
     private long mMeasurementStart;
+    private float mPeak;
+    private int mMeasurementGeneration;
 
     /**
      * Constructs an instance
@@ -159,6 +184,21 @@ public class TunerNoiseFloorEstimator
      */
     public double getNoiseDensity(long frequency, int bandwidth)
     {
+        ChannelDensity density = getChannelDensity(frequency, bandwidth);
+        return density != null ? density.noiseDensity() : Double.NaN;
+    }
+
+    /**
+     * Noise density near a channel and the density of the channel's own bins.  Turns on the measurement.  Thread
+     * safe.  The channel's bins are the FFT bins whose centers are within the channel's bandwidth, or the bin nearest
+     * the channel when the channel is narrower than a bin.
+     * @param frequency of the channel
+     * @param bandwidth of the channel in Hertz
+     * @return densities, or null when there isn't an estimate yet, the tuner frequency or sample rate changed since
+     * the estimate, or the channel isn't within the usable tuner bandwidth.
+     */
+    public ChannelDensity getChannelDensity(long frequency, int bandwidth)
+    {
         mLastRequestTimestamp = System.currentTimeMillis();
 
         if(!mActive)
@@ -171,7 +211,7 @@ public class TunerNoiseFloorEstimator
         if(estimate == null || estimate.frequency() != mFrequency.getAsLong() ||
             estimate.sampleRate() != mSampleRate.getAsDouble())
         {
-            return Double.NaN;
+            return null;
         }
 
         int size = estimate.density().length;
@@ -183,7 +223,7 @@ public class TunerNoiseFloorEstimator
 
         if(Math.abs(center) >= size / 2)
         {
-            return Double.NaN;
+            return null;
         }
 
         double[] values = new double[NEIGHBORHOOD_BINS];
@@ -219,7 +259,88 @@ public class TunerNoiseFloorEstimator
             }
         }
 
-        return count >= MINIMUM_NEIGHBORHOOD_BINS ? median(values, count) : Double.NaN;
+        if(count < MINIMUM_NEIGHBORHOOD_BINS)
+        {
+            return null;
+        }
+
+        //Bins whose centers are within the channel, or the center bin for a channel narrower than a bin
+        int first = (int)Math.ceil((frequency - bandwidth / 2.0 - estimate.frequency()) / binWidth);
+        int last = (int)Math.floor((frequency + bandwidth / 2.0 - estimate.frequency()) / binWidth);
+
+        if(first > last)
+        {
+            first = center;
+            last = center;
+        }
+
+        double channelSum = 0.0;
+        int channelBins = 0;
+
+        for(int offset = Math.max(first, -size / 2 + 1); offset <= Math.min(last, size / 2 - 1); offset++)
+        {
+            channelSum += estimate.density()[offset < 0 ? offset + size : offset];
+            channelBins++;
+        }
+
+        if(channelBins == 0)
+        {
+            return null;
+        }
+
+        return new ChannelDensity(median(values, count), channelSum / channelBins);
+    }
+
+    /**
+     * Peak sample component magnitude, max(|I|, |Q|), of the buffers measured for the latest estimate, where 1.0 is
+     * full scale.  Turns on the measurement and, while requested, peak tracking over every sample of each measured
+     * buffer instead of only the FFT blocks.  Thread safe.
+     * @return peak, or NaN when there isn't an estimate yet or the tuner frequency or sample rate changed since it.
+     */
+    public double getPeak()
+    {
+        mLastPeakRequestTimestamp = System.currentTimeMillis();
+        mLastRequestTimestamp = mLastPeakRequestTimestamp;
+
+        if(!mActive)
+        {
+            start();
+        }
+
+        Estimate estimate = mEstimate;
+
+        if(estimate == null || estimate.frequency() != mFrequency.getAsLong() ||
+            estimate.sampleRate() != mSampleRate.getAsDouble())
+        {
+            return Double.NaN;
+        }
+
+        return estimate.peak();
+    }
+
+    /**
+     * Discards the current estimate and restarts the measurement, so that the next estimate only includes buffers
+     * that arrive after this call.  Used after a tuner setting change, such as gain.  Thread safe.
+     */
+    public void restart()
+    {
+        synchronized(mLock)
+        {
+            //Drop the held buffer before the generation changes, so that a measurement that reads the new
+            //generation only sees buffers that arrived after this call
+            mLatestBuffer.set(null);
+            mEstimate = null;
+            mGeneration++;
+        }
+    }
+
+    /**
+     * Count of estimates published since construction.  A change in the count means that a new estimate is
+     * available.
+     */
+    public long getEstimateCount()
+    {
+        return mEstimateCount;
     }
 
     /**
@@ -294,6 +415,7 @@ public class TunerNoiseFloorEstimator
      */
     void process(long now)
     {
+        int generation = mGeneration;
         INativeBuffer buffer = mLatestBuffer.getAndSet(null);
 
         if(buffer == null)
@@ -309,24 +431,39 @@ public class TunerNoiseFloorEstimator
             return;
         }
 
-        if(mBinPowerAccumulator == null || frequency != mMeasurementFrequency || sampleRate != mMeasurementSampleRate)
+        if(mBinPowerAccumulator == null || frequency != mMeasurementFrequency ||
+            sampleRate != mMeasurementSampleRate || generation != mMeasurementGeneration)
         {
+            mMeasurementGeneration = generation;
             configure(frequency, sampleRate, now);
         }
 
         int blocks = 0;
         int size = mWindow.length;
         mBlockPointer = 0;
+        boolean trackPeak = System.currentTimeMillis() - mLastPeakRequestTimestamp <= REQUEST_TIMEOUT_MS;
         Iterator<InterleavedComplexSamples> iterator = buffer.iteratorInterleaved();
 
-        while(blocks < BLOCKS_PER_INTERVAL && iterator.hasNext())
+        while((trackPeak || blocks < BLOCKS_PER_INTERVAL) && iterator.hasNext())
         {
             float[] samples = iterator.next().samples();
+
+            if(trackPeak)
+            {
+                mPeak = Math.max(mPeak, peak(samples, 0, samples.length));
+            }
+
             int pointer = 0;
 
             while(blocks < BLOCKS_PER_INTERVAL && pointer < samples.length)
             {
                 int count = Math.min(samples.length - pointer, 2 * (size - mBlockPointer));
+
+                if(!trackPeak)
+                {
+                    mPeak = Math.max(mPeak, peak(samples, pointer, count));
+                }
+
                 System.arraycopy(samples, pointer, mBlock, 2 * mBlockPointer, count);
                 pointer += count;
                 mBlockPointer += count / 2;
@@ -376,6 +513,22 @@ public class TunerNoiseFloorEstimator
 
         mBinPowerAccumulator = new double[size];
         mAccumulatedBlocks = 0;
+        mPeak = 0.0f;
+    }
+
+    /**
+     * Largest absolute value of the interleaved sample components in the range.
+     */
+    private static float peak(float[] samples, int offset, int length)
+    {
+        float peak = 0.0f;
+
+        for(int x = offset; x < offset + length; x++)
+        {
+            peak = Math.max(peak, Math.abs(samples[x]));
+        }
+
+        return peak;
     }
 
     /**
@@ -439,9 +592,19 @@ public class TunerNoiseFloorEstimator
             usable[bin] = Math.abs(offset) > DC_EXCLUSION_BINS && Math.abs(offset) <= maximumOffset;
         }
 
-        mEstimate = new Estimate(mMeasurementFrequency, mMeasurementSampleRate, density, usable);
+        synchronized(mLock)
+        {
+            //Discard a measurement that a restart made stale while it was in progress
+            if(mMeasurementGeneration == mGeneration)
+            {
+                mEstimate = new Estimate(mMeasurementFrequency, mMeasurementSampleRate, density, usable, mPeak);
+                mEstimateCount++;
+            }
+        }
+
         Arrays.fill(mBinPowerAccumulator, 0.0);
         mAccumulatedBlocks = 0;
+        mPeak = 0.0f;
     }
 
     /**

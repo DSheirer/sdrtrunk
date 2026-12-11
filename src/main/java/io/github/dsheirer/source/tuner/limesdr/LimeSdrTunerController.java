@@ -43,6 +43,7 @@ import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.source.tuner.manager.UsbDeviceLookup;
 import io.github.dsheirer.util.ThreadPool;
 import java.util.ArrayList;
@@ -705,6 +706,55 @@ public class LimeSdrTunerController extends TunerController
     public long getMaximumTunableFrequency()
     {
         return mMaximumTunableFrequency;
+    }
+
+    /**
+     * Combined receive gain from 0 to 73 dB in 1 dB steps.  LimeSuiteNG distributes each value across the LNA, TIA and
+     * PGA amplifiers.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        return new GainLadder()
+        {
+            private int mSavedGain;
+
+            @Override
+            public int getStepCount()
+            {
+                return GAIN_MAXIMUM - GAIN_MINIMUM + 1;
+            }
+
+            @Override
+            public int getStep()
+            {
+                return Math.clamp(mGain, GAIN_MINIMUM, GAIN_MAXIMUM) - GAIN_MINIMUM;
+            }
+
+            @Override
+            public void setStep(int step) throws SourceException
+            {
+                setGain(GAIN_MINIMUM + step);
+            }
+
+            @Override
+            public String getStepLabel(int step)
+            {
+                return (GAIN_MINIMUM + step) + " dB";
+            }
+
+            @Override
+            public void prepare()
+            {
+                mSavedGain = mGain;
+            }
+
+            @Override
+            public void restore() throws SourceException
+            {
+                setGain(mSavedGain);
+            }
+        };
     }
 
     /**

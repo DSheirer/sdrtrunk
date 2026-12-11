@@ -214,6 +214,12 @@ public class HeterodyneChannelSourceManager extends ChannelSourceManager
 
             if(centerFrequency != mTunerController.getFrequency())
             {
+                //The channels need a retune, which isn't allowed while the frequency is held
+                if(mTunerController.isFrequencyHeld())
+                {
+                    return false;
+                }
+
                 try
                 {
                     mTunerController.setFrequency(centerFrequency);
