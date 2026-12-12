@@ -234,6 +234,7 @@ public enum Setting
 
     //Message recording viewers
     VIEWER_DMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dmr"),
+    VIEWER_DPMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dpmr"),
     VIEWER_NXDN_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.nxdn"),
     VIEWER_NXDN_LAST_FILE(Node.VIEWER, "last.selected.file.nxdn"),
     VIEWER_P25P1_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25p1"),

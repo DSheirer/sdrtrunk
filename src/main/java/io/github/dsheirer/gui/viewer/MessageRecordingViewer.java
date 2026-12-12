@@ -45,7 +45,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Utility application to load and view .bits recording file with the messages fully parsed.
  *
- * Supported Protocols: DMR, NXDN, APCO25 Phase 1 and Phase 2, TETRA and YSF.
+ * Supported Protocols: DMR, dPMR, NXDN, APCO25 Phase 1 and Phase 2, TETRA and YSF.
  */
 public class MessageRecordingViewer extends VBox
 {
@@ -53,6 +53,7 @@ public class MessageRecordingViewer extends VBox
     private MenuBar mMenuBar;
     private TabPane mTabPane;
     private int mTabCounterDmr = 1;
+    private int mTabCounterDpmr = 1;
     private int mTabCounterNxdn = 1;
     private int mTabCounterP25P1 = 1;
     private int mTabCounterP25P2 = 1;
@@ -95,6 +96,12 @@ public class MessageRecordingViewer extends VBox
                 getTabPane().getTabs().add(tab);
                 getTabPane().getSelectionModel().select(tab);
             });
+            MenuItem dpmrMenuItem = new MenuItem("dPMR");
+            dpmrMenuItem.onActionProperty().set(event -> {
+                Tab tab = new LabeledTab("dPMR-" + mTabCounterDpmr++, new DPMRViewer());
+                getTabPane().getTabs().add(tab);
+                getTabPane().getSelectionModel().select(tab);
+            });
             MenuItem p25p2MenuItem = new MenuItem("P25 Phase 2");
             p25p2MenuItem.onActionProperty().set(event -> {
                 Tab tab = new LabeledTab("P25P2-" + mTabCounterP25P2++, new P25P2Viewer());
@@ -113,7 +120,7 @@ public class MessageRecordingViewer extends VBox
                 getTabPane().getTabs().add(tab);
                 getTabPane().getSelectionModel().select(tab);
             });
-            createNewViewerMenu.getItems().addAll(dmrMenuItem, nxdnMenuItem, p25p1MenuItem, p25p2MenuItem,
+            createNewViewerMenu.getItems().addAll(dmrMenuItem, dpmrMenuItem, nxdnMenuItem, p25p1MenuItem, p25p2MenuItem,
                 tetraMenuItem, ysfMenuItem);
 
             MenuItem closeMenu = new MenuItem("Close");
@@ -136,6 +143,7 @@ public class MessageRecordingViewer extends VBox
             mTabPane = new TabPane();
             mTabPane.setMaxHeight(Double.MAX_VALUE);
             mTabPane.getTabs().add(new LabeledTab("DMR-" + mTabCounterDmr++, new DmrViewer()));
+            mTabPane.getTabs().add(new LabeledTab("dPMR-" + mTabCounterDpmr++, new DPMRViewer()));
             mTabPane.getTabs().add(new LabeledTab("NXDN-" + mTabCounterNxdn++, new NxdnViewer(mSettings)));
             mTabPane.getTabs().add(new LabeledTab("P25P1-" + mTabCounterP25P1++, new P25P1Viewer(mSettings)));
             mTabPane.getTabs().add(new LabeledTab("P25P2-" + mTabCounterP25P2++, new P25P2Viewer()));

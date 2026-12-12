@@ -6,12 +6,12 @@ import {api, apiVersioned, query} from '../api.js';
 import {live} from '../live.js';
 import {el, prefs} from '../format.js';
 
-const TALKGROUP_PROTOCOLS = ['AM', 'APCO25', 'DMR', 'EDACS', 'FLEETSYNC', 'LTR', 'MOTOROLA_TYPE_II', 'MPT1327', 'NBFM',
+const TALKGROUP_PROTOCOLS = ['AM', 'APCO25', 'DMR', 'DPMR', 'EDACS', 'FLEETSYNC', 'LTR', 'MOTOROLA_TYPE_II', 'MPT1327', 'NBFM',
   'NXDN', 'PASSPORT', 'TETRA', 'YSF'];
-const RADIO_PROTOCOLS = ['APCO25', 'DMR', 'EDACS', 'FLEX', 'MDC1200', 'MOTOROLA_TYPE_II', 'NXDN', 'PASSPORT', 'POCSAG',
+const RADIO_PROTOCOLS = ['APCO25', 'DMR', 'DPMR', 'EDACS', 'FLEX', 'MDC1200', 'MOTOROLA_TYPE_II', 'NXDN', 'PASSPORT', 'POCSAG',
   'TETRA'];
 const PROTOCOL_LABELS = {APCO25: 'P25', MOTOROLA_TYPE_II: 'Motorola Type II', MDC1200: 'MDC-1200', MPT1327: 'MPT-1327',
-  FLEETSYNC: 'Fleetsync', PASSPORT: 'Passport', POCSAG: 'POCSAG'};
+  FLEETSYNC: 'Fleetsync', PASSPORT: 'Passport', POCSAG: 'POCSAG', DPMR: 'dPMR'};
 
 // Identifier types the editor has fields for: [JSON name, label, kind].  Kinds: talkgroup (in the protocol's
 // format), number (decimal, or hexadecimal with 0x), hex, text.  Other types are edited as JSON.
