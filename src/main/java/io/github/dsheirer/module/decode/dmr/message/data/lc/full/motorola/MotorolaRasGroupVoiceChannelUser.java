@@ -52,9 +52,9 @@ public class MotorolaRasGroupVoiceChannelUser extends MotorolaGroupVoiceChannelU
             sb.append("[CRC-ERROR] ");
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append("ENCRYPTED ");
+            sb.append("PROTECT-FLAG ");
         }
 
         if(isReservedBitSet())
