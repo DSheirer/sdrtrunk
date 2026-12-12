@@ -3,6 +3,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/DSheirer/sdrtrunk?label=release)](https://github.com/DSheirer/sdrtrunk/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DSheirer/sdrtrunk/total)](https://github.com/DSheirer/sdrtrunk/releases)
 [![License](https://img.shields.io/github/license/DSheirer/sdrtrunk)](LICENSE)
+[![Plumber Score](https://score.getplumber.io/github.com/DSheirer/sdrtrunk.svg)](https://score.getplumber.io/github.com/DSheirer/sdrtrunk)
 [![Discord](https://img.shields.io/badge/chat-on%20Discord-5865F2?logo=discord&logoColor=white)](https://discord.gg/HJQaKYE)
 [![support-google_groups-blue](https://img.shields.io/badge/support-google_groups-blue)](https://groups.google.com/g/sdrtrunk)
 
