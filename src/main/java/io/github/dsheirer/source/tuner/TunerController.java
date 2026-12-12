@@ -231,6 +231,16 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     public abstract int getBufferSampleCount();
 
     /**
+     * Indicates if this controller broadcasts real sample buffers (RealNativeBuffer) that the overlap-save channelizer
+     * reads directly.  Real sample buffers still provide complex samples to every other consumer.
+     * @return false unless overridden
+     */
+    public boolean isRealSampleOutput()
+    {
+        return false;
+    }
+
+    /**
      * Duration in milliseconds for each sample buffer provided by this tuner
      */
     public long getBufferDuration()

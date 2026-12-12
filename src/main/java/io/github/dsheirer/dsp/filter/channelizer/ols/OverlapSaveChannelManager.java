@@ -20,6 +20,7 @@ package io.github.dsheirer.dsp.filter.channelizer.ols;
 
 import io.github.dsheirer.buffer.FloatNativeBuffer;
 import io.github.dsheirer.buffer.INativeBuffer;
+import io.github.dsheirer.buffer.RealNativeBuffer;
 import io.github.dsheirer.controller.channel.event.ChannelStopProcessingRequest;
 import io.github.dsheirer.dsp.fft.ComplexFFTFactory;
 import io.github.dsheirer.eventbus.MyEventBus;
@@ -159,8 +160,11 @@ public class OverlapSaveChannelManager implements ISourceEventProcessor
     {
         double sampleRate = mSampleRate;
         OverlapSaveChannelizer channelizer = mChannelizer;
+        boolean real = mTunerController.isRealSampleOutput() && OverlapSaveChannelizer.isRealInputSupported(sampleRate);
 
-        if(channelizer == null || Math.abs(channelizer.getSampleRate() - sampleRate) > 0.5)
+        //Also replaced, when no channels are sourced, if the tuner switched between real and complex samples
+        if(channelizer == null || Math.abs(channelizer.getSampleRate() - sampleRate) > 0.5 ||
+            (channelizer.isRealInput() != real && channelizer.getChannelCount() == 0))
         {
             if(channelizer != null && channelizer.getChannelCount() > 0)
             {
@@ -175,10 +179,12 @@ public class OverlapSaveChannelManager implements ISourceEventProcessor
             }
 
             int size = OverlapSaveChannelizer.getDefaultFFTSize(sampleRate);
-            channelizer = OverlapSaveChannelizer.create(sampleRate, ComplexFFTFactory.getComplexFFT(size));
+            channelizer = real ? OverlapSaveChannelizer.createRealInput(sampleRate) :
+                OverlapSaveChannelizer.create(sampleRate, ComplexFFTFactory.getComplexFFT(size));
             channelizer.setBlockBoundaryTask(this::applyFrequencyUpdate);
             LOGGER.info("Overlap-save channelizer for sample rate [" + sampleRate + "] FFT size [" + size + "] hop [" +
-                channelizer.getHop() + "] using " + channelizer.getFFT().getClass().getSimpleName());
+                channelizer.getHop() + "] using " + (real ? "a " + (2 * size) + "-point real FFT on " : "") +
+                channelizer.getFFT().getClass().getSimpleName() + (real ? " for real sample input" : ""));
             mChannelizer = channelizer;
         }
 
@@ -222,12 +228,37 @@ public class OverlapSaveChannelManager implements ISourceEventProcessor
 
     /**
      * Runs the channelizer on a native buffer.  A float buffer's samples go to the channelizer in place, since it
-     * copies them into its own block without keeping a reference.  Other buffers are converted in chunks.
+     * copies them into its own block without keeping a reference.  A real input channelizer reads a real sample
+     * buffer's samples directly.  Other buffers, including real sample buffers for a complex input channelizer, are
+     * converted in chunks.
      * @param channelizer to receive the samples
      * @param nativeBuffer of samples
      */
     static void receive(OverlapSaveChannelizer channelizer, INativeBuffer nativeBuffer)
     {
+        if(channelizer.isRealInput())
+        {
+            if(nativeBuffer instanceof RealNativeBuffer realBuffer)
+            {
+                try
+                {
+                    channelizer.receiveReal(realBuffer.getSamples(), 0, realBuffer.getSamples().length,
+                        realBuffer.getScale(), realBuffer.getTimestamp());
+                }
+                catch(Throwable throwable)
+                {
+                    LOGGER.error("Error", throwable);
+                }
+            }
+            else
+            {
+                LOGGING_SUPPRESSOR.error("complex buffer", 1, "Overlap-save channelizer expects real samples but " +
+                    "received a " + nativeBuffer.getClass().getSimpleName() + " - ignoring it");
+            }
+
+            return;
+        }
+
         if(nativeBuffer instanceof FloatNativeBuffer floatBuffer)
         {
             try

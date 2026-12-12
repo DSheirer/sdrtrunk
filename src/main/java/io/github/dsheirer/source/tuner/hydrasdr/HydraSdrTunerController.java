@@ -20,6 +20,7 @@
 package io.github.dsheirer.source.tuner.hydrasdr;
 
 import io.github.dsheirer.buffer.FloatNativeBuffer;
+import io.github.dsheirer.buffer.RealNativeBufferAssembler;
 import io.github.dsheirer.buffer.INativeBuffer;
 import io.github.dsheirer.hydrasdr.DecimationMode;
 import io.github.dsheirer.hydrasdr.GainType;
@@ -79,7 +80,13 @@ public class HydraSdrTunerController extends TunerController
     //Complex samples from libhydrasdr are half the amplitude (-6 dB) of the analytic signal for a real input.  Restoring
     //this keeps spectrum levels and squelch thresholds consistent with the other tuners.
     private static final float SAMPLE_SCALE = 2.0f;
+    //INT16_REAL samples are the 12-bit ADC samples, offset to signed and shifted left 4 bits: this scale gives the
+    //same amplitude as the FLOAT32_IQ samples scaled by SAMPLE_SCALE
+    private static final float REAL_SAMPLE_SCALE = 1.0f / 32768.0f;
     private final int mBus;
+    private final boolean mRealSampleOutput;
+    private final RealNativeBufferAssembler mRealAssembler = new RealNativeBufferAssembler(REAL_SAMPLE_SCALE);
+    private volatile boolean mRealSamples = false;
     private final String mPortAddress;
     private HydraSdrDevice mDevice;
     private HydraSdrDeviceInformation mDeviceInfo;
@@ -103,7 +110,23 @@ public class HydraSdrTunerController extends TunerController
      */
     public HydraSdrTunerController(int bus, String portAddress, ITunerErrorListener tunerErrorListener)
     {
+        this(bus, portAddress, tunerErrorListener, false);
+    }
+
+    /**
+     * Constructs an instance
+     * @param bus usb
+     * @param portAddress usb
+     * @param tunerErrorListener to receive error notifications from this controller
+     * @param realSampleOutput to stream the HydraSDR's real samples (INT16_REAL) instead of libhydrasdr's complex
+     * samples at sample rates that libhydrasdr doesn't decimate, for the overlap-save channelizer, which does the real
+     * to complex conversion in its FFT
+     */
+    public HydraSdrTunerController(int bus, String portAddress, ITunerErrorListener tunerErrorListener,
+                                   boolean realSampleOutput)
+    {
         super(tunerErrorListener);
+        mRealSampleOutput = realSampleOutput;
         mBus = bus;
         mPortAddress = portAddress;
         setMinimumFrequency(MINIMUM_TUNABLE_FREQUENCY_HZ);
@@ -116,6 +139,17 @@ public class HydraSdrTunerController extends TunerController
     public TunerType getTunerType()
     {
         return TunerType.HYDRASDR_R828D;
+    }
+
+    /**
+     * Real samples at the current sample rate, when the controller was created for real sample output and libhydrasdr
+     * doesn't decimate at this rate.  At a decimated rate the real samples are the undecimated stream, so the
+     * controller uses libhydrasdr's complex samples.
+     */
+    @Override
+    public boolean isRealSampleOutput()
+    {
+        return mRealSamples;
     }
 
     @Override
@@ -273,6 +307,14 @@ public class HydraSdrTunerController extends TunerController
     {
         try
         {
+            if(buffer.sampleType() == SampleType.INT16_REAL)
+            {
+                mBufferSampleCount = buffer.sampleCount() / 2;
+                broadcast(mRealAssembler.next(buffer.copyShorts(), buffer.droppedSamples() > 0,
+                    System.currentTimeMillis(), mSamplesPerMillisecond));
+                return true;
+            }
+
             mBufferSampleCount = buffer.sampleCount();
             float[] samples = buffer.copyFloats();
 
@@ -298,6 +340,7 @@ public class HydraSdrTunerController extends TunerController
     {
         if(!mStreaming)
         {
+            mRealAssembler.reset();
             execute(device -> device.startRx(this::receive));
             mStreaming = mDevice != null;
         }
@@ -455,9 +498,20 @@ public class HydraSdrTunerController extends TunerController
                 {
                     execute(device ->
                     {
+                        device.setSampleType(SampleType.FLOAT32_IQ);
+                        mRealSamples = false;
                         device.setSampleRate(rate.getRate());
-                        mBufferSampleCount = UNDECIMATED_BUFFER_SAMPLE_COUNT /
-                                (int)device.deviceInfo().current().decimationFactor();
+                        int decimation = (int)device.deviceInfo().current().decimationFactor();
+                        mBufferSampleCount = UNDECIMATED_BUFFER_SAMPLE_COUNT / decimation;
+                        boolean real = mRealSampleOutput && decimation == 1;
+
+                        if(real)
+                        {
+                            device.setSampleType(SampleType.INT16_REAL);
+                            device.setSampleRate(rate.getRate());
+                        }
+
+                        mRealSamples = real;
                     });
                     mSampleRate = rate.getRate();
                     mFrequencyController.setSampleRate(mSampleRate);

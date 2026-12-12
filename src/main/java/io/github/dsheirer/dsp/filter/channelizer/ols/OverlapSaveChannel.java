@@ -50,6 +50,7 @@ import io.github.dsheirer.sample.complex.ComplexSamples;
 public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
 {
     private final int mFFTSize;
+    private final int mSpectrumOrigin;
     private final int mHop;
     private final int mOutputSize;
     private final int mDiscard;
@@ -84,6 +85,7 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
     {
         mFFTSize = channelizer.getFFTSize();
         mHop = channelizer.getHop();
+        mSpectrumOrigin = channelizer.getSpectrumOrigin();
         mOutputSize = outputSize;
 
         if(!isValidOutputSize(channelizer, outputSize))
@@ -478,7 +480,8 @@ public class OverlapSaveChannel implements OverlapSaveChannelizer.BlockListener
             mCenterBin = (int)Math.round(frequencyOffset / mBinWidth);
             mResidualFrequency = frequencyOffset - mCenterBin * mBinWidth;
             int center = Math.floorMod(mCenterBin, mFFTSize);
-            mFirstBin = Math.floorMod(center - mOutputSize / 2, mFFTSize);
+            //The spectrum origin is N/2 for real input (see OverlapSaveChannelizer), whose spectrum is in centered order
+            mFirstBin = Math.floorMod(center - mOutputSize / 2 + mSpectrumOrigin, mFFTSize);
             //Block phase step k0 L mod N, in turns of 1 / N: zero when k0 is a multiple of the overlap factor, and
             //removed in process() otherwise (Renfors, Yli-Kaakinen and harris, equation (12))
             mBlockPhaseStep = (long)center * mHop % mFFTSize;
