@@ -26,13 +26,11 @@ import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentif
 import io.github.dsheirer.playlist.UidAssigner;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.ConcurrentModificationException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
-import javafx.application.Platform;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +48,10 @@ public class AliasModel
     private ObservableList<String> mAliasListNames = FXCollections.observableArrayList();
     private final UidAssigner<Alias> mUidAssigner = new UidAssigner<>(Alias::getUid, Alias::setUid);
     private final Map<String,AliasList> mAliasListMap = new HashMap<>();
+    //Copy of mAliases for channels, which build their alias lists on processing threads while the JavaFX thread
+    //changes mAliases.  The thread that changes mAliases replaces this copy after each add or remove, so a reader
+    //never copies the list while it is changing.
+    private volatile List<Alias> mAliasSnapshot = Collections.emptyList();
     private ObservableList<AliasListConfiguration> mAliasListConfigurations =
         FXCollections.observableArrayList(AliasListConfiguration.extractor());
 
@@ -57,6 +59,24 @@ public class AliasModel
     {
         //First, so the other listeners see the uid of an added alias
         mAliases.addListener(mUidAssigner);
+        mAliases.addListener(this::updateAliasSnapshot);
+    }
+
+    /**
+     * Replaces the alias snapshot after aliases are added, removed or reordered.  Runs on the thread that changed the
+     * alias list, after the change, so the copy is consistent.  Update events (alias property changes) don't change
+     * which aliases are in the list, so they don't need a new copy.
+     */
+    private void updateAliasSnapshot(ListChangeListener.Change<? extends Alias> change)
+    {
+        while(change.next())
+        {
+            if(change.wasAdded() || change.wasRemoved() || change.wasPermutated())
+            {
+                mAliasSnapshot = Collections.unmodifiableList(new ArrayList<>(mAliases));
+                return;
+            }
+        }
     }
 
     /**
@@ -344,7 +364,9 @@ public class AliasModel
             return new AliasList(name);
         }
 
-        //Channels request alias lists on processing threads while the JavaFX thread updates the alias model
+        //Channels request alias lists on processing threads while the JavaFX thread updates the alias model.  The
+        //snapshot is read inside the lock: an alias that the JavaFX thread adds after this read is added to the cached
+        //list by addToAliasList(), which waits for this lock, so the alias can't be missed.
         synchronized(mAliasListMap)
         {
             AliasList mapValue = mAliasListMap.get(name);
@@ -355,7 +377,11 @@ public class AliasModel
 
             AliasList aliasList = new AliasList(name);
 
-            for(Alias alias : getAliasSnapshot())
+            //Overlap flags are published on the JavaFX thread, where they fire update events on the list's aliases.
+            //Hold them until the list is complete and cached, so those events can't overlap the adds below.
+            aliasList.holdOverlapUpdates();
+
+            for(Alias alias : mAliasSnapshot)
             {
                 if(alias.hasList() && alias.getAliasListName().equalsIgnoreCase(name))
                 {
@@ -364,43 +390,10 @@ public class AliasModel
             }
 
             mAliasListMap.put(name, aliasList);
+            aliasList.releaseOverlapUpdates();
 
             return aliasList;
         }
-    }
-
-    /**
-     * Copy of the aliases for reading on a thread other than the JavaFX thread, which may change the alias list
-     * while it is being copied.
-     */
-    private List<Alias> getAliasSnapshot()
-    {
-        if(Platform.isFxApplicationThread())
-        {
-            return new ArrayList<>(mAliases);
-        }
-
-        for(int attempt = 0; attempt < 10; attempt++)
-        {
-            try
-            {
-                List<Alias> snapshot = new ArrayList<>(mAliases.size() + 16);
-
-                for(Alias alias: mAliases)
-                {
-                    snapshot.add(alias);
-                }
-
-                return snapshot;
-            }
-            catch(ConcurrentModificationException | IndexOutOfBoundsException | NoSuchElementException e)
-            {
-                //The alias list changed while copying it - try again
-            }
-        }
-
-        mLog.warn("Unable to copy the alias list - it changed during each attempt");
-        return new ArrayList<>(mAliases);
     }
 
     /**

@@ -90,8 +90,13 @@ public class AliasList
     private boolean mHasAliasActions = false;
     private String mName;
     private ObservableList<Alias> mAliases = FXCollections.observableArrayList(Alias.extractor());
-    //Overlap flags detected by this alias list, tracked here so that validate() doesn't depend on the published flags
+    //Overlap flags detected by this alias list.  This set is the record: the flags are published to the alias
+    //identifiers' overlap properties on the JavaFX thread, and validate() reads this set so it doesn't depend on when
+    //a publish runs.  Guards itself and the two fields below.
     private final Set<AliasID> mOverlapIds = Collections.newSetFromMap(new IdentityHashMap<>());
+    //Alias identifiers whose overlap flag changed while publishing is held, published when it's released
+    private final Set<AliasID> mHeldOverlapIds = Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean mOverlapUpdatesHeld = false;
 
     /**
      * List of aliases where all aliases share the same list name.  Contains
@@ -109,15 +114,18 @@ public class AliasList
      */
     private boolean hasOverlap(AliasID aliasID)
     {
+        return isOverlapRecorded(aliasID) || aliasID.overlapProperty().get();
+    }
+
+    /**
+     * Indicates if this alias list currently has the alias identifier flagged as overlapping.
+     */
+    private boolean isOverlapRecorded(AliasID aliasID)
+    {
         synchronized(mOverlapIds)
         {
-            if(mOverlapIds.contains(aliasID))
-            {
-                return true;
-            }
+            return mOverlapIds.contains(aliasID);
         }
-
-        return aliasID.overlapProperty().get();
     }
 
     /**
@@ -125,9 +133,13 @@ public class AliasList
      * JavaFX thread.
      *
      * Channels build their alias lists on processing threads.  The overlap property is observed (via the alias
-     * extractor) by the alias model's observable list, so changing it from a processing thread fires list change
-     * events on that thread while the JavaFX thread is using the list, which corrupts the alias editor's filtered and
-     * sorted views.
+     * extractor) by the alias model's observable list and by this list's aliases, so changing it from a processing
+     * thread fires list change events on that thread while the JavaFX thread is using the list, which corrupts the
+     * alias editor's filtered and sorted views.
+     *
+     * Every change is published through Platform.runLater, even on the JavaFX thread, and the published value is
+     * read from this list's record when the runnable runs rather than captured here.  A queued publish can then never
+     * apply a stale value over a newer one: whichever runnable runs last applies the current state.
      */
     private void setOverlap(AliasID aliasID, boolean overlap)
     {
@@ -141,22 +153,70 @@ public class AliasList
             {
                 mOverlapIds.remove(aliasID);
             }
+
+            if(mOverlapUpdatesHeld)
+            {
+                mHeldOverlapIds.add(aliasID);
+                return;
+            }
         }
 
-        if(Platform.isFxApplicationThread())
+        publishOverlap(Collections.singletonList(aliasID));
+    }
+
+    /**
+     * Holds overlap flag changes until releaseOverlapUpdates() is invoked.  The alias model holds them while it
+     * builds this list on a processing thread: a published flag fires update events on this list's aliases on the
+     * JavaFX thread, which must not happen while the processing thread is still adding aliases to it.
+     */
+    void holdOverlapUpdates()
+    {
+        synchronized(mOverlapIds)
         {
-            aliasID.setOverlap(overlap);
-            return;
+            mOverlapUpdatesHeld = true;
         }
+    }
+
+    /**
+     * Publishes the overlap flags that changed while they were held, and publishes later changes as they happen.
+     */
+    void releaseOverlapUpdates()
+    {
+        List<AliasID> held;
+
+        synchronized(mOverlapIds)
+        {
+            mOverlapUpdatesHeld = false;
+            held = new ArrayList<>(mHeldOverlapIds);
+            mHeldOverlapIds.clear();
+        }
+
+        if(!held.isEmpty())
+        {
+            publishOverlap(held);
+        }
+    }
+
+    /**
+     * Applies this list's current overlap state to each alias identifier's overlap property on the JavaFX thread.
+     */
+    private void publishOverlap(Collection<AliasID> aliasIDs)
+    {
+        Runnable publish = () -> {
+            for(AliasID aliasID: aliasIDs)
+            {
+                aliasID.setOverlap(isOverlapRecorded(aliasID));
+            }
+        };
 
         try
         {
-            Platform.runLater(() -> aliasID.setOverlap(overlap));
+            Platform.runLater(publish);
         }
         catch(IllegalStateException ise)
         {
             //The JavaFX toolkit isn't running (headless/tests) so there are no JavaFX observers to protect
-            aliasID.setOverlap(overlap);
+            publish.run();
         }
     }
 
@@ -948,7 +1008,7 @@ public class AliasList
 
                 if(existing != null && !existing.equals(alias))
                 {
-                    talkgroup.setOverlap(true);
+                    setOverlap(talkgroup, true);
 
                     for(AliasID aliasID: existing.getAliasIdentifiers())
                     {
@@ -956,7 +1016,7 @@ public class AliasList
                             existingTalkgroup.getValue() == timeslotTalkgroup.getValue() &&
                             existingTalkgroup.getTimeslot() == timeslotTalkgroup.getTimeslot())
                         {
-                            aliasID.setOverlap(true);
+                            setOverlap(aliasID, true);
                         }
                     }
                 }

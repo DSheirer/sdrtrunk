@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
@@ -149,5 +150,140 @@ public class AliasListOverlapThreadTest
         onFxThread(() -> overlap.add(first.getAliasIdentifiers().get(0).overlapProperty().get()));
 
         assertEquals(List.of(false), overlap);
+    }
+
+    /**
+     * A flag published from a processing thread is queued on the JavaFX thread.  If the JavaFX thread clears the flag
+     * before that queued publish runs, the publish must not set it back.
+     */
+    @Test
+    public void queuedOverlapPublishDoesNotOverrideNewerState() throws Exception
+    {
+        AliasList aliasList = new AliasList(LIST);
+        Alias first = alias("First", 400);
+        Alias second = alias("Second", 400);
+
+        //Keep the JavaFX thread busy so the processing thread's publishes queue up behind this task, which then
+        //removes the overlapping alias and clears the remaining alias' flag before those publishes run
+        CountDownLatch added = new CountDownLatch(1);
+        CompletableFuture<Void> removed = new CompletableFuture<>();
+        Platform.runLater(() -> {
+            try
+            {
+                added.await(10, TimeUnit.SECONDS);
+                aliasList.removeAlias(second);
+                removed.complete(null);
+            }
+            catch(Throwable t)
+            {
+                removed.completeExceptionally(t);
+            }
+        });
+
+        CompletableFuture.runAsync(() -> {
+            aliasList.addAlias(first);
+            aliasList.addAlias(second); //Queues overlap = true for both
+        }).get(10, TimeUnit.SECONDS);
+        added.countDown();
+        removed.get(10, TimeUnit.SECONDS);
+
+        List<Boolean> overlap = new ArrayList<>();
+        onFxThread(() -> overlap.add(first.getAliasIdentifiers().get(0).overlapProperty().get()));
+        assertEquals(List.of(false), overlap, "the overlap flag cleared by the removal stays cleared");
+    }
+
+    /**
+     * While the alias model builds an alias list, overlap flags are held so that no update events reach the list's
+     * aliases on the JavaFX thread before the list is complete.
+     */
+    @Test
+    public void overlapFlagsAreHeldUntilReleased() throws Exception
+    {
+        AliasList aliasList = new AliasList(LIST);
+        Alias first = alias("First", 500);
+        Alias second = alias("Second", 500);
+
+        aliasList.holdOverlapUpdates();
+        aliasList.addAlias(first);
+        aliasList.addAlias(second);
+
+        List<Boolean> overlaps = new ArrayList<>();
+        onFxThread(() -> {
+            overlaps.add(first.getAliasIdentifiers().get(0).overlapProperty().get());
+            overlaps.add(second.getAliasIdentifiers().get(0).overlapProperty().get());
+        });
+        assertEquals(List.of(false, false), overlaps, "nothing is published while held");
+
+        aliasList.releaseOverlapUpdates();
+        overlaps.clear();
+        onFxThread(() -> {
+            overlaps.add(first.getAliasIdentifiers().get(0).overlapProperty().get());
+            overlaps.add(second.getAliasIdentifiers().get(0).overlapProperty().get());
+        });
+        assertEquals(List.of(true, true), overlaps, "held flags are published when released");
+    }
+
+    /**
+     * Channels build alias lists on processing threads while the JavaFX thread adds aliases, for example during a
+     * Radio Reference import.  Building must not fail, and every alias must end up in the list.
+     */
+    @Test
+    public void buildingAliasListWhileAliasesAreAddedMissesNothing() throws Exception
+    {
+        int lists = 20;
+        int aliasesPerList = 300;
+        AliasModel model = new AliasModel();
+
+        for(int list = 0; list < lists; list++)
+        {
+            String name = "Race " + list;
+            CountDownLatch adding = new CountDownLatch(1);
+
+            CompletableFuture<Void> adds = new CompletableFuture<>();
+            Platform.runLater(() -> {
+                try
+                {
+                    for(int x = 0; x < aliasesPerList; x++)
+                    {
+                        Alias alias = new Alias("Alias " + x);
+                        alias.setAliasListName(name);
+                        alias.addAliasID(new Talkgroup(Protocol.APCO25, x));
+                        model.addAlias(alias);
+
+                        if(x == aliasesPerList / 2)
+                        {
+                            adding.countDown();
+                        }
+                    }
+
+                    adds.complete(null);
+                }
+                catch(Throwable t)
+                {
+                    adds.completeExceptionally(t);
+                }
+            });
+
+            //Build the list on a processing thread while the JavaFX thread is still adding aliases to it
+            CompletableFuture<AliasList> built = CompletableFuture.supplyAsync(() -> {
+                try
+                {
+                    adding.await(10, TimeUnit.SECONDS);
+                }
+                catch(InterruptedException e)
+                {
+                    throw new IllegalStateException(e);
+                }
+
+                return model.getAliasList(name);
+            });
+
+            AliasList aliasList = built.get(10, TimeUnit.SECONDS);
+            adds.get(10, TimeUnit.SECONDS);
+
+            List<Integer> size = new ArrayList<>();
+            onFxThread(() -> size.add(aliasList.aliases().size()));
+            assertEquals(List.of(aliasesPerList), size, "aliases in list [" + name + "]");
+        }
     }
 }
