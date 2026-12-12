@@ -95,9 +95,9 @@ public class PrivateVoiceChannelGrant extends ChannelGrant
             sb.append(" EMERGENCY");
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append(" ENCRYPTED");
+            sb.append(" PROTECT-FLAG");
         }
 
         sb.append(" PRIVATE VOICE CHANNEL GRANT FM:").append(getSourceRadio());

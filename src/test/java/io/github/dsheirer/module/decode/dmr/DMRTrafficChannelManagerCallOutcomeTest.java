@@ -79,7 +79,7 @@ class DMRTrafficChannelManagerCallOutcomeTest
             identifiers.update(DMRRadio.createFrom(1000 + talkgroup));
             identifiers.update(DMRTalkgroup.create(talkgroup));
             manager.processChannelGrant(channel, identifiers, Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT,
-                timestamp, false);
+                timestamp);
         }
     }
 

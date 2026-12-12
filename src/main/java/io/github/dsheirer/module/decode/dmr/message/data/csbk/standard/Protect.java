@@ -82,9 +82,9 @@ public class Protect extends CSBKMessage
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append(" ENCRYPTED");
+            sb.append(" PROTECT-FLAG");
         }
 
         sb.append(" PROTECT: ").append(getProtectKind());

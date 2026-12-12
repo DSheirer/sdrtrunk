@@ -390,7 +390,7 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
      * decode events for each new channel that is allocated.
      */
     public void processChannelGrant(DMRChannel channel, IdentifierCollection identifierCollection,
-                                    Opcode opcode, long timestamp, boolean encrypted)
+                                    Opcode opcode, long timestamp)
     {
         //Apply the stored talker alias for the radio, learned from the radio's earlier calls
         identifierCollection = mTalkerAliasManager.enrich(identifierCollection);
@@ -427,10 +427,10 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
 
                 if(isStale(event, timestamp, identifierCollection)) //Create new event
                 {
-                    DecodeEventType decodeEventType = getEventType(opcode, identifierCollection, encrypted);
+                    DecodeEventType decodeEventType = getEventType(opcode, identifierCollection);
                     event = DMRDecodeEvent.builder(decodeEventType, timestamp)
                             .channel(channel)
-                            .details("CHANNEL GRANT" + (encrypted ? " ENCRYPTED" : ""))
+                            .details("CHANNEL GRANT")
                             .identifiers(identifierCollection)
                             .timeslot(channel.getTimeslot())
                             .build();
@@ -447,10 +447,10 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
                         {
                             event.end(timestamp);
 
-                            DecodeEventType decodeEventType = getEventType(opcode, identifierCollection, encrypted);
+                            DecodeEventType decodeEventType = getEventType(opcode, identifierCollection);
                             event = DMRDecodeEvent.builder(decodeEventType, timestamp)
                                     .channel(channel)
-                                    .details("CONTINUE - CHANNEL GRANT" + (encrypted ? " ENCRYPTED" : ""))
+                                    .details("CONTINUE - CHANNEL GRANT")
                                     .identifiers(identifierCollection)
                                     .timeslot(channel.getTimeslot())
                                     .build();
@@ -582,7 +582,7 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
     /**
      * Creates a call event type description for the specified opcode and service options
      */
-    private DecodeEventType getEventType(Opcode opcode, IdentifierCollection identifierCollection, boolean encrypted)
+    private DecodeEventType getEventType(Opcode opcode, IdentifierCollection identifierCollection)
     {
         DecodeEventType type = null;
 
@@ -592,7 +592,7 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
             case STANDARD_BROADCAST_TALKGROUP_VOICE_CHANNEL_GRANT:
             case MOTOROLA_CAPMAX_CHANNEL_UPDATE_OPEN_MODE:
             case MOTOROLA_CAPMAX_CHANNEL_UPDATE_ADVANTAGE_MODE:
-                type = encrypted ? DecodeEventType.CALL_GROUP_ENCRYPTED : DecodeEventType.CALL_GROUP;
+                type = DecodeEventType.CALL_GROUP;
                 break;
 
             case MOTOROLA_CONPLUS_VOICE_CHANNEL_USER:
@@ -600,17 +600,17 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
 
                 if(to instanceof DMRRadio)
                 {
-                    type = encrypted ? DecodeEventType.CALL_UNIT_TO_UNIT_ENCRYPTED : DecodeEventType.CALL_UNIT_TO_UNIT;
+                    type = DecodeEventType.CALL_UNIT_TO_UNIT;
                 }
                 else
                 {
-                    type = encrypted ? DecodeEventType.CALL_GROUP_ENCRYPTED : DecodeEventType.CALL_GROUP;
+                    type = DecodeEventType.CALL_GROUP;
                 }
                 break;
 
             case STANDARD_PRIVATE_VOICE_CHANNEL_GRANT:
             case STANDARD_DUPLEX_PRIVATE_VOICE_CHANNEL_GRANT:
-                type = encrypted ? DecodeEventType.CALL_UNIT_TO_UNIT_ENCRYPTED : DecodeEventType.CALL_UNIT_TO_UNIT;
+                type = DecodeEventType.CALL_UNIT_TO_UNIT;
                 break;
 
             case STANDARD_PRIVATE_DATA_CHANNEL_GRANT_SINGLE_ITEM:
@@ -619,7 +619,7 @@ public class DMRTrafficChannelManager extends TrafficChannelManager implements I
             case STANDARD_PRIVATE_DATA_CHANNEL_GRANT_MULTI_ITEM:
             case STANDARD_TALKGROUP_DATA_CHANNEL_GRANT_MULTI_ITEM:
             case MOTOROLA_CONPLUS_DATA_CHANNEL_GRANT:
-                type = encrypted ? DecodeEventType.DATA_CALL_ENCRYPTED : DecodeEventType.DATA_CALL;
+                type = DecodeEventType.DATA_CALL;
                 break;
         }
 

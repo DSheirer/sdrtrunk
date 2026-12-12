@@ -115,9 +115,12 @@ public abstract class CSBKMessage extends DataMessage
     }
 
     /**
-     * Indicates if this message is encrypted.
+     * Indicates if the Protect Flag (PF) is set.  TS 102 361-1 9.1.8 / Table 9.9 places PF in the CSBK, and 9.3.10 /
+     * Table 9.25 reserves it for future use and requires it to be 0.  It does not indicate encryption: a CSBK channel
+     * grant carries no encryption indication, and the call's encryption is signaled on the traffic channel.
+     * @return true if set
      */
-    public boolean isEncrypted()
+    public boolean isProtectFlagSet()
     {
         return getMessage().get(PROTECT_FLAG);
     }
