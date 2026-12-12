@@ -10,7 +10,7 @@ import {ColumnEditor, ColumnModel} from '../columns.js';
 import {OpusPlayer} from '../opus-player.js';
 import {AudioChannel} from '../audio-channels.js';
 
-const PROTOCOLS = ['APCO25', 'APCO25_PHASE2', 'DMR', 'NXDN', 'NBFM', 'AM', 'LTR', 'LTR_NET', 'MPT1327', 'PASSPORT', 'YSF'];
+const PROTOCOLS = ['APCO25', 'APCO25_PHASE2', 'DMR', 'DPMR', 'NXDN', 'NBFM', 'AM', 'LTR', 'LTR_NET', 'MPT1327', 'PASSPORT', 'YSF'];
 const TYPES = ['GROUP', 'PATCH', 'PRIVATE', 'TELEPHONE'];
 const QUIET_MS = 1500;
 

@@ -1074,7 +1074,7 @@ public abstract class C4FMSymbolProcessor
         }
 
         //Absolute balance (equalized symbol domain) that cancels the DC offset measured across the sync pattern
-        float measuredBalance = -getBalance(offset) * mSampleEqualizer.mGain;
+        float measuredBalance = -getBalance(offset) * mSampleEqualizer.mGain + mActiveSyncDetector.getPatternSymbolMean();
 
         //Find the optimal symbol timing
         double samplesPerSymbol = mSamplesPerSymbol;
@@ -1509,7 +1509,7 @@ public abstract class C4FMSymbolProcessor
         {
             double optimizedFinalSymbolOffset = offset + additionalOffset + timingCorrection;
             float adjustedGain = mSampleEqualizer.mGain + gainAccumulator;
-            measuredBalance = -getBalance(optimizedFinalSymbolOffset) * adjustedGain;
+            measuredBalance = -getBalance(optimizedFinalSymbolOffset) * adjustedGain + mActiveSyncDetector.getPatternSymbolMean();
             optimizationScore = score(optimizedFinalSymbolOffset, mSamplesPerSymbol, measuredBalance, adjustedGain);
         }
 

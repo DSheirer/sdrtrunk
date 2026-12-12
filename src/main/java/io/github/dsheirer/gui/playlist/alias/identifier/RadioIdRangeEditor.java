@@ -347,6 +347,10 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new IntegerFormatter(0,16777215), "Format: 0 - 16777215"));
         details.add(new RadioIdDetail(Protocol.DMR, IntegerFormat.HEXADECIMAL, new HexFormatter(0,16777215),
                 new HexFormatter(0,16777215), "Format: 0 - FFFFFF"));
+        details.add(new RadioIdDetail(Protocol.DPMR, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFFFF),
+                new IntegerFormatter(0,0xFFFFFF), "Format: 0 - 16777215"));
+        details.add(new RadioIdDetail(Protocol.DPMR, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFFFF),
+                new HexFormatter(0,0xFFFFFF), "Format: 0 - FFFFFF"));
         return details;
     }
 

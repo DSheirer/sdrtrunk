@@ -155,6 +155,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
             case PASSPORT:
             case POCSAG:
+            case DPMR:
             case TETRA:
             case YSF:
             case UNKNOWN:
@@ -185,6 +186,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
             case PASSPORT:
             case POCSAG:
+            case DPMR:
             case TETRA:
             case YSF:
             case UNKNOWN:
@@ -216,6 +218,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case MOTOROLA_TYPE_II:
             case NBFM:
             case NXDN:
+            case DPMR:
             case TETRA:
                 return true;
             case UNKNOWN:
@@ -353,6 +356,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
                 return NXDNTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.NXDN),
                         isTalkgroupFixedWidth(Protocol.NXDN));
+            case DPMR:
+                return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.DPMR),
+                    isTalkgroupFixedWidth(Protocol.DPMR));
             case TETRA:
                 return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.TETRA),
                     isTalkgroupFixedWidth(Protocol.TETRA));
@@ -417,6 +423,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case POCSAG:
                 return PagerCapcodeFormatter.format(radioIdentifier.getValue(),
                     getTalkgroupFormat(radioIdentifier.getProtocol()), isTalkgroupFixedWidth(radioIdentifier.getProtocol()));
+            case DPMR:
+                return DMRTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.DPMR),
+                    isTalkgroupFixedWidth(Protocol.DPMR));
             case TETRA:
                 return DMRTalkgroupFormatter.format(radioIdentifier, getTalkgroupFormat(Protocol.TETRA),
                     isTalkgroupFixedWidth(Protocol.TETRA));

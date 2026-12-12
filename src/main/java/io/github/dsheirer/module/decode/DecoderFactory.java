@@ -56,6 +56,11 @@ import io.github.dsheirer.module.decode.dmr.DMRDecoder;
 import io.github.dsheirer.module.decode.dmr.DMRDecoderState;
 import io.github.dsheirer.module.decode.dmr.DMRTrafficChannelManager;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
+import io.github.dsheirer.module.decode.dpmr.DPMRDecoder;
+import io.github.dsheirer.module.decode.dpmr.DPMRDecoderState;
+import io.github.dsheirer.module.decode.dpmr.DPMRMessageFilter;
+import io.github.dsheirer.module.decode.dpmr.DecodeConfigDPMR;
+import io.github.dsheirer.module.decode.dpmr.audio.DPMRAudioModule;
 import io.github.dsheirer.module.decode.dmr.audio.DMRAudioModule;
 import io.github.dsheirer.module.decode.dmr.channel.DMRChannel;
 import io.github.dsheirer.module.decode.dmr.channel.DMRLsn;
@@ -260,6 +265,9 @@ public class DecoderFactory
             case YSF:
                 processYSF(settings, modules, aliasList, (DecodeConfigYSF)decodeConfig);
                 break;
+            case DPMR:
+                processDPMR(settings, modules, aliasList, (DecodeConfigDPMR)decodeConfig);
+                break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
         }
@@ -346,6 +354,19 @@ public class DecoderFactory
                 }
             }
         }
+    }
+
+    /**
+     * Creates the dPMR decoder, decoder state and AMBE+2 audio module.
+     */
+    private static void processDPMR(Settings settings, List<Module> modules, AliasList aliasList,
+                                    DecodeConfigDPMR decodeConfig)
+    {
+        modules.add(new DPMRDecoder(decodeConfig));
+        modules.add(new DPMRDecoderState());
+        DPMRAudioModule audioModule = new DPMRAudioModule(settings, aliasList);
+        configureJMBEAudioModule(audioModule, decodeConfig);
+        modules.add(audioModule);
     }
 
     /**
@@ -1111,6 +1132,9 @@ public class DecoderFactory
             case YSF:
                 filters.add(new YSFMessageFilter());
                 break;
+            case DPMR:
+                filters.add(new DPMRMessageFilter());
+                break;
             default:
                 break;
         }
@@ -1155,6 +1179,8 @@ public class DecoderFactory
                 return new DecodeConfigTetra();
             case YSF:
                 return new DecodeConfigYSF();
+            case DPMR:
+                return new DecodeConfigDPMR();
             default:
                 throw new IllegalArgumentException("DecodeConfigFactory - unknown decoder type [" + decoder + "]");
         }
@@ -1260,6 +1286,10 @@ public class DecoderFactory
                     DecodeConfigYSF copyYSF = new DecodeConfigYSF();
                     transferJMBESettings((DecodeConfigYSF)config, copyYSF);
                     return copyYSF;
+                case DPMR:
+                    DecodeConfigDPMR copyDPMR = new DecodeConfigDPMR();
+                    transferJMBESettings((DecodeConfigDPMR)config, copyDPMR);
+                    return copyDPMR;
                 case P25_PHASE1:
                     DecodeConfigP25Phase1 originalP25P1 = (DecodeConfigP25Phase1)config;
                     DecodeConfigP25Phase1 copyP25P1 = new DecodeConfigP25Phase1();

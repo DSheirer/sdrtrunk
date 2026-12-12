@@ -7,7 +7,7 @@ import {duration, el, identifier, megahertz, time} from '../format.js';
 const CATEGORIES = [['VOICE_CALL', 'Voice call'], ['ENCRYPTED_CALL', 'Encrypted call'], ['DATA', 'Data'],
   ['COMMAND', 'Command'], ['REGISTRATION', 'Registration'], ['OTHER', 'Other']];
 const CATEGORY_LABELS = Object.fromEntries(CATEGORIES);
-const PROTOCOLS = ['AM', 'APCO25', 'APCO25_PHASE2', 'DMR', 'EDACS', 'FLEETSYNC', 'FLEX', 'LOJACK', 'LTR', 'LTR_NET',
+const PROTOCOLS = ['AM', 'APCO25', 'APCO25_PHASE2', 'DMR', 'DPMR', 'EDACS', 'FLEETSYNC', 'FLEX', 'LOJACK', 'LTR', 'LTR_NET',
   'MDC1200', 'MOTOROLA_TYPE_II', 'MPT1327', 'NBFM', 'NXDN', 'PASSPORT', 'POCSAG', 'TAIT1200', 'TETRA',
   'YSF'];
 const PAGE_SIZE = 50;

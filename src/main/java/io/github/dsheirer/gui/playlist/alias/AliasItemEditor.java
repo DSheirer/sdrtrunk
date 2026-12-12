@@ -801,6 +801,13 @@ public class AliasItemEditor extends Editor<Alias>
             dmrMenu.getItems().add(new AddRadioIdRangeItem(Protocol.DMR));
             dmrMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
 
+            Menu dpmrMenu = new ProtocolMenu(Protocol.DPMR);
+            dpmrMenu.getItems().add(new AddTalkgroupItem(Protocol.DPMR, "Called Party"));
+            dpmrMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.DPMR, "Called Party Range"));
+            dpmrMenu.getItems().add(new AddRadioIdItem(Protocol.DPMR));
+            dpmrMenu.getItems().add(new AddRadioIdRangeItem(Protocol.DPMR));
+            dpmrMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
+
             Menu edacsMenu = new ProtocolMenu(Protocol.EDACS);
             edacsMenu.getItems().add(new AddTalkgroupItem(Protocol.EDACS));
             edacsMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.EDACS));
@@ -880,7 +887,7 @@ public class AliasItemEditor extends Editor<Alias>
             Menu lojackMenu = new ProtocolMenu(Protocol.LOJACK);
             lojackMenu.getItems().add(new AddLojackItem());
 
-            mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, edacsMenu, fleetsyncMenu, flexMenu, ltrMenu,
+            mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, dpmrMenu, edacsMenu, fleetsyncMenu, flexMenu, ltrMenu,
                 mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
                 ysfMenu, new SeparatorMenuItem(), lojackMenu);
         }

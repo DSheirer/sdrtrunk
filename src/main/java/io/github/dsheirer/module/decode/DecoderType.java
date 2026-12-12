@@ -29,6 +29,7 @@ public enum DecoderType
     //Primary Decoders
     AM("AM", "AM", Protocol.UNKNOWN),
     DMR("DMR", "DMR", Protocol.DMR),
+    DPMR("dPMR", "dPMR", Protocol.DPMR),
     LTR("LTR", "LTR", Protocol.LTR),
     LTR_NET("LTR-Net", "LTR-Net", Protocol.LTR_NET),
     MPT1327("MPT1327", "MPT1327", Protocol.MPT1327),
@@ -66,7 +67,7 @@ public enum DecoderType
     /**
      * Primary decoders that operate on I/Q sample streams
      */
-    public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, DMR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
+    public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, DMR, DPMR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
             P25_PHASE1, P25_PHASE2, EDACS, MOTOROLA_TYPE_II, PASSPORT, TETRA, YSF);
 
     /**
@@ -78,13 +79,13 @@ public enum DecoderType
     /**
      * Decoders that produce a (recordable) bitstream
      */
-    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, EDACS, MOTOROLA_TYPE_II, MPT1327,
+    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, DPMR, EDACS, MOTOROLA_TYPE_II, MPT1327,
             NXDN, P25_PHASE1, P25_PHASE2, TETRA, YSF);
 
     /**
      * Decoders that produce (recordable) MBE audio codec frames
      */
-    public static final EnumSet<DecoderType> MBE_AUDIO_CODEC_DECODERS = EnumSet.of(DMR, EDACS, NXDN, P25_PHASE1,
+    public static final EnumSet<DecoderType> MBE_AUDIO_CODEC_DECODERS = EnumSet.of(DMR, DPMR, EDACS, NXDN, P25_PHASE1,
             P25_PHASE2);
 
     /**

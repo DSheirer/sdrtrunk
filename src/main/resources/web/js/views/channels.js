@@ -28,6 +28,7 @@ const DECODER_OPTIONS = {
   LTR_NET: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   PASSPORT: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   DMR: {logs: TRUNKED_LOGS, recorders: ALL_RECORDERS},
+  DPMR: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'MBE_CALL_SEQUENCE']},
   NXDN: {logs: TRUNKED_LOGS, recorders: ALL_RECORDERS},
   P25_PHASE1: {logs: TRUNKED_LOGS, recorders: ALL_RECORDERS},
   P25_PHASE2: {logs: BASIC_LOGS, recorders: ALL_RECORDERS},
