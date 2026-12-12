@@ -52,6 +52,7 @@ public enum Protocol
     TAIT1200("Tait 1200", "TAIT1200", 1200),
     TETRA("TETRA", "TETRA", 36000),
     UDP("UDP", "UDP", 0),
+    YSF("YSF", "YSF", 9600),
     UNKNOWN("Unknown", "UNKNOWN", 0);
 
     private String mLabel;
@@ -66,7 +67,7 @@ public enum Protocol
     }
 
     public static EnumSet<Protocol> TALKGROUP_PROTOCOLS = EnumSet.of(AM, APCO25, DMR, EDACS, FLEETSYNC, LTR, LTR_NET,
-        MOTOROLA_TYPE_II, MPT1327, NBFM, NXDN, PASSPORT, TETRA);
+        MOTOROLA_TYPE_II, MPT1327, NBFM, NXDN, PASSPORT, TETRA, YSF);
 
     public static EnumSet<Protocol> RADIO_ID_PROTOCOLS = EnumSet.of(APCO25, DMR, EDACS, FLEX, MDC1200, MOTOROLA_TYPE_II,
         NXDN, PASSPORT, POCSAG, TETRA);

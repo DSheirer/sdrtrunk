@@ -46,7 +46,8 @@ public enum CalibrationType
     NXDN_SOFT_SYNC_DETECTOR("NXDN Soft Sync Detector", 3),
     OSCILLATOR_REAL("Real Oscillator", 1),
     P25P1_SOFT_SYNC_DETECTOR("P25 Phase 1 Soft Sync Detector", 2),
-    P25P2_SOFT_SYNC_DETECTOR("P25 Phase 2 Soft Sync Detector", 1);
+    P25P2_SOFT_SYNC_DETECTOR("P25 Phase 2 Soft Sync Detector", 1),
+    YSF_SOFT_SYNC_DETECTOR("YSF Soft Sync Detector", 1);
 
     private String mDescription;
     private int mVersion;

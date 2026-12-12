@@ -156,6 +156,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case PASSPORT:
             case POCSAG:
             case TETRA:
+            case YSF:
             case UNKNOWN:
                 return IntegerFormat.DECIMAL;
             default:
@@ -185,6 +186,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case PASSPORT:
             case POCSAG:
             case TETRA:
+            case YSF:
             case UNKNOWN:
                 return IntegerFormat.DECIMAL_HEXADECIMAL;
             default:
@@ -201,6 +203,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case MDC1200:
             case PASSPORT:
             case POCSAG:
+            case YSF:
                 return false;
             case AM:
             case APCO25:
@@ -353,6 +356,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case TETRA:
                 return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.TETRA),
                     isTalkgroupFixedWidth(Protocol.TETRA));
+            case YSF:
+                return AnalogTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.YSF),
+                    isTalkgroupFixedWidth(Protocol.YSF));
             case PASSPORT:
                 return PassportTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.PASSPORT),
                     isTalkgroupFixedWidth(Protocol.PASSPORT));

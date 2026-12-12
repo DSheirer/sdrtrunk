@@ -26,6 +26,7 @@ import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.dcs.Dcs;
 import io.github.dsheirer.alias.id.follow.DoNotFollow;
+import io.github.dsheirer.alias.id.callsign.Callsign;
 import io.github.dsheirer.alias.id.esn.Esn;
 import io.github.dsheirer.alias.id.legacy.mobileID.Min;
 import io.github.dsheirer.alias.id.legacy.siteID.SiteID;
@@ -70,6 +71,8 @@ public class AliasFactory
                 Dcs copyDcs = new Dcs();
                 copyDcs.setDCSCode(originalDcs.getDCSCode());
                 return copyDcs;
+            case CALLSIGN:
+                return new Callsign(((Callsign)id).getCallsign());
             case ESN:
                 Esn originalESN = (Esn)id;
                 Esn copyESN = new Esn();

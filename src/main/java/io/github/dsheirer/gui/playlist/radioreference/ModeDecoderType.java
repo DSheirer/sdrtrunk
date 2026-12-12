@@ -41,7 +41,7 @@ public enum ModeDecoderType
     TETRA("tetra", DecoderType.TETRA),
     USB("usb", null),
     LSB("lsb", null),
-    YAESU_SYSTEM_FUSION("ysf", null),
+    YAESU_SYSTEM_FUSION("ysf", DecoderType.YSF),
     UNKNOWN("UNKNOWN", null);
 
     private String mValue;

@@ -36,7 +36,8 @@ const DECODER_OPTIONS = {
   MPT1327: {logs: TRUNKED_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'TRAFFIC_BASEBAND',
     'TRAFFIC_DEMODULATED_BIT_STREAM']},
   MOTOROLA_TYPE_II: {logs: TRUNKED_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'TRAFFIC_BASEBAND']},
-  TETRA: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']}
+  TETRA: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
+  YSF: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'MBE_CALL_SEQUENCE']}
 };
 // Decoder option labels and hints where the field name alone isn't clear
 const FIELD_LABELS = {

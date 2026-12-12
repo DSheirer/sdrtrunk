@@ -53,6 +53,11 @@ public final class RadioReferenceAliasSupport
     public static final int NXDN_CONVENTIONAL_DEFAULT_TALKGROUP = 0;
 
     /**
+     * YSF repeaters almost universally use Digital Group ID (DG-ID) 0
+     */
+    public static final int YSF_CONVENTIONAL_DEFAULT_TALKGROUP = 0;
+
+    /**
      * Maximum alias list name length, matching the alias editor's new/rename dialogs
      */
     public static final int MAX_ALIAS_LIST_NAME_LENGTH = 25;
@@ -80,6 +85,7 @@ public final class RadioReferenceAliasSupport
             case AM -> Protocol.AM;
             case APCO25 -> Protocol.APCO25;
             case NXDN48, NXDN96 -> Protocol.NXDN;
+            case YAESU_SYSTEM_FUSION -> Protocol.YSF;
             default -> null;
         };
     }
@@ -99,11 +105,11 @@ public final class RadioReferenceAliasSupport
      */
     public static boolean isDecodedTalkgroup(Protocol protocol)
     {
-        return protocol == Protocol.APCO25 || protocol == Protocol.NXDN;
+        return protocol == Protocol.APCO25 || protocol == Protocol.NXDN || protocol == Protocol.YSF;
     }
 
     /**
-     * Default conventional talkgroup for digital protocols: 1 for P25 and 0 for NXDN.
+     * Default conventional talkgroup for digital protocols: 1 for P25 and 0 for NXDN and YSF (DG-ID).
      * @return default talkgroup or null for protocols without a decoded default
      */
     public static Integer getConventionalDefaultTalkgroup(Protocol protocol)
@@ -115,6 +121,10 @@ public final class RadioReferenceAliasSupport
         else if(protocol == Protocol.NXDN)
         {
             return NXDN_CONVENTIONAL_DEFAULT_TALKGROUP;
+        }
+        else if(protocol == Protocol.YSF)
+        {
+            return YSF_CONVENTIONAL_DEFAULT_TALKGROUP;
         }
 
         return null;

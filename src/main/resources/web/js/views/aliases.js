@@ -7,7 +7,7 @@ import {live} from '../live.js';
 import {el, prefs} from '../format.js';
 
 const TALKGROUP_PROTOCOLS = ['AM', 'APCO25', 'DMR', 'EDACS', 'FLEETSYNC', 'LTR', 'MOTOROLA_TYPE_II', 'MPT1327', 'NBFM',
-  'NXDN', 'PASSPORT', 'TETRA'];
+  'NXDN', 'PASSPORT', 'TETRA', 'YSF'];
 const RADIO_PROTOCOLS = ['APCO25', 'DMR', 'EDACS', 'FLEX', 'MDC1200', 'MOTOROLA_TYPE_II', 'NXDN', 'PASSPORT', 'POCSAG',
   'TETRA'];
 const PROTOCOL_LABELS = {APCO25: 'P25', MOTOROLA_TYPE_II: 'Motorola Type II', MDC1200: 'MDC-1200', MPT1327: 'MPT-1327',
@@ -38,6 +38,7 @@ const ID_TYPES = {
     fields: [['min', 'From', 'number'], ['max', 'To', 'number']]},
   statusID: {label: 'P25 user status', fields: [['status', 'Status', 'number']]},
   unitStatusID: {label: 'P25 unit status', fields: [['status', 'Status', 'number']]},
+  callsign: {label: 'Callsign', fields: [['callsign', 'Callsign', 'text']]},
   esn: {label: 'ESN', fields: [['esn', 'ESN', 'text']]},
   dcs: {label: 'DCS code', fields: [['code', 'Code (for example N023)', 'text']]}
 };

@@ -45,7 +45,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Utility application to load and view .bits recording file with the messages fully parsed.
  *
- * Supported Protocols: DMR, NXDN, APCO25 Phase 1 and Phase 2, and TETRA.
+ * Supported Protocols: DMR, NXDN, APCO25 Phase 1 and Phase 2, TETRA and YSF.
  */
 public class MessageRecordingViewer extends VBox
 {
@@ -57,6 +57,7 @@ public class MessageRecordingViewer extends VBox
     private int mTabCounterP25P1 = 1;
     private int mTabCounterP25P2 = 1;
     private int mTabCounterTetra = 1;
+    private int mTabCounterYsf = 1;
     private Settings mSettings = new Settings();
 
     /**
@@ -106,8 +107,14 @@ public class MessageRecordingViewer extends VBox
                 getTabPane().getTabs().add(tab);
                 getTabPane().getSelectionModel().select(tab);
             });
+            MenuItem ysfMenuItem = new MenuItem("YSF");
+            ysfMenuItem.onActionProperty().set(event -> {
+                Tab tab = new LabeledTab("YSF-" + mTabCounterYsf++, new YSFViewer());
+                getTabPane().getTabs().add(tab);
+                getTabPane().getSelectionModel().select(tab);
+            });
             createNewViewerMenu.getItems().addAll(dmrMenuItem, nxdnMenuItem, p25p1MenuItem, p25p2MenuItem,
-                tetraMenuItem);
+                tetraMenuItem, ysfMenuItem);
 
             MenuItem closeMenu = new MenuItem("Close");
             closeMenu.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
@@ -133,6 +140,7 @@ public class MessageRecordingViewer extends VBox
             mTabPane.getTabs().add(new LabeledTab("P25P1-" + mTabCounterP25P1++, new P25P1Viewer(mSettings)));
             mTabPane.getTabs().add(new LabeledTab("P25P2-" + mTabCounterP25P2++, new P25P2Viewer()));
             mTabPane.getTabs().add(new LabeledTab("TETRA-" + mTabCounterTetra++, new TetraViewer()));
+            mTabPane.getTabs().add(new LabeledTab("YSF-" + mTabCounterYsf++, new YSFViewer()));
         }
 
         return mTabPane;

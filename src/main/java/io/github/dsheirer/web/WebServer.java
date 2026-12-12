@@ -100,6 +100,7 @@ public class WebServer
     private static final Logger LOGGER = LoggerFactory.getLogger(WebServer.class);
     private static final long RESTART_DELAY_MS = 1500;
     private static final long MAX_REQUEST_BYTES = 1024 * 1024;
+    private static final long MAXIMUM_DISCARDED_BODY_BYTES = 64 * 1024;
     private static final String SWAGGER_UI_VERSION = "5.34.1";
     private static final String SWAGGER_UI_PATH = "/api/swagger-ui";
     private static final String CSP = "default-src 'self'; frame-ancestors 'none'";
@@ -583,6 +584,38 @@ public class WebServer
         ctx.header("Cache-Control", "no-store");
         ctx.status(307);
         ctx.skipRemainingHandlers();
+        discardRequestBody(ctx);
+    }
+
+    /**
+     * Reads and discards a small request body (ie a sign-in POST sent over plain HTTP) that won't be handled, so
+     * that the connection doesn't close with unread request bytes.  On Windows that close resets the connection and
+     * the client loses the response.  Larger bodies are left unread.
+     */
+    private static void discardRequestBody(Context ctx)
+    {
+        long length = ctx.req().getContentLengthLong();
+
+        if(length == 0 || length > MAXIMUM_DISCARDED_BODY_BYTES)
+        {
+            return;
+        }
+
+        try(java.io.InputStream body = ctx.req().getInputStream())
+        {
+            byte[] buffer = new byte[4096];
+            long remaining = MAXIMUM_DISCARDED_BODY_BYTES;
+            int read;
+
+            while(remaining > 0 && (read = body.read(buffer, 0, (int)Math.min(buffer.length, remaining))) >= 0)
+            {
+                remaining -= read;
+            }
+        }
+        catch(java.io.IOException ioe)
+        {
+            //Client went away; nothing to do
+        }
     }
 
     private void checkKeystore()
