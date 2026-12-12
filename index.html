@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>sdrtrunk – Decode trunked radio with a software defined radio</title>
-  <meta name="description" content="sdrtrunk is a free, open source application for Windows, macOS and Linux that decodes, monitors, records and streams P25, DMR, NXDN, TETRA, EDACS, Motorola Type II and other trunked radio systems using software defined radios.">
+  <meta name="description" content="sdrtrunk is a free, open source application for Windows, macOS and Linux that decodes, monitors, records and streams P25, DMR, NXDN, TETRA, EDACS, Motorola Type II and other trunked radio systems, plus Yaesu System Fusion, using software defined radios.">
   <meta name="theme-color" content="#08121d">
   <meta property="og:title" content="sdrtrunk">
-  <meta property="og:description" content="Free, open source trunked radio decoder for software defined radios. P25 Phase 1 &amp; 2, DMR, NXDN, TETRA, EDACS, Motorola Type II and more on Windows, macOS and Linux.">
+  <meta property="og:description" content="Free, open source trunked radio decoder for software defined radios. P25 Phase 1 &amp; 2, DMR, NXDN, TETRA, EDACS, Motorola Type II, Yaesu System Fusion and more on Windows, macOS and Linux.">
   <meta property="og:image" content="https://dsheirer.github.io/sdrtrunk/assets/brand/sdrtrunk-social.png">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
@@ -73,7 +73,7 @@
   <!-- STATS -->
   <section class="stats" aria-label="At a glance">
     <div class="wrap stats-grid">
-      <div><b>13</b><span>primary decoders</span></div>
+      <div><b>14</b><span>primary decoders</span></div>
       <div><b>8</b><span>SDR families</span></div>
       <div><b>8</b><span>streaming services</span></div>
       <div><b>6</b><span>platform builds</span></div>
@@ -274,6 +274,11 @@
           <h3>EDACS Extended Addressing</h3>
           <p>EDACS EA control channels with automatic call following and ProVoice digital voice.</p>
         </article>
+        <article class="proto proto-digital">
+          <span class="tag">Digital voice · amateur</span>
+          <h3>Yaesu System Fusion</h3>
+          <p>YSF repeaters and simplex: DN and VW voice, callsigns, DG-ID and GPS positions on the map.</p>
+        </article>
         <article class="proto proto-trunk">
           <span class="tag">Analog trunking</span>
           <h3>Motorola Type II</h3>
@@ -312,7 +317,7 @@
       </ul>
       <p class="section-foot"><a href="https://github.com/DSheirer/sdrtrunk/wiki/How-To-Guides#data-decoders">Set up the pager and Morse code ID decoders →</a></p>
 
-      <p class="note">Digital voice (P25, DMR, NXDN, TETRA and EDACS ProVoice) uses the JMBE audio library, which sdrtrunk
+      <p class="note">Digital voice (P25, DMR, NXDN, TETRA, EDACS ProVoice and YSF) uses the JMBE audio library, which sdrtrunk
         can build for you the first time you need it. TETRA voice needs JMBE version 3.1 or later, and EDACS ProVoice
         needs version 3.0 or later. Encrypted calls can't be decoded. Protocol names are used for identification
         only, and trademarks belong to their owners.</p>
