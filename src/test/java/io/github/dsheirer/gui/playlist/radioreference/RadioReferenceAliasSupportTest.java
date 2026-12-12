@@ -20,6 +20,7 @@
 package io.github.dsheirer.gui.playlist.radioreference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -97,6 +98,17 @@ public class RadioReferenceAliasSupportTest
         assertNull(RadioReferenceAliasSupport.findExisting(Protocol.NBFM, 1, aliases));
         assertNull(RadioReferenceAliasSupport.findExisting(Protocol.APCO25, 2, aliases));
         assertSame(c, RadioReferenceAliasSupport.findStreamAsTalkgroup(1, aliases));
+    }
+
+    @Test
+    public void createdAliasStreamsAsTalkgroup()
+    {
+        Alias alias = RadioReferenceAliasSupport.createAlias("Boyd Law F1", "BoydLawF1", null, Protocol.APCO25, 1, 11,
+            null);
+
+        assertEquals(11, alias.getStreamTalkgroupAlias().getValue(), "Stream as talkgroup property");
+        assertEquals(1, alias.getAliasIdentifiers().size(), "Identifiers: " + alias.getAliasIdentifiers());
+        assertFalse(alias.getAliasIdentifiers().get(0) instanceof StreamAsTalkgroup, "Stream as is not an identifier");
     }
 
     @Test
