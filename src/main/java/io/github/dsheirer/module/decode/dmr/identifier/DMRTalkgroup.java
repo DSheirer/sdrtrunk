@@ -29,6 +29,9 @@ import io.github.dsheirer.protocol.Protocol;
  */
 public class DMRTalkgroup extends TalkgroupIdentifier implements ITimeslotDependentIdentifier
 {
+    private static final int B4_BASE = 14_541_000;
+    private static final int B4_FIRST = 0xDF6768;
+    private static final int B4_LAST = 0xE02AB7;
     private boolean mCompressed = false;
     private int mOriginalValue;
     private int mTimeslot = 0;
@@ -122,11 +125,26 @@ public class DMRTalkgroup extends TalkgroupIdentifier implements ITimeslotDepend
      *
      * See: https://cwh050.blogspot.com/2021/03/converting-flat-number-to-dmr-id.html?m=1
      *
+     * Values up to 0xDF6767 use the B2 mapping (table C.5).  Values from 0xDF6768 to 0xE02AB7 are the non-diallable
+     * prefixes 10 to 14 and use the B4 mapping (table C.7) to an 8-digit value where the third and fourth digits are
+     * always 0.  Higher values are reserved or special addresses with no dialed form and are not converted.
+     *
      * @param original value to convert
      * @return converted value.
      */
     public static int getCompressed(int original)
     {
+        if(original > B4_LAST)
+        {
+            return original;
+        }
+
+        if(original >= B4_FIRST)
+        {
+            int offset = original - B4_BASE;
+            return (offset / 10_000) * 1_000_000 + (offset % 10_000);
+        }
+
         int converted = 0;
         int units = original / 1_464_100;
         converted += (units * 1_000_000);
