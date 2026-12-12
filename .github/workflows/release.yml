@@ -17,10 +17,12 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       previous_tag: ${{ steps.previous.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           # Full history and tags, to find the previous release tag for the release notes
           fetch-depth: 0
+          # The steps after the checkout read git locally (git describe) and never push
+          persist-credentials: false
 
       # Release notes list the PRs since the previous version tag (never 'nightly'). A final release
       # starts from the previous final release, so it covers every alpha and beta in between.
@@ -35,7 +37,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 27
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v6.3.0
         with:
           # Must match the JDK version downloaded in build.gradle (jdk_download_base) - jlink requires an exact version match
           java-version: '27.0.0'
@@ -43,7 +45,7 @@ jobs:
           java-package: 'jdk+fx'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v6.4.1
 
       # The version comes from 'git describe', which can pick a different tag when more than one
       # version tag points at the same commit. Fail rather than publish zips with the wrong version.
@@ -81,7 +83,7 @@ jobs:
           ls -l build/image/*.zip
           exit $missing
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-zips
           path: build/image/*.zip
@@ -94,7 +96,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: release-zips
           path: zips

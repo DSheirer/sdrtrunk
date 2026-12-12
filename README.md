@@ -90,3 +90,13 @@ files plus a `SHA256SUMS` checksum file.
 If the workflow fails part way through, fix the problem and re-run it from the Actions tab. It resumes from the
 draft release left behind. It won't modify a release that has already been published. To rebuild a published
 release, delete the release and the tag on GitHub, then push the tag again.
+
+## Updating Workflow Actions (Maintainers)
+`.github/workflows/actions.lock` records the commit of every action the workflows use (GitHub's
+[workflow dependency lockfile](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)).
+When a workflow gains, drops or changes a `uses:` line, refresh it with the `actions-lock` GitHub CLI extension
+and commit it with the workflow change:
+```
+gh extension install github/gh-actions-lock
+gh actions-lock
+```
