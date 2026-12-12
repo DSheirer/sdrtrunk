@@ -31,10 +31,12 @@ import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.alias.id.tone.TonesID;
+import io.github.dsheirer.identifier.ITimeslotDependentIdentifier;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.dcs.DCSIdentifier;
@@ -139,6 +141,7 @@ public class AliasList
                 switch(id.getType())
                 {
                     case TALKGROUP:
+                    case DMR_TIMESLOT_TALKGROUP:
                     case TETRA_TALKGROUP:
                     case NXDN_TYPE_D_TALKGROUP:
                         Talkgroup talkgroup = (Talkgroup)id;
@@ -577,8 +580,23 @@ public class AliasList
      */
     public Alias getTalkgroupAlias(Protocol protocol, int value, String fullyQualifiedAddress)
     {
+        return getTalkgroupAlias(protocol, value, fullyQualifiedAddress, 0);
+    }
+
+    /**
+     * Alias for a talkgroup that is identified by its stored values instead of an identifier instance, for example a
+     * talkgroup from the call database.
+     * @param protocol of the talkgroup
+     * @param value of the talkgroup
+     * @param fullyQualifiedAddress (wacn.system.id) of a fully qualified talkgroup, or null
+     * @param timeslot of the call (DMR), or 0: an alias limited to that timeslot takes precedence over an alias for any
+     * timeslot.
+     * @return alias or null
+     */
+    public Alias getTalkgroupAlias(Protocol protocol, int value, String fullyQualifiedAddress, int timeslot)
+    {
         TalkgroupAliasList talkgroupAliasList = protocol != null ? mTalkgroupProtocolMap.get(protocol) : null;
-        return talkgroupAliasList != null ? talkgroupAliasList.getAlias(value, fullyQualifiedAddress) : null;
+        return talkgroupAliasList != null ? talkgroupAliasList.getAlias(value, fullyQualifiedAddress, timeslot) : null;
     }
 
     /**
@@ -724,6 +742,8 @@ public class AliasList
     {
         private Map<String,Alias> mFullyQualifiedTalkgroupAliasMap = new HashMap<>();
         private Map<Integer,Alias> mTalkgroupAliasMap = new TreeMap<>();
+        //Talkgroup aliases limited to one timeslot (DMR), by timeslot, then talkgroup value
+        private Map<Integer,Map<Integer,Alias>> mTimeslotTalkgroupAliasMap = new HashMap<>();
         private Map<TalkgroupRange, Alias> mTalkgroupRangeAliasMap = new HashMap<>();
 
         public TalkgroupAliasList()
@@ -750,7 +770,9 @@ public class AliasList
                 }
             }
 
-            return getAlias(identifier.getValue(), null);
+            int timeslot = identifier instanceof ITimeslotDependentIdentifier timeslotIdentifier ?
+                timeslotIdentifier.getTimeslot() : 0;
+            return getAlias(identifier.getValue(), null, timeslot);
         }
 
         /**
@@ -761,12 +783,41 @@ public class AliasList
          */
         public Alias getAlias(int value, String fullyQualifiedAddress)
         {
+            return getAlias(value, fullyQualifiedAddress, 0);
+        }
+
+        /**
+         * Alias for a talkgroup value, or for a fully qualified talkgroup address.
+         * @param value of the talkgroup
+         * @param fullyQualifiedAddress (wacn.system.id) for a fully qualified talkgroup, which is matched exclusively,
+         * or null.
+         * @param timeslot the talkgroup was used on (DMR), or 0: an alias limited to that timeslot takes precedence
+         * over an alias for any timeslot.
+         */
+        public Alias getAlias(int value, String fullyQualifiedAddress, int timeslot)
+        {
             if(fullyQualifiedAddress != null)
             {
                 return mFullyQualifiedTalkgroupAliasMap.get(fullyQualifiedAddress);
             }
 
             //Attempt to match the talkgroup value
+
+            //An alias limited to the talkgroup's timeslot takes precedence over an alias for any timeslot
+            if(timeslot > 0)
+            {
+                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.get(timeslot);
+
+                if(timeslotMap != null)
+                {
+                    Alias timeslotAlias = timeslotMap.get(value);
+
+                    if(timeslotAlias != null)
+                    {
+                        return timeslotAlias;
+                    }
+                }
+            }
 
             Alias mapValue = mTalkgroupAliasMap.get(value);
             if (mapValue != null)
@@ -827,6 +878,31 @@ public class AliasList
                     mFullyQualifiedTalkgroupAliasMap.put(fqt.getHashKey(), alias);
                 }
             }
+            else if(talkgroup instanceof DMRTimeslotTalkgroup timeslotTalkgroup)
+            {
+                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.computeIfAbsent(timeslotTalkgroup.getTimeslot(),
+                    timeslot -> new TreeMap<>());
+
+                //Detect talkgroup collisions within the timeslot and set overlap flag for both
+                Alias existing = timeslotMap.get(talkgroup.getValue());
+
+                if(existing != null && !existing.equals(alias))
+                {
+                    talkgroup.setOverlap(true);
+
+                    for(AliasID aliasID: existing.getAliasIdentifiers())
+                    {
+                        if(aliasID instanceof DMRTimeslotTalkgroup existingTalkgroup &&
+                            existingTalkgroup.getValue() == timeslotTalkgroup.getValue() &&
+                            existingTalkgroup.getTimeslot() == timeslotTalkgroup.getTimeslot())
+                        {
+                            aliasID.setOverlap(true);
+                        }
+                    }
+                }
+
+                timeslotMap.put(talkgroup.getValue(), alias);
+            }
             else
             {
                 //Detect talkgroup collisions and set overlap flag for both
@@ -840,7 +916,8 @@ public class AliasList
 
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
-                            if(aliasID instanceof Talkgroup && ((Talkgroup)aliasID).getValue() == talkgroup.getValue())
+                            if(aliasID instanceof Talkgroup && ((Talkgroup)aliasID).getValue() == talkgroup.getValue() &&
+                                !(aliasID instanceof DMRTimeslotTalkgroup))
                             {
                                 aliasID.setOverlap(true);
                             }
@@ -874,6 +951,7 @@ public class AliasList
         {
             mFullyQualifiedTalkgroupAliasMap.values().removeAll(Collections.singleton(alias));
             mTalkgroupAliasMap.values().removeAll(Collections.singleton(alias));
+            mTimeslotTalkgroupAliasMap.values().forEach(map -> map.values().removeAll(Collections.singleton(alias)));
             mTalkgroupRangeAliasMap.values().removeAll(Collections.singleton(alias));
         }
     }

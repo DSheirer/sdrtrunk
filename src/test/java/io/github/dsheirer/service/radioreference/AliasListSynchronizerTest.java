@@ -23,6 +23,7 @@ import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.AliasListConfiguration;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.alias.id.AliasIDType;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceDecoder;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.protocol.Protocol;
@@ -160,5 +161,36 @@ public class AliasListSynchronizerTest
 
         assertFalse(result.applied());
         assertTrue(mAliasModel.getAliases().isEmpty());
+    }
+
+    @Test
+    void timeslotLimitedAliasIsNotDuplicatedOrRenamed()
+    {
+        Type dmr = new Type();
+        dmr.setTypeId(2);
+        dmr.setName("DMR");
+        RadioReferenceDecoder decoder = new RadioReferenceDecoder(new Settings(), Map.of(2, dmr), Map.of(), Map.of(),
+            Map.of());
+        System system = new System();
+        system.setSystemId(SYSTEM_ID);
+        system.setTypeId(2);
+
+        //The user limited DMR talkgroup 100 to timeslot 1 with their own name
+        Alias limited = new Alias("Slot One");
+        limited.setAliasListName(LIST);
+        limited.addAliasID(new DMRTimeslotTalkgroup(100, 1));
+        mAliasModel.addAlias(limited);
+
+        AliasListSynchronizer.Result first = mSynchronizer.apply(mConfiguration, SYSTEM_ID, "System", 5000,
+            List.of(talkgroup(100, "FD Dispatch", 1, 4000)), Map.of(1, "Fire"), system, decoder);
+        assertEquals(0, first.added());
+
+        //Talkgroup 100 was renamed on Radio Reference: the timeslot limited alias keeps the user's name
+        AliasListSynchronizer.Result second = mSynchronizer.apply(mConfiguration, SYSTEM_ID, "System", 9000,
+            List.of(talkgroup(100, "FD Dispatch 1", 1, 8000)), Map.of(1, "Fire"), system, decoder);
+        assertEquals(0, second.added());
+        assertEquals(0, second.updated());
+        assertEquals("Slot One", limited.getName());
+        assertEquals(1, mAliasModel.getAliases().size());
     }
 }

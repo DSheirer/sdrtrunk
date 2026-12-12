@@ -41,6 +41,7 @@ import io.github.dsheirer.alias.id.radio.TetraRadio;
 import io.github.dsheirer.alias.id.record.Record;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroupRange;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
@@ -169,6 +170,12 @@ public class AliasFactory
                 copyUserStatusID.setStatus(originalUserStatusID.getStatus());
                 copyUserStatusID.setOverlap(originalUserStatusID.overlapProperty().get());
                 return copyUserStatusID;
+            case DMR_TIMESLOT_TALKGROUP:
+                DMRTimeslotTalkgroup originalTimeslotTalkgroup = (DMRTimeslotTalkgroup)id;
+                DMRTimeslotTalkgroup copyTimeslotTalkgroup = new DMRTimeslotTalkgroup(originalTimeslotTalkgroup.getValue(),
+                    originalTimeslotTalkgroup.getTimeslot());
+                copyTimeslotTalkgroup.setOverlap(originalTimeslotTalkgroup.overlapProperty().get());
+                return copyTimeslotTalkgroup;
             case TALKGROUP:
                 Talkgroup originalTalkgroup = (Talkgroup)id;
                 Talkgroup copyTalkgroup = new Talkgroup(originalTalkgroup.getProtocol(), originalTalkgroup.getValue());

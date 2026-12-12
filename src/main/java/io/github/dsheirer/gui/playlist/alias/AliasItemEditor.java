@@ -53,6 +53,7 @@ import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.alias.id.radio.TetraRadio;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroupRange;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
@@ -795,6 +796,7 @@ public class AliasItemEditor extends Editor<Alias>
             Menu dmrMenu = new ProtocolMenu(Protocol.DMR);
             dmrMenu.getItems().add(new AddTalkgroupItem(Protocol.DMR));
             dmrMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.DMR));
+            dmrMenu.getItems().add(new AddDMRTimeslotTalkgroupItem());
             dmrMenu.getItems().add(new AddRadioIdItem(Protocol.DMR));
             dmrMenu.getItems().add(new AddRadioIdRangeItem(Protocol.DMR));
             dmrMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
@@ -1656,6 +1658,24 @@ public class AliasItemEditor extends Editor<Alias>
             setOnAction(event -> {
                 P25FullyQualifiedTalkgroup talkgroup = new P25FullyQualifiedTalkgroup();
                 talkgroup.setProtocol(Protocol.APCO25);
+                getIdentifiersList().getItems().add(talkgroup);
+                getIdentifiersList().getSelectionModel().select(talkgroup);
+                getIdentifiersList().scrollTo(talkgroup);
+                modifiedProperty().set(true);
+            });
+        }
+    }
+
+    /**
+     * Menu Item for adding a new DMR talkgroup alias identifier limited to a timeslot
+     */
+    public class AddDMRTimeslotTalkgroupItem extends MenuItem
+    {
+        public AddDMRTimeslotTalkgroupItem()
+        {
+            super("Talkgroup (Timeslot)");
+            setOnAction(event -> {
+                DMRTimeslotTalkgroup talkgroup = new DMRTimeslotTalkgroup();
                 getIdentifiersList().getItems().add(talkgroup);
                 getIdentifiersList().getSelectionModel().select(talkgroup);
                 getIdentifiersList().scrollTo(talkgroup);

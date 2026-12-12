@@ -24,6 +24,7 @@ import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.AliasListConfiguration;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.alias.id.AliasID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceDecoder;
 import io.github.dsheirer.gui.playlist.radioreference.TalkgroupEncryption;
 import io.github.dsheirer.settings.Settings;
@@ -367,6 +368,13 @@ public class AliasListSynchronizer
             {
                 for(Alias alias: matches)
                 {
+                    //Aliases limited to a DMR timeslot are the user's own split of the talkgroup (e.g. Fire Ops on
+                    //slot 1 and Fire Tac on slot 2), so they keep their names and groups.
+                    if(isTimeslotLimited(alias, aliasId))
+                    {
+                        continue;
+                    }
+
                     boolean aliasUpdated = false;
                     String name = talkgroup.getAlphaTag();
 
@@ -405,7 +413,9 @@ public class AliasListSynchronizer
     }
 
     /**
-     * Aliases with a talkgroup alias identifier that matches the talkgroup.
+     * Aliases with a talkgroup alias identifier that matches the talkgroup, including aliases limited to a timeslot
+     * (Radio Reference talkgroups apply to any timeslot), so that a talkgroup the user has limited to a timeslot isn't
+     * added again as a new alias.
      */
     private static List<Alias> getMatches(List<Alias> aliases, io.github.dsheirer.alias.id.talkgroup.Talkgroup aliasId)
     {
@@ -424,6 +434,23 @@ public class AliasListSynchronizer
         }
 
         return matches;
+    }
+
+    /**
+     * Indicates if the alias matches the talkgroup only through talkgroup alias identifiers that are limited to a
+     * timeslot.
+     */
+    private static boolean isTimeslotLimited(Alias alias, io.github.dsheirer.alias.id.talkgroup.Talkgroup aliasId)
+    {
+        for(AliasID id: alias.getAliasIdentifiers())
+        {
+            if(aliasId.matches(id) && !(id instanceof DMRTimeslotTalkgroup))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

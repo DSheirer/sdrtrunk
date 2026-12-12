@@ -67,7 +67,8 @@ public class CallAliasResolver
 
         if(call.isToTalkgroup())
         {
-            return aliasList.getTalkgroupAlias(call.getProtocolValue(), value, call.getToFullyQualified());
+            return aliasList.getTalkgroupAlias(call.getProtocolValue(), value, call.getToFullyQualified(),
+                call.getTimeslot());
         }
 
         if(IdentifierRecord.FORM_RADIO.equals(call.getToForm()))

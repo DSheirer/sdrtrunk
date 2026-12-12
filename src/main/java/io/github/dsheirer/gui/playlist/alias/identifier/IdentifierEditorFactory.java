@@ -72,6 +72,7 @@ public class IdentifierEditorFactory
             case RADIO_ID_RANGE:
                 return new RadioIdRangeEditor(settings);
             case TALKGROUP:
+            case DMR_TIMESLOT_TALKGROUP:
                 return new TalkgroupEditor(settings);
             case TALKGROUP_RANGE:
                 return new TalkgroupRangeEditor(settings);

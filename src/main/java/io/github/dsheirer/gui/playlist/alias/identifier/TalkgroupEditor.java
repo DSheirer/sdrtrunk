@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.playlist.alias.identifier;
 
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.gui.control.HexFormatter;
 import io.github.dsheirer.gui.control.IntegerFormatter;
@@ -32,11 +33,13 @@ import java.util.List;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.HPos;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
+import javafx.util.StringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,9 +54,12 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
     private Label mProtocolLabel;
     private Label mFormatLabel;
     private TextField mTalkgroupField;
+    private Label mTimeslotLabel;
+    private ComboBox<Integer> mTimeslotComboBox;
     private TextFormatter<Integer> mIntegerTextFormatter;
     private List<TalkgroupDetail> mTalkgroupDetails = new ArrayList<>();
     private TalkgroupValueChangeListener mTalkgroupValueChangeListener = new TalkgroupValueChangeListener();
+    private boolean mUpdatingTimeslot = false;
 
     /**
      * Constructs an instance
@@ -84,6 +90,13 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
         GridPane.setConstraints(getFormatLabel(), 3, 0);
         gridPane.getChildren().add(getFormatLabel());
 
+        GridPane.setHalignment(getTimeslotLabel(), HPos.RIGHT);
+        GridPane.setConstraints(getTimeslotLabel(), 4, 0);
+        gridPane.getChildren().add(getTimeslotLabel());
+
+        GridPane.setConstraints(getTimeslotComboBox(), 5, 0);
+        gridPane.getChildren().add(getTimeslotComboBox());
+
         getChildren().add(gridPane);
     }
 
@@ -106,6 +119,21 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
         {
             getTalkgroupField().setText(null);
         }
+
+        //The timeslot selection is only offered for DMR talkgroups that are limited to a timeslot
+        boolean timeslotTalkgroup = talkgroup instanceof DMRTimeslotTalkgroup;
+        getTimeslotLabel().setVisible(timeslotTalkgroup);
+        getTimeslotComboBox().setVisible(timeslotTalkgroup);
+        mUpdatingTimeslot = true;
+        if(talkgroup instanceof DMRTimeslotTalkgroup dmrTimeslotTalkgroup)
+        {
+            getTimeslotComboBox().getSelectionModel().select(Integer.valueOf(dmrTimeslotTalkgroup.getTimeslot()));
+        }
+        else
+        {
+            getTimeslotComboBox().getSelectionModel().clearSelection();
+        }
+        mUpdatingTimeslot = false;
 
         modifiedProperty().set(false);
     }
@@ -167,6 +195,55 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
         }
 
         return mFormatLabel;
+    }
+
+    private Label getTimeslotLabel()
+    {
+        if(mTimeslotLabel == null)
+        {
+            mTimeslotLabel = new Label("Timeslot");
+            mTimeslotLabel.setVisible(false);
+        }
+
+        return mTimeslotLabel;
+    }
+
+    /**
+     * Timeslot selection for DMR talkgroups limited to a timeslot: timeslot 1 or 2.
+     */
+    private ComboBox<Integer> getTimeslotComboBox()
+    {
+        if(mTimeslotComboBox == null)
+        {
+            mTimeslotComboBox = new ComboBox<>();
+            mTimeslotComboBox.getItems().addAll(1, 2);
+            mTimeslotComboBox.setConverter(new StringConverter<>()
+            {
+                @Override
+                public String toString(Integer timeslot)
+                {
+                    return timeslot == null ? "" : "Slot " + timeslot + " Only";
+                }
+
+                @Override
+                public Integer fromString(String string)
+                {
+                    return null;
+                }
+            });
+            mTimeslotComboBox.setTooltip(new Tooltip("Timeslot this alias is limited to, e.g. when a conventional " +
+                "repeater uses the same talkgroup on both timeslots.  Use a plain DMR Talkgroup to match any timeslot."));
+            mTimeslotComboBox.setVisible(false);
+            mTimeslotComboBox.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
+                if(!mUpdatingTimeslot && getItem() instanceof DMRTimeslotTalkgroup timeslotTalkgroup && newValue != null)
+                {
+                    timeslotTalkgroup.setTimeslot(newValue);
+                    modifiedProperty().set(true);
+                }
+            });
+        }
+
+        return mTimeslotComboBox;
     }
 
     private Label getProtocolLabel()
