@@ -69,9 +69,9 @@ public class CancelCall extends Ahoy
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append(" ENCRYPTED");
+            sb.append(" PROTECT-FLAG");
         }
 
         sb.append(" CANCEL CALL TO:").append(getTargetAddress());

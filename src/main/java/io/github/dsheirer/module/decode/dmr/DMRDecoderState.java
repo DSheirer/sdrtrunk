@@ -922,7 +922,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                     {
                         IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
-                            csbk.getTimestamp(), csbk.isEncrypted());
+                            csbk.getTimestamp());
                     }
                     else
                     {
@@ -965,7 +965,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                             mic.update(update.getChannelTS1());
                             mic.update(update.getTalkgroupTS1());
                             mTrafficChannelManager.processChannelGrant(update.getChannelTS1(), mic, csbk.getOpcode(),
-                                    csbk.getTimestamp(), csbk.isEncrypted());
+                                    csbk.getTimestamp());
                         }
                         if(update.hasTimeslot2())
                         {
@@ -974,7 +974,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                             mic.update(update.getChannelTS2());
                             mic.update(update.getTalkgroupTS2());
                             mTrafficChannelManager.processChannelGrant(update.getChannelTS2(), mic, csbk.getOpcode(),
-                                    csbk.getTimestamp(), csbk.isEncrypted());
+                                    csbk.getTimestamp());
                         }
                     }
                     else
@@ -997,7 +997,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                             mic.update(update.getChannel1TS1());
                             mic.update(update.getTalkgroupCH1TS1());
                             mTrafficChannelManager.processChannelGrant(update.getChannel1TS1(), mic, csbk.getOpcode(),
-                                    csbk.getTimestamp(), csbk.isEncrypted());
+                                    csbk.getTimestamp());
                         }
 
                         if(update.hasChannel1Timeslot2())
@@ -1007,7 +1007,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                             mic.update(update.getChannel1TS2());
                             mic.update(update.getTalkgroupCH1TS2());
                             mTrafficChannelManager.processChannelGrant(update.getChannel1TS2(), mic, csbk.getOpcode(),
-                                    csbk.getTimestamp(), csbk.isEncrypted());
+                                    csbk.getTimestamp());
                         }
 
                         if(update.hasChannel2Timeslot1())
@@ -1017,7 +1017,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                             mic.update(update.getChannel2TS1());
                             mic.update(update.getTalkgroupCH2TS1());
                             mTrafficChannelManager.processChannelGrant(update.getChannel2TS1(), mic, csbk.getOpcode(),
-                                    csbk.getTimestamp(), csbk.isEncrypted());
+                                    csbk.getTimestamp());
                         }
 
                         if(update.hasChannel2Timeslot2())
@@ -1027,7 +1027,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                             mic.update(update.getChannel2TS2());
                             mic.update(update.getTalkgroupCH2TS2());
                             mTrafficChannelManager.processChannelGrant(update.getChannel2TS2(), mic, csbk.getOpcode(),
-                                    csbk.getTimestamp(), csbk.isEncrypted());
+                                    csbk.getTimestamp());
                         }
                     }
                     else
@@ -1047,7 +1047,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                     {
                         IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
-                            csbk.getTimestamp(), csbk.isEncrypted());
+                            csbk.getTimestamp());
                     }
                     else
                     {
@@ -1086,7 +1086,7 @@ public class DMRDecoderState extends TimeslotDecoderState
                     {
                         IdentifierCollection mergedIdentifiers = getMergedIdentifierCollection(csbk.getIdentifiers());
                         mTrafficChannelManager.processChannelGrant(channel, mergedIdentifiers, csbk.getOpcode(),
-                            csbk.getTimestamp(), csbk.isEncrypted());
+                            csbk.getTimestamp());
                     }
                     else
                     {

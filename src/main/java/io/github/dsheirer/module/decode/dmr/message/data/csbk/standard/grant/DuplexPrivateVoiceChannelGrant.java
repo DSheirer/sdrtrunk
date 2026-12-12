@@ -96,9 +96,9 @@ public class DuplexPrivateVoiceChannelGrant extends ChannelGrant
             sb.append(" EMERGENCY");
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append(" ENCRYPTED");
+            sb.append(" PROTECT-FLAG");
         }
 
         sb.append(" DUPLEX PRIVATE VOICE CHANNEL GRANT FM:").append(getSourceRadio());
