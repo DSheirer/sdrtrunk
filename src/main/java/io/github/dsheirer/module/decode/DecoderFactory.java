@@ -93,6 +93,7 @@ import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIAnalogAudioFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoderState;
+import io.github.dsheirer.module.decode.moto.MotorolaTypeIILowSpeedDataFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIMessageFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficChannelManager;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficDecoderState;
@@ -292,7 +293,7 @@ public class DecoderFactory
             modules.add(new NBFMDecoder(nbfmConfig));
             modules.add(new MotorolaTypeIITrafficDecoderState(channel.getName(), nbfmConfig));
             List<AbstractAudioFilter> filterList = new ArrayList<>();
-            filterList.add(new HighPassAudioFilter());
+            filterList.add(new MotorolaTypeIILowSpeedDataFilter());
 
             if(decodeConfig.getAnalogDeemphasis() != AnalogDeemphasis.NONE)
             {
