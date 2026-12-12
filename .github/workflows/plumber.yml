@@ -1,0 +1,38 @@
+# Scans the GitHub Actions workflows with Plumber (https://github.com/getplumber/plumber)
+# and uploads the findings to Code Scanning (Security tab).
+name: Plumber
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  plumber:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets Plumber read workflow states and one run log to check the token scope
+      actions: read
+      # SARIF upload to Code Scanning
+      security-events: write
+      # OIDC token for score-push (no secret needed)
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Plumber scan
+        uses: getplumber/plumber@v0.7.37
+        with:
+          # Publishes the score and repository name on score.getplumber.io for the README badge.
+          # Only default-branch runs update the badge; publishing never fails the job.
+          score-push: true
+          # Report findings without failing the build; the default gate (100 points) fails on any finding
+          soft-fail: true
