@@ -181,6 +181,34 @@ public class CRCDMR
     }
 
     /**
+     * CRC-CCITT (x^16 + x^12 + x^5 + 1) check, without correction, of a message of any length starting at bit 0 and
+     * followed by its 16-bit CRC.  The transmitted CRC is the inverted remainder XOR the data type CRC mask (ETSI TS
+     * 102 361-1 B.3.8 and B.3.12).  Use this for a CRC that spans more than one 80-bit block, such as the MBC last
+     * block CRC.
+     * @param message to check
+     * @param crcStart location of the 16-bit CRC, which is also the number of message bits covered by the CRC
+     * @param mask the data type CRC mask, or 0 when none is applied
+     * @return true if the CRC passes
+     */
+    public static boolean checkCCITT(BinaryMessage message, int crcStart, int mask)
+    {
+        int register = 0;
+
+        for(int x = 0; x < crcStart; x++)
+        {
+            boolean feedback = ((register & 0x8000) != 0) ^ message.get(x);
+            register = (register << 1) & 0xFFFF;
+
+            if(feedback)
+            {
+                register ^= 0x1021;
+            }
+        }
+
+        return (register ^ 0xFFFF ^ mask) == getIntChecksum(message, crcStart, 16);
+    }
+
+    /**
      * Confirmed data block CRC-9 data type masks (ETSI TS 102 361-1 B.3.12).
      */
     public static final int CRC9_MASK_RATE_1_2 = 0x0F0;
