@@ -52,10 +52,12 @@ import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.decode.p25.IServiceOptionsProvider;
 import io.github.dsheirer.module.decode.p25.P25DecodeEvent;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
+import io.github.dsheirer.module.decode.p25.identifier.APCO25Nac;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.motorola.MotorolaTalkerAliasComplete;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.IP25ChannelGrantDetailProvider;
@@ -88,6 +90,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStru
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MessageUpdateAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MessageUpdateExtendedLCCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MessageUpdateExtendedVCH;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.NetworkStatusBroadcastExplicit;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.NetworkStatusBroadcastImplicit;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.PowerControlSignalQuality;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.PushToTalk;
@@ -157,6 +160,8 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
     private int mEndPttOnFacchCounter = 0;
     //State that this decoder state last reported, or null
     private State mReportedState;
+    //Color code from a network status broadcast on either timeslot of this channel, or 0 until one is received
+    private int mColorCode = 0;
 
     /**
      * Constructs an APCO-25 decoder state instance for a traffic or control channel.
@@ -193,6 +198,7 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
         super.reset();
         resetState();
         mReportedState = null;
+        mColorCode = 0;
     }
 
     /**
@@ -263,6 +269,19 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
     @Override
     public void receive(IMessage message)
     {
+        //The color code is the channel's: it is learned from either timeslot, as the descrambler learns it
+        if(message.isValid() && message instanceof MacMessage macMessage)
+        {
+            if(macMessage.getMacStructure() instanceof NetworkStatusBroadcastImplicit nsbi)
+            {
+                mColorCode = nsbi.getScrambleParameters().getNAC();
+            }
+            else if(macMessage.getMacStructure() instanceof NetworkStatusBroadcastExplicit nsbe)
+            {
+                mColorCode = nsbe.getScrambleParameters().getNAC();
+            }
+        }
+
         if(message.isValid() && message.getTimeslot() == getTimeslot())
         {
             if(message instanceof MacMessage macMessage)
@@ -1284,7 +1303,7 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processEndPushToTalk(MacMessage message, MacStructure mac)
     {
-        if(mac instanceof EndPushToTalk)
+        if(mac instanceof EndPushToTalk endPushToTalk && !isOtherColorCode(message, endPushToTalk.getNAC()))
         {
             //No matter what, remove the FROM identifier on end PTT.
             mTalkerAliasTracker.callEnded();
@@ -1310,6 +1329,33 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
                 }
             }
         }
+    }
+
+    /**
+     * Indicates if a color code from a MAC_END_PTT or MAC_Release is not this channel's.  On a TDMA channel, a
+     * co-channel system is rejected by scrambling, or by the color code of the MAC PDUs that are not scrambled
+     * (TIA-102.BBAD-A 4.10), so only a PDU that arrived unscrambled is checked.  This channel's color code is from a
+     * network status broadcast on the channel, or else from the scramble parameters the channel was started with.
+     * While neither is known, no color code is rejected.
+     */
+    private boolean isOtherColorCode(MacMessage message, Identifier colorCode)
+    {
+        DataUnitID duid = message.getDataUnitID();
+
+        if(duid != DataUnitID.UNSCRAMBLED_FACCH && duid != DataUnitID.UNSCRAMBLED_SACCH)
+        {
+            return false;
+        }
+
+        int expected = mColorCode;
+
+        if(expected == 0 && mChannel.getDecodeConfiguration() instanceof DecodeConfigP25Phase2 config &&
+                config.getScrambleParameters() != null)
+        {
+            expected = config.getScrambleParameters().getNAC();
+        }
+
+        return expected != 0 && colorCode instanceof APCO25Nac nac && nac.getValue() != expected;
     }
 
     /**
@@ -1579,7 +1625,7 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processMacRelease(MacMessage message, MacStructure mac)
     {
-        if(mac instanceof MacRelease mr)
+        if(mac instanceof MacRelease mr && !isOtherColorCode(message, mr.getNac()))
         {
             mTrafficChannelManager.processP2TrafficCallEnd(getCurrentFrequency(), getTimeslot(), message.getTimestamp(), "MAC RELEASE: " + mac.toString());
             mTalkerAliasTracker.callEnded();
