@@ -1234,11 +1234,19 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processPushToTalk(MacMessage message, MacStructure mac)
     {
+        List<Identifier> identifiers = new ArrayList<>();
+
         for(Identifier identifier : mac.getIdentifiers())
         {
-            //Add to the identifier collection after filtering through the patch group manager
-            getIdentifierCollection().update(mPatchGroupManager.update(identifier, message.getTimestamp()));
+            //Filter through the patch group manager
+            identifiers.add(mPatchGroupManager.update(identifier, message.getTimestamp()));
         }
+
+        //The MAC_PTT names this transmission's group.  The previous call's target (eg a supergroup) can still be in the
+        //collection: the channel user in the MAC_HANGTIME after its MAC_END_PTT adds it back, or its MAC_END_PTT was
+        //missed.  It's replaced so that it doesn't stay this call's TO.
+        getIdentifierCollection().removeReplacedCallTarget(identifiers);
+        getIdentifierCollection().update(identifiers);
 
         mTalkerAliasTracker.callActivity(message.getTimestamp());
 
