@@ -1,0 +1,11 @@
+# Plumber (https://github.com/getplumber/plumber) configuration, read by .github/workflows/plumber.yml.
+# Overlays the built-in default rules and only changes what is listed here.
+version: "2.0"
+extends: plumber:default
+github:
+  controls:
+    githubActionMustComeFromAuthorizedSources:
+      enabled: true
+      # Used by the nightly workflow to upload the nightly release assets.
+      trustedGithubActions:
+        - softprops/action-gh-release
