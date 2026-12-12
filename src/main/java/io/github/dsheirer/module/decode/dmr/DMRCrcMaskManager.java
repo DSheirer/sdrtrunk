@@ -93,6 +93,25 @@ public class DMRCrcMaskManager
     }
 
     /**
+     * Indicates if the residual value is already accepted for this opcode, without recording an observation.  For
+     * embedded link control that BPTC corrected, so that a corrupted message can't teach the manager its residual.
+     * @param opcode of the link control message
+     * @param residual from the CRC-5 check
+     * @param timestamp of the message
+     * @return true if this value has been repeatedly seen for this opcode within the staleness time window.
+     */
+    public boolean isLearnedCRC5(int opcode, int residual, long timestamp)
+    {
+        if(mIgnoreCRCChecksums)
+        {
+            return true;
+        }
+
+        OpcodeMaskTracker tracker = opcode >= 0 ? mCrc5TrackerMap.get(opcode) : null;
+        return tracker != null && tracker.isLearned(residual, timestamp);
+    }
+
+    /**
      * Indicates if the residual value is commonly seen for this opcode.
      * @param opcode of the link control message
      * @param residual from the CRC-5 check
@@ -146,6 +165,19 @@ public class DMRCrcMaskManager
         public OpcodeMaskTracker(int mask, long timestamp)
         {
             mTrackerMap.put(mask, new MaskTracker(timestamp));
+        }
+
+        /**
+         * Indicates if the mask has been seen multiple times and recently, without recording an observation.
+         * @param mask to check
+         * @param timestamp of the message
+         * @return true if the mask is valid and was last seen within the staleness time window
+         */
+        public boolean isLearned(int mask, long timestamp)
+        {
+            MaskTracker tracker = mTrackerMap.get(mask);
+            return tracker != null && tracker.isValid() &&
+                Math.abs(timestamp - tracker.getLastUpdated()) <= CACHE_EJECTION_POLICY_TIME;
         }
 
         /**

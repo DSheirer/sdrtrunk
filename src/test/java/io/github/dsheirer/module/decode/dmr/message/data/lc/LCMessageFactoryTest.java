@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.dmr.message.data.lc;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.dmr.DMRCrcMaskManager;
+import io.github.dsheirer.module.decode.dmr.bptc.BPTCBase;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.FullLCMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.GroupVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaRasGroupVoiceChannelUser;
@@ -125,6 +126,18 @@ public class LCMessageFactoryTest
         }
 
         message.setInt(sum % 31, CHECKSUM_5);
+        return message;
+    }
+
+    /**
+     * 77-bit embedded full link control whose 5-bit checksum leaves the residual, as BPTC delivers it with the
+     * corrected bit count (BPTCBase.ERRORS_NOT_CORRECTED when BPTC can't correct it).
+     */
+    private static CorrectedBinaryMessage embeddedLc(int[] data, int residual, int correctedBitCount)
+    {
+        CorrectedBinaryMessage message = embeddedLc(data);
+        message.setInt(message.getInt(CHECKSUM_5) ^ residual, CHECKSUM_5);
+        message.setCorrectedBitCount(correctedBitCount);
         return message;
     }
 
@@ -245,5 +258,52 @@ public class LCMessageFactoryTest
         assertEquals(0x123456, flagged.getTargetRadio().getValue());
         assertEquals(0x789ABC, flagged.getSourceRadio().getValue());
         assertTrue(flagged.getServiceOptions().isEncrypted());
+    }
+
+    /**
+     * An alternate (ie RAS) embedded link control residual is learned from clean words, valid from its second sighting,
+     * and then also accepted on words that BPTC corrected, while it is recent.
+     */
+    @Test
+    public void cleanEmbeddedResidualIsLearned()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(false));
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 0), 0L, 0, false).isValid(),
+            "First sighting of an alternate residual should be invalid");
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 0), 1L, 0, false).isValid(),
+            "Second clean sighting of an alternate residual should be valid");
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 2), 2L, 0, false).isValid(),
+            "A learned residual should pass a word that BPTC corrected");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 6, 2), 3L, 0, false).isValid(),
+            "Another residual should not pass a word that BPTC corrected");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 2), 1L + 180_000L, 0, false).isValid(),
+            "A residual not seen for over 2 minutes should not pass a word that BPTC corrected");
+    }
+
+    /**
+     * Ignoring CRC checksums (ie RAS) accepts embedded link control with any residual, corrected or not.
+     */
+    @Test
+    public void ignoreCrcAcceptsCorrectedEmbeddedLinkControl()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(true));
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 0), 0L, 0, false).isValid());
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 2), 1L, 0, false).isValid());
+    }
+
+    /**
+     * Corrupted embedded link control, whether BPTC corrected it or couldn't, doesn't teach the mask manager its
+     * residual, so a repeated residual from corrupted words doesn't pass.
+     */
+    @Test
+    public void corruptedEmbeddedResidualIsNotLearned()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(false));
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 2), 0L, 0, false).isValid());
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, BPTCBase.ERRORS_NOT_CORRECTED), 1L, 0, false).isValid());
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 1), 2L, 0, false).isValid(),
+            "A residual seen only on corrupted words should not pass a corrected word");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 0), 3L, 0, false).isValid(),
+            "A residual seen only on corrupted words should not pass a clean word on its first sighting");
     }
 }

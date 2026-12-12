@@ -139,10 +139,18 @@ public class LCMessageFactory
                 //Check if the residual CRC check value is commonly seen for this opcode (ie RAS).
                 valid = mMaskManager.isValidRS12_9(opcode.getValue(), residual, timestamp);
             }
-            else
+            //The 5-bit checksum has only 32 residuals, so the residual of a corrupted embedded link control is likely to
+            //repeat, and would then teach the mask manager a random residual that passes later corrupted words.  Only
+            //learn from embedded link control that BPTC decoded with no corrections.
+            else if(message.getCorrectedBitCount() == 0)
             {
                 //Check if the residual CRC check value is commonly seen for this opcode (ie RAS).
                 valid = mMaskManager.isValidCRC5(opcode.getValue(), residual, timestamp);
+            }
+            else
+            {
+                //BPTC made corrections: accept a residual already learned for this opcode, without learning from it.
+                valid = mMaskManager.isLearnedCRC5(opcode.getValue(), residual, timestamp);
             }
         }
 
