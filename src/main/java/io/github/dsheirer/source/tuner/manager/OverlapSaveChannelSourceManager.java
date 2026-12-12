@@ -160,6 +160,12 @@ public class OverlapSaveChannelSourceManager extends ChannelSourceManager
 
             if(centerFrequency != mTunerController.getFrequency())
             {
+                //The channel needs a retune, which isn't allowed while the frequency is held
+                if(mTunerController.isFrequencyHeld())
+                {
+                    return null;
+                }
+
                 mTunerController.setFrequency(centerFrequency);
             }
 

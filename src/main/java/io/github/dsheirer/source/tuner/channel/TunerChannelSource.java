@@ -28,6 +28,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.TunerNoiseFloorEstimator;
 import io.github.dsheirer.source.tuner.frequency.ChannelFrequencyErrorManager;
 import io.github.dsheirer.source.tuner.frequency.TunerFrequencyErrorManager;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,6 +45,7 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
     private volatile long mStartTimestamp;
     private volatile String mTunerName;
     private volatile TunerNoiseFloorEstimator mNoiseFloorEstimator;
+    private volatile BooleanSupplier mChannelRotationHold;
 
     /**
      * Tuner Channel Source is a Digital Drop Channel (DDC) abstract class that defines the minimum functionality
@@ -168,6 +170,25 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
     public void setNoiseFloorEstimator(TunerNoiseFloorEstimator noiseFloorEstimator)
     {
         mNoiseFloorEstimator = noiseFloorEstimator;
+    }
+
+    /**
+     * Sets the supplier that indicates when the tuner that sources this channel holds frequency rotation, such as
+     * while the tuner's gain optimizer runs.
+     */
+    public void setChannelRotationHold(BooleanSupplier channelRotationHold)
+    {
+        mChannelRotationHold = channelRotationHold;
+    }
+
+    /**
+     * Indicates if the tuner that sources this channel holds frequency rotation, so that a multi-frequency channel
+     * stays on this channel's frequency and tuner.
+     */
+    public boolean isChannelRotationHeld()
+    {
+        BooleanSupplier hold = mChannelRotationHold;
+        return hold != null && hold.getAsBoolean();
     }
 
     public void setStartTimestamp(long timestamp)

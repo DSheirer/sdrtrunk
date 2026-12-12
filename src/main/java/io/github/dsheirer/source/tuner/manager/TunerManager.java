@@ -661,20 +661,22 @@ public class TunerManager implements IDiscoveredTunerStatusListener
                     {
                         try
                         {
-                            source = discoveredTuner.getTuner().getChannelSourceManager().getSource(tunerChannel,
-                                    channelSpecification, threadName);
+source = discoveredTuner.getTuner().getChannelSourceManager().getSource(tunerChannel,
+                                channelSpecification, threadName);
 
-                            if(source != null)
-                            {
-                                source.setTunerName(discoveredTuner.getTuner().getPreferredName());
-                                source.setNoiseFloorEstimator(discoveredTuner.getTuner().getTunerController()
-                                    .getNoiseFloorEstimator());
-                                return source;
-                            }
-                        }
-                        catch(Exception e)
+                        if(source != null)
                         {
-                            //Try next preferred tuner in list
+                            source.setTunerName(discoveredTuner.getTuner().getPreferredName());
+                            source.setNoiseFloorEstimator(discoveredTuner.getTuner().getTunerController()
+                                .getNoiseFloorEstimator());
+                            source.setChannelRotationHold(discoveredTuner.getTuner().getTunerController()
+                                ::isChannelRotationHeld);
+                            return source;
+                        }
+                    }
+                    catch(Exception e)
+                    {
+                        //Try next preferred tuner in list
                         }
                     }
                 }
@@ -708,6 +710,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener
                             source.setTunerName(discoveredTuner.getTuner().getPreferredName());
                             source.setNoiseFloorEstimator(discoveredTuner.getTuner().getTunerController()
                                 .getNoiseFloorEstimator());
+                            source.setChannelRotationHold(discoveredTuner.getTuner().getTunerController()
+                                ::isChannelRotationHeld);
                         }
                     }
                     catch(Exception e)

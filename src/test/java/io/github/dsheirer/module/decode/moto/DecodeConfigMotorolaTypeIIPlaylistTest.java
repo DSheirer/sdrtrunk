@@ -30,7 +30,7 @@ import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
-import io.github.dsheirer.playlist.PlaylistManager;
+import io.github.dsheirer.playlist.PlaylistCodec;
 import io.github.dsheirer.playlist.PlaylistV2;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,8 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests that a Motorola Type II channel configuration is saved to a playlist and loaded from it, with the object
- * mappers that PlaylistManager uses.
+ * Tests that a Motorola Type II channel configuration is saved to a playlist file and loaded from it, then stored as
+ * a database playlist item and read back, as the playlist store does.
  */
 class DecodeConfigMotorolaTypeIIPlaylistTest
 {
@@ -62,10 +62,14 @@ class DecodeConfigMotorolaTypeIIPlaylistTest
 
     private static DecodeConfigMotorolaTypeII load(Path path) throws Exception
     {
-        assertTrue(PlaylistManager.isPlaylist(path));
+        assertTrue(PlaylistCodec.isPlaylist(path));
         PlaylistV2 playlist = mapper(true).readValue(path.toFile(), PlaylistV2.class);
         assertEquals(1, playlist.getChannels().size());
-        return assertInstanceOf(DecodeConfigMotorolaTypeII.class, playlist.getChannels().get(0).getDecodeConfiguration());
+
+        //Database playlist item round trip
+        PlaylistV2 stored = PlaylistCodec.fromItems(PlaylistCodec.toItems(playlist), 1);
+        assertEquals(1, stored.getChannels().size());
+        return assertInstanceOf(DecodeConfigMotorolaTypeII.class, stored.getChannels().get(0).getDecodeConfiguration());
     }
 
     @Test

@@ -32,6 +32,8 @@ import io.github.dsheirer.bladerf.Feature;
 import io.github.dsheirer.bladerf.GainMode;
 import io.github.dsheirer.bladerf.GainModeInfo;
 import io.github.dsheirer.bladerf.Range;
+import io.github.dsheirer.bladerf.RxFir;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.bladerf.SampleBuffer;
 import io.github.dsheirer.bladerf.SampleFormat;
 import io.github.dsheirer.bladerf.StreamConfig;
@@ -100,6 +102,7 @@ public class BladeRfTunerController extends TunerController
     private ScheduledFuture<?> mStreamCheck;
     private List<BladeRfSampleRate> mSampleRates = List.of();
     private BladeRfSampleRate mSampleRate;
+    private volatile RxFir mRxFir;
     private boolean mOversampled;
     private List<GainModeInfo> mGainModes = List.of();
     private Range mGainRange;
@@ -513,14 +516,22 @@ public class BladeRfTunerController extends TunerController
                         }
                     }
 
+                    if(!rate.isOversampled())
+                    {
+                        reduceRxFirDecimation(rate);
+                    }
+
                     mDevice.setSampleRate(CHANNEL, rate.getRate());
 
                     if(rate.isOversampled())
                     {
+                        //Oversample mode manages the AD9361 clock chain, so the FIR is left as it is
+                        mRxFir = null;
                         setUsableBandwidthPercentage(getOversampleUsableBandwidthPercentage(rate));
                     }
                     else
                     {
+                        applyRxFir(rate);
                         long requested = (long)(rate.getRate() * MAXIMUM_USABLE_BANDWIDTH_PERCENT);
                         long bandwidth = mDevice.setBandwidth(CHANNEL, requested);
                         setUsableBandwidthPercentage(Math.min(MAXIMUM_USABLE_BANDWIDTH_PERCENT,
@@ -548,6 +559,117 @@ public class BladeRfTunerController extends TunerController
         {
             getLock().unlock();
         }
+    }
+
+    /**
+     * AD9361 RX FIR decimation for a sample rate that isn't oversampled.
+     *
+     * The AD9361 sigma-delta ADC shapes its quantization noise toward high frequencies.  With the default DEC1 FIR, the
+     * ADC clock is low enough that the shaped noise rises into the band edges: measured on a bladeRF 2.0 micro at 0 dB
+     * gain, the edges of the usable bandwidth were 15-21 dB above the center from 5 to 61.44 MHz.  DEC2 doubles the ADC
+     * clock and cuts that to 2-6 dB (8-11 dB at 45-50 MHz), which gives a channel at the edge its best SNR at a lower
+     * gain: +5 dB at the edge of 10 MHz and +8 dB at the edge of 50 MHz at 10 dB gain, with the same SNR in the middle
+     * of the band and 2-6 dB more headroom.  At 55 MHz and above, DEC2 raised the noise across the band by about 20 dB,
+     * so those rates keep DEC1.  libbladeRF uses DEC4 below 2.5 MHz and rejects the other filters there.  DEC4 also
+     * flattens the edges, but costs about 7 dB more headroom than DEC2 and is worse at 45 MHz and above.
+     *
+     * @param rate that isn't oversampled
+     * @return FIR to use
+     */
+    static RxFir getRxFir(BladeRfSampleRate rate)
+    {
+        if(rate.getRate() < BladeRfSampleRate.RATE_2_5.getRate())
+        {
+            return RxFir.DEC4;
+        }
+        else if(rate.getRate() >= BladeRfSampleRate.RATE_5_0.getRate() &&
+            rate.getRate() <= BladeRfSampleRate.RATE_50_0.getRate())
+        {
+            return RxFir.DEC2;
+        }
+
+        return RxFir.DEC1;
+    }
+
+    /**
+     * Applies the RX FIR for the sample rate, and the sample rate again so that the AD9361 clock chain is set up for
+     * the FIR.  The FIR setting persists across sample rate changes, so it's set for every rate.  A failure is logged
+     * and leaves the FIR that libbladeRF chose, e.g. on a bladeRF 1.0, which doesn't have the AD9361.  The sample
+     * stream must be stopped.
+     * @param rate that is set and isn't oversampled
+     */
+    private void applyRxFir(BladeRfSampleRate rate)
+    {
+        RxFir fir = getRxFir(rate);
+
+        try
+        {
+            if(mDevice.rxFir() != fir)
+            {
+                mDevice.setRxFir(fir);
+                mDevice.setSampleRate(CHANNEL, rate.getRate());
+            }
+        }
+        catch(BladeRfException e)
+        {
+            mLog.warn("Couldn't set the bladeRF RX FIR to " + fir + " for sample rate " + rate + " - " + e.getMessage());
+        }
+
+        try
+        {
+            mRxFir = mDevice.rxFir();
+        }
+        catch(BladeRfException e)
+        {
+            mRxFir = null;
+        }
+    }
+
+    /**
+     * Before a sample rate change, switches to the new rate's FIR when it decimates less than the current FIR, so that
+     * the AD9361 never runs the new rate with too much decimation.  Changing from 50 MHz with DEC2 to 55 MHz and then
+     * to DEC1 briefly ran 55 MHz with DEC2, which intermittently stopped the sample stream with a USB transfer timeout.
+     * A FIR that decimates more is applied after the rate change by applyRxFir().  The FIR can be rejected at the
+     * current rate, e.g. DEC2 at 1.25 MHz, and is then applied after the rate change.  The sample stream must be
+     * stopped.
+     * @param rate that will be set and isn't oversampled
+     */
+    private void reduceRxFirDecimation(BladeRfSampleRate rate)
+    {
+        RxFir fir = getRxFir(rate);
+
+        try
+        {
+            if(getDecimation(fir) < getDecimation(mDevice.rxFir()))
+            {
+                mDevice.setRxFir(fir);
+            }
+        }
+        catch(BladeRfException e)
+        {
+            mLog.debug("bladeRF RX FIR " + fir + " not accepted before the change to " + rate + " - " + e.getMessage());
+        }
+    }
+
+    /**
+     * Decimation of an RX FIR setting: 1 for bypass, DEC1 and custom.
+     */
+    static int getDecimation(RxFir fir)
+    {
+        return switch(fir)
+        {
+            case DEC2 -> 2;
+            case DEC4 -> 4;
+            default -> 1;
+        };
+    }
+
+    /**
+     * AD9361 RX FIR that is in use, or null if unknown.
+     */
+    public RxFir getRxFir()
+    {
+        return mRxFir;
     }
 
     /**
@@ -607,6 +729,86 @@ public class BladeRfTunerController extends TunerController
     public long getMaximumTunableFrequency()
     {
         return mMaximumTunableFrequency;
+    }
+
+    /**
+     * Current gain mode.
+     */
+    public GainMode getGainMode()
+    {
+        return mGainMode;
+    }
+
+    /**
+     * Current manual gain in dB, which applies in manual gain mode.
+     */
+    public int getGain()
+    {
+        return mGain;
+    }
+
+    /**
+     * Gain ladder of the manual gain range in 1 dB steps, or null until the tuner is started and the range is known.
+     * The ladder switches the gain mode to manual.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        Range range = mGainRange;
+
+        if(range == null || range.max() <= range.min() || !isSupported(GainMode.MANUAL))
+        {
+            return null;
+        }
+
+        int minimum = (int)range.min();
+        int maximum = (int)range.max();
+
+        return new GainLadder()
+        {
+            private GainMode mSavedMode;
+            private int mSavedGain;
+
+            @Override
+            public int getStepCount()
+            {
+                return maximum - minimum + 1;
+            }
+
+            @Override
+            public int getStep()
+            {
+                return Math.clamp(mGain - minimum, 0, getStepCount() - 1);
+            }
+
+            @Override
+            public void setStep(int step) throws SourceException
+            {
+                setGain(minimum + step);
+            }
+
+            @Override
+            public String getStepLabel(int step)
+            {
+                return (minimum + step) + " dB";
+            }
+
+            @Override
+            public void prepare() throws SourceException
+            {
+                mSavedMode = mGainMode;
+                mSavedGain = mGain;
+                setGain(Math.clamp(mGain, minimum, maximum));
+                setGainMode(GainMode.MANUAL);
+            }
+
+            @Override
+            public void restore() throws SourceException
+            {
+                setGain(mSavedGain);
+                setGainMode(mSavedMode);
+            }
+        };
     }
 
     /**

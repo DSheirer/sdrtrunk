@@ -30,6 +30,8 @@ import io.github.dsheirer.source.tuner.Tuner;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerEvent;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
+import io.github.dsheirer.source.tuner.gain.GainOptimizer;
 import io.github.dsheirer.source.tuner.manager.DiscoveredTuner;
 import io.github.dsheirer.source.tuner.manager.IDiscoveredTunerStatusListener;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
@@ -105,6 +107,12 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
     private ToggleButton mRecordButton;
     private Button mRestartTunerButton;
     private Label mRecordingStatusLabel;
+
+    //Gain optimization
+    private TunerSection mGainSection;
+    private Button mOptimizeGainButton;
+    private Label mOptimizeGainStatusLabel;
+    private GainOptimizer mGainOptimizer;
 
     //Sections
     private final VBox mSections = new VBox();
@@ -414,10 +422,152 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
             }
 
             tunerStatusUpdated();
+            updateOptimizeGainButton();
         }
         finally
         {
             setLoading(false);
+        }
+    }
+
+    /**
+     * Adds the gain optimization button and status below the rows of the gain section.  Implementations that support
+     * gain optimization call this and override {@link #saveOptimizedGain()}.
+     * @param gainSection whose rows are disabled while the optimization runs
+     */
+    protected void addOptimizeGainRow(TunerSection gainSection)
+    {
+        mGainSection = gainSection;
+        mOptimizeGainButton = new Button("Optimize Gain");
+        mOptimizeGainButton.setTooltip(new Tooltip("Steps through the manual gain and chooses the lowest gain that " +
+            "gives the channels that are active on this tuner their best signal to noise ratio, without overloading " +
+            "the tuner.  Start a channel first, such as a control channel.  Takes up to about a minute and decoding " +
+            "can be disrupted while it runs."));
+        mOptimizeGainButton.setOnAction(e -> optimizeGain());
+        mOptimizeGainStatusLabel = new Label();
+        mOptimizeGainStatusLabel.getStyleClass().add("tuner-value-label");
+        mOptimizeGainStatusLabel.setWrapText(true);
+        HBox row = new HBox(mOptimizeGainButton, mOptimizeGainStatusLabel);
+        row.getStyleClass().add("tuner-flow-row");
+        row.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(mOptimizeGainStatusLabel, Priority.ALWAYS);
+        gainSection.addFooter(row);
+        updateOptimizeGainButton();
+    }
+
+    /**
+     * Saves the tuner's current gain, which the gain optimizer chose, to the tuner configuration.  Invoked on the
+     * JavaFX thread, also when this editor was disposed while the optimization ran, so implementations should only
+     * use the tuner controller and the configuration, not this editor's controls.  The editor then refreshes its
+     * controls from the configuration.
+     */
+    protected void saveOptimizedGain()
+    {
+    }
+
+    /**
+     * Indicates if a gain optimization is running.
+     */
+    protected boolean isOptimizingGain()
+    {
+        return mGainOptimizer != null;
+    }
+
+    private void updateOptimizeGainButton()
+    {
+        if(mOptimizeGainButton != null)
+        {
+            boolean available = hasTuner() && getTuner().getTunerController().getGainLadder() != null;
+            mOptimizeGainButton.setDisable(!available && mGainOptimizer == null);
+            mOptimizeGainButton.setText(mGainOptimizer != null ? "Cancel" : "Optimize Gain");
+        }
+    }
+
+    /**
+     * Starts the gain optimization, or cancels it when it's running.
+     */
+    private void optimizeGain()
+    {
+        if(mGainOptimizer != null)
+        {
+            mGainOptimizer.cancel();
+            mOptimizeGainStatusLabel.setText("Cancelling ...");
+            return;
+        }
+
+        GainLadder ladder = hasTuner() ? getTuner().getTunerController().getGainLadder() : null;
+
+        if(ladder == null)
+        {
+            return;
+        }
+
+        Tuner tuner = getTuner();
+        GainOptimizer optimizer = new GainOptimizer(ladder, tuner.getTunerController().getNoiseFloorEstimator(),
+            () -> tuner.getChannelSourceManager().getTunerChannels(),
+            message -> runOnFxThread(() -> {
+                if(mGainOptimizer != null)
+                {
+                    mOptimizeGainStatusLabel.setText(message);
+                }
+            }));
+        mGainOptimizer = optimizer;
+        mGainSection.setRowsDisabled(true);
+        mOptimizeGainStatusLabel.setText("Measuring ...");
+        updateOptimizeGainButton();
+
+        ThreadPool.CACHED.submit(() -> {
+            //Keep multi-frequency channels on their current frequency, since their decoders can lose sync at low gain
+            //steps, which would rotate them away from the frequency being measured.
+            TunerController controller = tuner.getTunerController();
+            controller.setChannelRotationHeld(true);
+            //Keep the center frequency, since a retune for a new channel invalidates the noise floor estimates
+            controller.setFrequencyHeld(true);
+            GainOptimizer.Result result;
+
+            try
+            {
+                result = optimizer.run();
+            }
+            finally
+            {
+                controller.setFrequencyHeld(false);
+                controller.setChannelRotationHeld(false);
+            }
+
+            GainOptimizer.Result finished = result;
+            Platform.runLater(() -> gainOptimizationFinished(optimizer, finished));
+        });
+    }
+
+    /**
+     * Saves the optimized gain and restores the gain controls.  Runs on the JavaFX thread, also after this editor was
+     * disposed, so that the chosen gain is saved.
+     */
+    private void gainOptimizationFinished(GainOptimizer optimizer, GainOptimizer.Result result)
+    {
+        if(result.status() == GainOptimizer.Status.OPTIMIZED)
+        {
+            saveOptimizedGain();
+        }
+
+        if(mGainOptimizer == optimizer)
+        {
+            mGainOptimizer = null;
+        }
+
+        if(isDisposed())
+        {
+            return;
+        }
+
+        mGainSection.setRowsDisabled(false);
+        refresh();
+        mOptimizeGainStatusLabel.setText(result.message());
+
+        if(result.status() == GainOptimizer.Status.FAILED)
+        {
+            showMessage("Optimize Gain", result.message());
         }
     }
 
@@ -1288,6 +1438,8 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
                     setLoading(wasLoading);
                 }
             });
+            //Changed through the web API: reload the controls, so a later edit here doesn't write back old values
+            case UPDATE_CONFIGURATION -> runOnFxThread(this::refresh);
             case UPDATE_LOCK_STATE -> runOnFxThread(() -> {
                 if(hasTuner())
                 {
@@ -1303,6 +1455,12 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
      */
     public void dispose()
     {
+        if(mGainOptimizer != null)
+        {
+            //Restores the original gain.  The optimizer finishes on its own thread.
+            mGainOptimizer.cancel();
+        }
+
         turnOffRecorder();
         mDisposed = true;
         getFrequencyControl().removeListener(mFrequencyRequestListener);
