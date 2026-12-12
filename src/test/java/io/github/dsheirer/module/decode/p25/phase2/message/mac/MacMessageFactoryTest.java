@@ -21,11 +21,14 @@ package io.github.dsheirer.module.decode.p25.phase2.message.mac;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.edac.CRCP25;
+import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRelease;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
+import io.github.dsheirer.module.decode.p25.reference.ExtendedFunction;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -123,5 +126,28 @@ public class MacMessageFactoryTest
             messages.get(0).getMacStructure());
         assertEquals(0x654321, request.getTargetAddress().getValue());
         assertReleaseFollows(messages);
+    }
+
+    @Test
+    public void motorolaExtendedFunctionCommandIsOpcode0x84()
+    {
+        //Opcode 0x84, MFID 0x90, length 11, create supergroup (class 0x02, operand 0x00), supergroup 300, target 1000
+        List<MacMessage> messages = decode(new int[]{0x84, 0x90, 0x0B, 0x02, 0x00, 0x00, 0x01, 0x2C, 0x00, 0x03, 0xE8});
+        MotorolaGroupRegroupExtendedFunctionCommand command =
+            assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
+        assertEquals(MacOpcode.MOTOROLA_84_GROUP_REGROUP_EXTENDED_FUNCTION_COMMAND, command.getOpcode());
+        assertEquals(ExtendedFunction.GROUP_REGROUP_CREATE_SUPERGROUP, command.getExtendedFunction());
+        assertEquals(1000, command.getTargetAddress().getValue());
+        assertReleaseFollows(messages);
+    }
+
+    @Test
+    public void motorolaExtendedFunctionCommandSupergroupArgumentIsATalkgroup()
+    {
+        List<MacMessage> messages = decode(new int[]{0x84, 0x90, 0x0B, 0x02, 0x00, 0x00, 0x01, 0x2C, 0x00, 0x03, 0xE8});
+        MotorolaGroupRegroupExtendedFunctionCommand command =
+            assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
+        APCO25Talkgroup supergroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
+        assertEquals(300, supergroup.getValue());
     }
 }
