@@ -25,6 +25,7 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25ExplicitChannel;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
+import io.github.dsheirer.module.decode.p25.identifier.telephone.APCO25TelephoneNumber;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -121,7 +122,7 @@ public class TelephoneInterconnectVoiceChannelGrantUpdateExplicit extends MacStr
     {
         if(mTargetAddress == null)
         {
-            mTargetAddress = APCO25RadioIdentifier.createTo(getInt(TARGET_ADDRESS));
+            mTargetAddress = APCO25RadioIdentifier.createAny(getInt(TARGET_ADDRESS));
         }
 
         return mTargetAddress;
@@ -134,6 +135,7 @@ public class TelephoneInterconnectVoiceChannelGrantUpdateExplicit extends MacStr
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTargetAddress());
+            mIdentifiers.add(APCO25TelephoneNumber.createInterconnectTo());
             mIdentifiers.add(getChannel());
         }
 

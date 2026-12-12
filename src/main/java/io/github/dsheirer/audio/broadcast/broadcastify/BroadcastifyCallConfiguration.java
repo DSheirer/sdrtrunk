@@ -47,6 +47,7 @@ public class BroadcastifyCallConfiguration extends BroadcastConfiguration
     private BooleanProperty mTestEnabled= new SimpleBooleanProperty(false);
     private IntegerProperty mTestInterval = new SimpleIntegerProperty(15);
     private BooleanProperty mHealthReports = new SimpleBooleanProperty(true);
+    private BooleanProperty mIncludeTelephoneInterconnect = new SimpleBooleanProperty(false);
 
     /**
      * Constructor for faster jackson
@@ -209,12 +210,33 @@ public class BroadcastifyCallConfiguration extends BroadcastConfiguration
         return null;
     }
 
+    /**
+     * Upload telephone interconnect calls.  Off by default: these calls have no talkgroup to upload them under (their
+     * TO is the telephone side of the call, "TEL:").
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "include_telephone_interconnect")
+    public boolean isIncludeTelephoneInterconnect()
+    {
+        return mIncludeTelephoneInterconnect.get();
+    }
+
+    public void setIncludeTelephoneInterconnect(boolean include)
+    {
+        mIncludeTelephoneInterconnect.set(include);
+    }
+
+    public BooleanProperty includeTelephoneInterconnectProperty()
+    {
+        return mIncludeTelephoneInterconnect;
+    }
+
     @Override
     public BroadcastConfiguration copyOf()
     {
         BroadcastifyCallConfiguration copy = new BroadcastifyCallConfiguration();
         copy.setSystemID(getSystemID());
         copy.setHealthReports(isHealthReports());
+        copy.setIncludeTelephoneInterconnect(isIncludeTelephoneInterconnect());
         return copy;
     }
 }

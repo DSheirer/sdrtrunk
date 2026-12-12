@@ -58,6 +58,7 @@ public class ChannelMetadata implements Listener<IdentifierUpdateNotification>, 
     private DecoderLogicalChannelNameIdentifier mDecoderLogicalChannelNameIdentifier;
     private DecoderTypeConfigurationIdentifier mDecoderTypeConfigurationIdentifier;
     private Identifier mFromIdentifier;
+    private Identifier mAnyRadioIdentifier;
     private List<Alias> mFromIdentifierAliases;
     private Identifier mTalkerAliasIdentifier;
     private Identifier mToIdentifier;
@@ -494,7 +495,8 @@ public class ChannelMetadata implements Listener<IdentifierUpdateNotification>, 
                     }
                     else
                     {
-                        mFromIdentifier = update.isAdd() ? identifier : null;
+                        //Without a FROM radio, a radio with role ANY (eg telephone interconnect) shows as FROM
+                        mFromIdentifier = update.isAdd() ? identifier : mAnyRadioIdentifier;
 
                         if(mAliasList != null && mFromIdentifier != null)
                         {
@@ -507,6 +509,50 @@ public class ChannelMetadata implements Listener<IdentifierUpdateNotification>, 
                     }
 
                     broadcastUpdate(ChannelMetadataField.USER_FROM);
+                }
+                //A radio whose role isn't known (eg telephone interconnect "Source/Target Address") shows as FROM
+                //when there is no FROM radio.
+                else if(identifier.getRole() == Role.ANY && identifier.getForm() == Form.RADIO)
+                {
+                    boolean changed = false;
+
+                    if(update.isAdd())
+                    {
+                        mAnyRadioIdentifier = identifier;
+
+                        if(mFromIdentifier == null || mFromIdentifier.getRole() == Role.ANY)
+                        {
+                            mFromIdentifier = identifier;
+                            changed = true;
+                        }
+                    }
+                    else if(update.isRemove())
+                    {
+                        if(identifier.equals(mAnyRadioIdentifier))
+                        {
+                            mAnyRadioIdentifier = null;
+                        }
+
+                        if(identifier.equals(mFromIdentifier))
+                        {
+                            mFromIdentifier = null;
+                            changed = true;
+                        }
+                    }
+
+                    if(changed)
+                    {
+                        if(mAliasList != null && mFromIdentifier != null)
+                        {
+                            mFromIdentifierAliases = mAliasList.getAliases(mFromIdentifier);
+                        }
+                        else
+                        {
+                            mFromIdentifierAliases = Collections.EMPTY_LIST;
+                        }
+
+                        broadcastUpdate(ChannelMetadataField.USER_FROM);
+                    }
                 }
                 else if(identifier.getRole() == Role.TO)
                 {

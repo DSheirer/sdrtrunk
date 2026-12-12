@@ -195,6 +195,15 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
     @Override
     public void receive(AudioRecording audioRecording)
     {
+        //A telephone interconnect call has no talkgroup to upload it under
+        if(audioRecording != null && !getBroadcastConfiguration().isIncludeTelephoneInterconnect() &&
+            audioRecording.getIdentifierCollection().isTelephoneInterconnect())
+        {
+            audioRecording.setStatus(this, StreamStatus.SUPPRESSED, "Telephone interconnect call - Upload " +
+                "Telephone Interconnect is off (stream settings)");
+            return;
+        }
+
         audioRecording.setStatus(this, StreamStatus.PENDING, getBroadcastState() != BroadcastState.CONNECTED ?
             "Waiting for the stream to connect (" + getBroadcastState() + ")" : null);
         mAudioRecordingQueue.offer(audioRecording);
@@ -461,6 +470,14 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
             {
                 return ((RadioIdentifier)identifier).getValue().toString();
             }
+        }
+
+        //A telephone interconnect call's radio has role ANY ("Source/Target Address")
+        Identifier any = audioRecording.getIdentifierCollection().getIdentifier(IdentifierClass.USER, Form.RADIO, Role.ANY);
+
+        if(any instanceof RadioIdentifier radioIdentifier)
+        {
+            return radioIdentifier.getValue().toString();
         }
 
         return "0";

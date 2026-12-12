@@ -328,8 +328,20 @@ public class EventManager implements Listener<IDecodeEvent>
         }
 
         StringBuilder sb = new StringBuilder();
+        List<Identifier> identifiers = new ArrayList<>(collection.getIdentifiers(role));
 
-        for(Identifier identifier: collection.getIdentifiers(role))
+        //A radio whose role isn't known (eg telephone interconnect "Source/Target Address") shows as FROM
+        if(role == Role.FROM && identifiers.isEmpty())
+        {
+            Identifier any = collection.getIdentifier(IdentifierClass.USER, Form.RADIO, Role.ANY);
+
+            if(any != null)
+            {
+                identifiers.add(any);
+            }
+        }
+
+        for(Identifier identifier: identifiers)
         {
             if(identifier.getForm() == Form.TALKER_ALIAS)
             {

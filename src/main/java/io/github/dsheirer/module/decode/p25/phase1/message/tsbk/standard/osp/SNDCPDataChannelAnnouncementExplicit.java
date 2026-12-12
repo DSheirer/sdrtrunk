@@ -61,7 +61,10 @@ public class SNDCPDataChannelAnnouncementExplicit extends OSPMessage implements 
     {
         StringBuilder sb = new StringBuilder();
         sb.append(getMessageStub());
-        sb.append(" CHAN:").append(getChannel());
+        if(isAutonomousAccess())
+        {
+            sb.append(" CHAN:").append(getChannel());
+        }
         if(isAutonomousAccess() && isRequestedAccess())
         {
             sb.append(" AUTONOMOUS/REQUESTED-ACCESS");
@@ -74,8 +77,11 @@ public class SNDCPDataChannelAnnouncementExplicit extends OSPMessage implements 
         {
             sb.append(" REQUESTED-ACCESS");
         }
+        else
+        {
+            sb.append(" DATA SERVICE NOT AVAILABLE");
+        }
         sb.append(" DAC:").append(getDataAccessControl());
-        sb.append(" **:").append(getMessage().getInt(DATA_SERVICE_OPTIONS));
         sb.append(" SERVICE OPTIONS:").append(getServiceOptions());
         return sb.toString();
     }
@@ -141,7 +147,12 @@ public class SNDCPDataChannelAnnouncementExplicit extends OSPMessage implements 
         if(mChannels == null)
         {
             mChannels = new ArrayList<>();
-            mChannels.add(getChannel());
+
+            //Channel fields are only valid when the AA bit is set (TIA-102.AABC-E 5.2.7)
+            if(isAutonomousAccess())
+            {
+                mChannels.add(getChannel());
+            }
         }
 
         return mChannels;

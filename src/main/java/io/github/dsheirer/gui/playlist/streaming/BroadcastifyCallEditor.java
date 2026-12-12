@@ -52,6 +52,7 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
     private GridPane mEditorPane;
     private ToggleSwitch mTestEnabledToggleSwitch;
     private ToggleSwitch mHealthReportsToggleSwitch;
+    private ToggleSwitch mIncludeInterconnectToggleSwitch;
     private IntegerTextField mTestIntervalTextField;
 
     /**
@@ -75,6 +76,7 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
         getTestEnabledToggleSwitch().setDisable(item == null);
         getTestIntervalTextField().setDisable(item == null);
         getHealthReportsToggleSwitch().setDisable(item == null);
+        getIncludeInterconnectToggleSwitch().setDisable(item == null);
 
         if(item != null)
         {
@@ -85,6 +87,7 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
             getTestEnabledToggleSwitch().setSelected(item.isTestEnabled());
             getTestIntervalTextField().set(item.getTestInterval());
             getHealthReportsToggleSwitch().setSelected(item.isHealthReports());
+            getIncludeInterconnectToggleSwitch().setSelected(item.isIncludeTelephoneInterconnect());
         }
         else
         {
@@ -95,6 +98,7 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
             getTestEnabledToggleSwitch().setSelected(false);
             getTestIntervalTextField().set(15);
             getHealthReportsToggleSwitch().setSelected(true);
+            getIncludeInterconnectToggleSwitch().setSelected(false);
         }
 
         modifiedProperty().set(false);
@@ -118,6 +122,7 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
             getItem().setTestEnabled(getTestEnabledToggleSwitch().isSelected());
             getItem().setTestInterval(getTestIntervalTextField().get());
             getItem().setHealthReports(getHealthReportsToggleSwitch().isSelected());
+            getItem().setIncludeTelephoneInterconnect(getIncludeInterconnectToggleSwitch().isSelected());
         }
 
         super.save();
@@ -230,6 +235,16 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
             GridPane.setConstraints(getHealthReportsToggleSwitch(), 1, row);
             mEditorPane.getChildren().add(getHealthReportsToggleSwitch());
 
+            Label includeInterconnectLabel = new Label("Upload Telephone Interconnect");
+            includeInterconnectLabel.setLabelFor(getIncludeInterconnectToggleSwitch());
+            includeInterconnectLabel.setTooltip(getIncludeInterconnectTooltip());
+            GridPane.setHalignment(includeInterconnectLabel, HPos.RIGHT);
+            GridPane.setConstraints(includeInterconnectLabel, 0, ++row);
+            mEditorPane.getChildren().add(includeInterconnectLabel);
+
+            GridPane.setConstraints(getIncludeInterconnectToggleSwitch(), 1, row);
+            mEditorPane.getChildren().add(getIncludeInterconnectToggleSwitch());
+
             GridPane.setConstraints(getTestButton(), 1, ++row);
             mEditorPane.getChildren().add(getTestButton());
         }
@@ -296,6 +311,29 @@ public class BroadcastifyCallEditor extends AbstractBroadcastEditor<Broadcastify
         }
 
         return mTestEnabledToggleSwitch;
+    }
+
+    private ToggleSwitch getIncludeInterconnectToggleSwitch()
+    {
+        if(mIncludeInterconnectToggleSwitch == null)
+        {
+            mIncludeInterconnectToggleSwitch = new AccessibleToggleSwitch();
+            mIncludeInterconnectToggleSwitch.setDisable(true);
+            mIncludeInterconnectToggleSwitch.setTooltip(getIncludeInterconnectTooltip());
+            mIncludeInterconnectToggleSwitch.selectedProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mIncludeInterconnectToggleSwitch;
+    }
+
+    private static Tooltip getIncludeInterconnectTooltip()
+    {
+        Tooltip tooltip = new Tooltip("Upload telephone interconnect calls (a radio talking to a telephone). They have " +
+            "no talkgroup, so they are uploaded with talkgroup 0 and the radio as the source. Off by default.");
+        tooltip.setWrapText(true);
+        tooltip.setMaxWidth(420);
+        return tooltip;
     }
 
     private ToggleSwitch getHealthReportsToggleSwitch()

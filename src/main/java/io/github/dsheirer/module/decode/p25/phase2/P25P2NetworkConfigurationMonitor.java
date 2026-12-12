@@ -174,7 +174,8 @@ public class P25P2NetworkConfigurationMonitor
             case PHASE1_D6_SNDCP_DATA_CHANNEL_ANNOUNCEMENT:
                 if(mac instanceof SNDCPDataChannelAnnouncement s)
                 {
-                    mSNDCPDataChannelAnnouncement = s;
+                    //Channel fields are only valid when the AA bit is set
+                    mSNDCPDataChannelAnnouncement = s.isAutonomousAccess() ? s : null;
                 }
                 break;
             case PHASE1_E9_SECONDARY_CONTROL_CHANNEL_BROADCAST_EXPLICIT:

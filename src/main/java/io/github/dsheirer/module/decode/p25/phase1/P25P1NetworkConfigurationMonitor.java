@@ -174,7 +174,10 @@ public class P25P1NetworkConfigurationMonitor
             case OSP_SNDCP_DATA_CHANNEL_ANNOUNCEMENT_EXPLICIT:
                 if(tsbk instanceof SNDCPDataChannelAnnouncementExplicit)
                 {
-                    mSNDCPDataChannel = (SNDCPDataChannelAnnouncementExplicit)tsbk;
+                    SNDCPDataChannelAnnouncementExplicit sndcp = (SNDCPDataChannelAnnouncementExplicit)tsbk;
+
+                    //Channel fields are only valid when the AA bit is set
+                    mSNDCPDataChannel = sndcp.isAutonomousAccess() ? sndcp : null;
                 }
                 break;
             case MOTOROLA_OSP_BASE_STATION_ID:

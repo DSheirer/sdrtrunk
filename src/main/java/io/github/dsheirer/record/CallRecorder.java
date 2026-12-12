@@ -423,6 +423,12 @@ public class CallRecorder
 
             Identifier from = identifierCollection.getIdentifier(IdentifierClass.USER, Form.RADIO, Role.FROM);
 
+            //A telephone interconnect call's radio has role ANY ("Source/Target Address")
+            if(from == null && identifierCollection.getIdentifiers(Role.FROM).isEmpty())
+            {
+                from = identifierCollection.getIdentifier(IdentifierClass.USER, Form.RADIO, Role.ANY);
+            }
+
             if(from != null)
             {
                 appendPart(sb, "FROM_" + clean(from.toString()));
