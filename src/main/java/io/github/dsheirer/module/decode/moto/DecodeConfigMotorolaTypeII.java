@@ -39,6 +39,8 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     public static final int TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM = 1;
     public static final int TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM = 16;
     public static final AnalogDeemphasis ANALOG_DEEMPHASIS_DEFAULT = AnalogDeemphasis.US_150;
+    public static final int SITE_ANY = 0;
+    public static final int SITE_MAXIMUM = 64;
 
     private BandplanType mBandplanType = BandplanType.EIGHT_HUNDRED_REBANDED;
     private double mObtBaseFrequency;
@@ -46,6 +48,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     private int mObtOffset;
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
+    private int mSite = SITE_ANY;
 
     /**
      * Constructs an instance
@@ -129,6 +132,22 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     {
         mTrafficChannelPoolSize = Math.clamp(poolSize, TRAFFIC_CHANNEL_POOL_SIZE_MINIMUM,
             TRAFFIC_CHANNEL_POOL_SIZE_MAXIMUM);
+    }
+
+    /**
+     * Site number of the site that this channel is for, or SITE_ANY.  When it is set and the control channel
+     * announces another site, as happens when a neighboring site uses the same control channel frequency and is the
+     * one being received, the calls of that site are not followed.
+     */
+    @JacksonXmlProperty(isAttribute = false, localName = "site")
+    public int getSite()
+    {
+        return mSite;
+    }
+
+    public void setSite(int site)
+    {
+        mSite = Math.clamp(site, SITE_ANY, SITE_MAXIMUM);
     }
 
     /**

@@ -82,6 +82,7 @@ class DecodeConfigMotorolaTypeIIPlaylistTest
         config.setObtOffset(380);
         config.setTrafficChannelPoolSize(10);
         config.setAnalogDeemphasis(AnalogDeemphasis.US_300);
+        config.setSite(5);
 
         Path path = directory.resolve("playlist.xml");
         mapper(false).writeValue(path.toFile(), playlist(config));
@@ -93,6 +94,7 @@ class DecodeConfigMotorolaTypeIIPlaylistTest
         assertEquals(380, loaded.getObtOffset());
         assertEquals(10, loaded.getTrafficChannelPoolSize());
         assertEquals(AnalogDeemphasis.US_300, loaded.getAnalogDeemphasis());
+        assertEquals(5, loaded.getSite());
     }
 
     @Test
