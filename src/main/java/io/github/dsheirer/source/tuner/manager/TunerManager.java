@@ -641,34 +641,53 @@ public class TunerManager implements IDiscoveredTunerStatusListener
         if(tunerChannel != null && channelSpecification != null)
         {
             DiscoveredTuner discoveredTuner;
-
-            if(preferredTuner != null)
+            if(preferredTuner != null && !preferredTuner.isBlank())
             {
-                discoveredTuner = getDiscoveredTuner(preferredTuner);
+                boolean strict = preferredTuner.startsWith("STRICT:");
+                String tunerListRaw = strict ? preferredTuner.substring("STRICT:".length()) : preferredTuner;
+                String[] preferredNames = tunerListRaw.split(",");
 
-                if(discoveredTuner != null)
+                for(String rawName : preferredNames)
                 {
-                    try
+                    String candidateName = rawName.trim();
+                    if(candidateName.isEmpty())
                     {
-                        source = discoveredTuner.getTuner().getChannelSourceManager().getSource(tunerChannel,
-                                channelSpecification, threadName);
-
-                        if(source != null)
-                        {
-                            source.setTunerName(discoveredTuner.getTuner().getPreferredName());
-                            source.setNoiseFloorEstimator(discoveredTuner.getTuner().getTunerController()
-                                .getNoiseFloorEstimator());
-                            return source;
-                        }
+                        continue;
                     }
-                    catch(Exception e)
+
+                    discoveredTuner = getDiscoveredTuner(candidateName);
+
+                    if(discoveredTuner != null)
                     {
-                        //Fall through to logger below
+                        try
+                        {
+                            source = discoveredTuner.getTuner().getChannelSourceManager().getSource(tunerChannel,
+                                    channelSpecification, threadName);
+
+                            if(source != null)
+                            {
+                                source.setTunerName(discoveredTuner.getTuner().getPreferredName());
+                                source.setNoiseFloorEstimator(discoveredTuner.getTuner().getTunerController()
+                                    .getNoiseFloorEstimator());
+                                return source;
+                            }
+                        }
+                        catch(Exception e)
+                        {
+                            //Try next preferred tuner in list
+                        }
                     }
                 }
 
-                mLog.info("Unable to source channel [" + tunerChannel.getFrequency() + "] from preferred tuner [" +
-                        preferredTuner + "] - searching for another tuner");
+                if(strict)
+                {
+                    mLog.info("Unable to source channel [" + tunerChannel.getFrequency() + "] from strict tuner pool [" +
+                            tunerListRaw + "] - strict lock enabled, not searching other tuners");
+                    return null;
+                }
+
+                mLog.info("Unable to source channel [" + tunerChannel.getFrequency() + "] from preferred tuner(s) [" +
+                        tunerListRaw + "] - searching for another tuner");
             }
 
             Iterator<DiscoveredTuner> it = mDiscoveredTunerModel.getAvailableTuners().iterator();
