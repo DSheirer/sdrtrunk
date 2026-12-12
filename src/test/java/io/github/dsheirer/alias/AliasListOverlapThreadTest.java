@@ -153,25 +153,26 @@ public class AliasListOverlapThreadTest
     }
 
     /**
-     * A flag published from a processing thread is queued on the JavaFX thread.  If the JavaFX thread clears the flag
-     * before that queued publish runs, the publish must not set it back.
+     * The overlap flags of an alias list built on a processing thread are queued on the JavaFX thread.  If the JavaFX
+     * thread clears a flag before that queued publish runs, the publish must not set it back.
      */
     @Test
     public void queuedOverlapPublishDoesNotOverrideNewerState() throws Exception
     {
-        AliasList aliasList = new AliasList(LIST);
+        AliasModel model = new AliasModel();
         Alias first = alias("First", 400);
-        Alias second = alias("Second", 400);
+        Alias second = alias("Second", 400); //Overlaps First
+        onFxThread(() -> model.addAliases(List.of(first, second)));
 
-        //Keep the JavaFX thread busy so the processing thread's publishes queue up behind this task, which then
-        //removes the overlapping alias and clears the remaining alias' flag before those publishes run
-        CountDownLatch added = new CountDownLatch(1);
+        //Keep the JavaFX thread busy so the build's publish queues up behind this task, which then deletes the
+        //overlapping alias and clears the remaining alias' flag before that publish runs
+        CountDownLatch built = new CountDownLatch(1);
         CompletableFuture<Void> removed = new CompletableFuture<>();
         Platform.runLater(() -> {
             try
             {
-                added.await(10, TimeUnit.SECONDS);
-                aliasList.removeAlias(second);
+                built.await(10, TimeUnit.SECONDS);
+                model.removeAlias(second);
                 removed.complete(null);
             }
             catch(Throwable t)
@@ -180,16 +181,14 @@ public class AliasListOverlapThreadTest
             }
         });
 
-        CompletableFuture.runAsync(() -> {
-            aliasList.addAlias(first);
-            aliasList.addAlias(second); //Queues overlap = true for both
-        }).get(10, TimeUnit.SECONDS);
-        added.countDown();
+        //Build the alias list on a processing thread, like a channel starting up: queues overlap = true for both
+        CompletableFuture.supplyAsync(() -> model.getAliasList(LIST)).get(10, TimeUnit.SECONDS);
+        built.countDown();
         removed.get(10, TimeUnit.SECONDS);
 
         List<Boolean> overlap = new ArrayList<>();
         onFxThread(() -> overlap.add(first.getAliasIdentifiers().get(0).overlapProperty().get()));
-        assertEquals(List.of(false), overlap, "the overlap flag cleared by the removal stays cleared");
+        assertEquals(List.of(false), overlap, "the overlap flag cleared by the deletion stays cleared");
     }
 
     /**
