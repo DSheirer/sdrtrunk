@@ -22,24 +22,29 @@ package io.github.dsheirer.module.decode.dmr.message.data.csbk;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.edac.CRCDMR;
 import io.github.dsheirer.module.decode.dmr.message.data.SlotType;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.announcement.AnnounceWithdrawTSCC;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.grant.PrivateDataChannelGrant;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.standard.grant.TalkgroupDataChannelGrant;
 import io.github.dsheirer.module.decode.dmr.message.type.DataType;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Field layouts of the data channel grant CSBKs, from ETSI TS 102 361-4 V1.12.1 tables 7.13 and 7.15 (PD_GRANT,
- * TD_GRANT).
+ * Field layouts of the data channel grant CSBKs and the C_BCAST Announce/Withdraw TSCC CSBK, from
+ * ETSI TS 102 361-4 V1.12.1 tables 7.13 and 7.15 (PD_GRANT, TD_GRANT), table 7.20 (C_BCAST) and
+ * table 7.69 (Announce/Withdraw TSCC).
  */
 public class CSBKDataGrantAndTSCCFieldTest
 {
     private static final int CSBK_CRC_MASK = 0xA5A5;
     private static final int OPCODE_PRIVATE_DATA_GRANT = 0x33;
     private static final int OPCODE_TALKGROUP_DATA_GRANT = 0x34;
+    private static final int OPCODE_ANNOUNCEMENT = 0x28;
+    private static final int ANNOUNCEMENT_ANNOUNCE_WITHDRAW_TSCC = 0;
 
     /**
      * Creates a single block CSBK: LB = 1, PF = 0, opcode, FID = 0 (standard).
@@ -116,5 +121,43 @@ public class CSBKDataGrantAndTSCCFieldTest
         TalkgroupDataChannelGrant offset = assertInstanceOf(TalkgroupDataChannelGrant.class,
                 dataGrant(OPCODE_TALKGROUP_DATA_GRANT, false, true));
         assertFalse(offset.isHighRatePacketChannel());
+    }
+
+    /**
+     * Creates an Announce/Withdraw TSCC C_BCAST (tables 7.20 and 7.69) for two logical channels.
+     */
+    private static AnnounceWithdrawTSCC announceWithdraw(boolean withdraw1, boolean withdraw2)
+    {
+        CorrectedBinaryMessage message = csbk(OPCODE_ANNOUNCEMENT);
+        message.load(16, 5, ANNOUNCEMENT_ANNOUNCE_WITHDRAW_TSCC);
+        message.load(21, 4, 0);                     //Reserved
+        message.load(25, 4, 5);                     //Colour code CH_1
+        message.load(29, 4, 9);                     //Colour code CH_2
+        message.load(33, 1, withdraw1 ? 1 : 0);     //AW_FLAG1: 0 add, 1 withdraw
+        message.load(34, 1, withdraw2 ? 1 : 0);     //AW_FLAG2: 0 add, 1 withdraw
+        message.load(35, 1, 0);                     //Reg
+        message.load(36, 4, 0);                     //Backoff
+        message.load(40, 16, 0x1234);               //System Identity Code
+        message.load(56, 12, 0x011);                //BCAST_CH1
+        message.load(68, 12, 0x022);                //BCAST_CH2
+        return assertInstanceOf(AnnounceWithdrawTSCC.class, decode(message));
+    }
+
+    @Test
+    void announceWithdrawFlagZeroAddsAndOneWithdraws()
+    {
+        AnnounceWithdrawTSCC add = announceWithdraw(false, false);
+        assertTrue(add.isChannel1Add());
+        assertTrue(add.isChannel2Add());
+        assertEquals(5, add.getChannel1ColorCode());
+        assertEquals(9, add.getChannel2ColorCode());
+
+        AnnounceWithdrawTSCC mixed = announceWithdraw(true, false);
+        assertFalse(mixed.isChannel1Add());
+        assertTrue(mixed.isChannel2Add());
+
+        mixed = announceWithdraw(false, true);
+        assertTrue(mixed.isChannel1Add());
+        assertFalse(mixed.isChannel2Add());
     }
 }
