@@ -36,6 +36,8 @@ import io.github.dsheirer.identifier.alias.TalkerAliasTracker;
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.event.DecodeEvent;
+import io.github.dsheirer.module.decode.event.DecodeEventDuplicateDetector;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.decode.nxdn.identifier.NXDNTalkerAliasIdentifier;
@@ -105,6 +107,7 @@ public class NXDNDecoderState extends DecoderState
     private int mCallStartAudioCount = 0;
     private int mCallStartAudioRAN = -1;
     private final NXDNRanGate mRanGate;
+    private final DecodeEventDuplicateDetector mFromOnlyDuplicateDetector = new DecodeEventDuplicateDetector(true);
 
     /**
      * Constructs an instance
@@ -263,11 +266,18 @@ public class NXDNDecoderState extends DecoderState
     {
         MutableIdentifierCollection mic = getMutableIdentifierCollection(identifiers);
         mTrafficChannelManager.getTalkerAliasManager().enrichMutable(mic);
-        broadcast(NXDNDecodeEvent.builder(decodeEventType, timestamp)
+        DecodeEvent event = NXDNDecodeEvent.builder(decodeEventType, timestamp)
                 .channel(getCurrentChannel())
                 .details(details)
                 .identifiers(mic)
-                .build());
+                .build();
+
+        //The control channel repeats a message (eg registration response) several times: the shared duplicate check
+        //covers events with a TO identifier and this one covers events that only name the radio.
+        if(!mFromOnlyDuplicateDetector.isDuplicate(event, System.currentTimeMillis()))
+        {
+            broadcast(event);
+        }
     }
 
     /**
