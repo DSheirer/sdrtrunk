@@ -21,6 +21,8 @@ package io.github.dsheirer.module.decode.mpt1327;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +50,18 @@ public class MPT1327MessageProcessor implements Listener<CorrectedBinaryMessage>
         if(mMessageListener != null)
         {
             mMessageListener.receive(new MPT1327Message(message, mTimestampSupplier.getAsLong()));
+        }
+    }
+
+    /**
+     * Broadcasts a sync loss message for bits that weren't accounted for by a message.
+     * @param bits processed without a message
+     */
+    public void syncLoss(int bits)
+    {
+        if(mMessageListener != null)
+        {
+            mMessageListener.receive(new SyncLossMessage(mTimestampSupplier.getAsLong(), bits, Protocol.MPT1327));
         }
     }
 

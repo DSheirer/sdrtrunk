@@ -20,7 +20,6 @@
 package io.github.dsheirer.gui.viewer;
 
 import com.google.common.eventbus.EventBus;
-import io.github.dsheirer.bits.MessageFramer;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.map.ChannelMap;
@@ -34,6 +33,7 @@ import io.github.dsheirer.module.decode.config.DecodeConfigFMDemodulator;
 import io.github.dsheirer.module.decode.mpt1327.DecodeConfigMPT1327;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327Decoder;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327DecoderState;
+import io.github.dsheirer.module.decode.mpt1327.MPT1327MessageFramer;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327MessageProcessor;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327TrafficChannelManager;
 import io.github.dsheirer.module.decode.mpt1327.Sync;
@@ -48,9 +48,11 @@ import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
 import java.io.File;
 import java.nio.ByteBuffer;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.Region;
 
 /**
  * MPT-1327 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings.  A baseband
@@ -62,6 +64,7 @@ public class MPT1327Viewer extends RecordingViewer
     private static final double BIT_RATE = 1200.0;
     private ComboBox<Sync> mSyncComboBox;
     private ComboBox<Bandwidth> mBandwidthComboBox;
+    private CheckBox mSoftDecisionCheckBox;
     private IntegerTextField mFirstChannelTextField;
     private IntegerTextField mLastChannelTextField;
     private IntegerTextField mBaseFrequencyTextField;
@@ -74,17 +77,17 @@ public class MPT1327Viewer extends RecordingViewer
     {
         super("MPT-1327", Setting.VIEWER_MPT1327_LAST_DIRECTORY);
         loadChannelMap();
-        addSettings(new Label("Sync:"), getSyncComboBox(), new Label("Baseband Bandwidth:"), getBandwidthComboBox(),
-            new Label("Channel Map - First:"), getFirstChannelTextField(), new Label("Last:"),
-            getLastChannelTextField(), new Label("Base (Hz):"), getBaseFrequencyTextField(), new Label("Step (Hz):"),
-            getStepSizeTextField());
+        addSettings(label("Sync:"), getSyncComboBox(), label("Bandwidth:"), getBandwidthComboBox(),
+            getSoftDecisionCheckBox(), label("Channel Map:"), getFirstChannelTextField(), getLastChannelTextField(),
+            getBaseFrequencyTextField(), getStepSizeTextField());
     }
 
     @Override
     protected RecordingProcessor createProcessor(File file)
     {
         saveChannelMap();
-        return new Processor(file, getSyncComboBox().getValue(), getBandwidthComboBox().getValue(), getChannelMap());
+        return new Processor(file, getSyncComboBox().getValue(), getBandwidthComboBox().getValue(), getChannelMap(),
+            getSoftDecisionCheckBox().isSelected());
     }
 
     /**
@@ -152,9 +155,35 @@ public class MPT1327Viewer extends RecordingViewer
             mSyncComboBox = new ComboBox<>();
             mSyncComboBox.getItems().addAll(Sync.values());
             mSyncComboBox.setValue(Sync.NORMAL);
+            mSyncComboBox.setMinWidth(Region.USE_PREF_SIZE);
         }
 
         return mSyncComboBox;
+    }
+
+    /**
+     * Label that keeps its full width in the settings row.
+     */
+    private static Label label(String text)
+    {
+        Label label = new Label(text);
+        label.setMinWidth(Region.USE_PREF_SIZE);
+        return label;
+    }
+
+    private CheckBox getSoftDecisionCheckBox()
+    {
+        if(mSoftDecisionCheckBox == null)
+        {
+            mSoftDecisionCheckBox = new CheckBox("Soft Decision");
+            mSoftDecisionCheckBox.setSelected(true);
+            mSoftDecisionCheckBox.setMinWidth(Region.USE_PREF_SIZE);
+            mSoftDecisionCheckBox.setTooltip(new Tooltip("Baseband (.wav, .iq) recordings: decode with the soft " +
+                "decision AFSK decoder (default), or clear to decode with the legacy hard decision AFSK decoder for " +
+                "comparison.  Not used for a .bits recording."));
+        }
+
+        return mSoftDecisionCheckBox;
     }
 
     private ComboBox<Bandwidth> getBandwidthComboBox()
@@ -164,6 +193,7 @@ public class MPT1327Viewer extends RecordingViewer
             mBandwidthComboBox = new ComboBox<>();
             mBandwidthComboBox.getItems().addAll(DecodeConfigFMDemodulator.BANDWIDTHS);
             mBandwidthComboBox.setValue(DecodeConfigFMDemodulator.DEFAULT_BANDWIDTH);
+            mBandwidthComboBox.setMinWidth(Region.USE_PREF_SIZE);
             mBandwidthComboBox.setTooltip(new Tooltip("FM demodulator channel bandwidth for a channel baseband " +
                 "(.wav, .iq) recording.  Not used for a .bits recording."));
         }
@@ -175,7 +205,7 @@ public class MPT1327Viewer extends RecordingViewer
     {
         if(mFirstChannelTextField == null)
         {
-            mFirstChannelTextField = createChannelMapField(55, "First channel number in the channel map range");
+            mFirstChannelTextField = createChannelMapField(60, "First", "First channel number in the channel map range");
         }
 
         return mFirstChannelTextField;
@@ -185,7 +215,7 @@ public class MPT1327Viewer extends RecordingViewer
     {
         if(mLastChannelTextField == null)
         {
-            mLastChannelTextField = createChannelMapField(55, "Last channel number in the channel map range");
+            mLastChannelTextField = createChannelMapField(60, "Last", "Last channel number in the channel map range");
         }
 
         return mLastChannelTextField;
@@ -195,7 +225,7 @@ public class MPT1327Viewer extends RecordingViewer
     {
         if(mBaseFrequencyTextField == null)
         {
-            mBaseFrequencyTextField = createChannelMapField(95, "Frequency (Hz) of the first channel in the range");
+            mBaseFrequencyTextField = createChannelMapField(95, "Base Hz", "Frequency (Hz) of the first channel in the range");
         }
 
         return mBaseFrequencyTextField;
@@ -205,16 +235,18 @@ public class MPT1327Viewer extends RecordingViewer
     {
         if(mStepSizeTextField == null)
         {
-            mStepSizeTextField = createChannelMapField(65, "Channel spacing (Hz)");
+            mStepSizeTextField = createChannelMapField(70, "Step Hz", "Channel spacing (Hz)");
         }
 
         return mStepSizeTextField;
     }
 
-    private static IntegerTextField createChannelMapField(double width, String tooltip)
+    private static IntegerTextField createChannelMapField(double width, String prompt, String tooltip)
     {
         IntegerTextField field = new IntegerTextField();
         field.setPrefWidth(width);
+        field.setMinWidth(Region.USE_PREF_SIZE);
+        field.setPromptText(prompt);
         field.setTooltip(new Tooltip(tooltip + ".  The optional channel map provides the traffic channel " +
             "frequencies for channel grants.  Leave empty when not known."));
         return field;
@@ -227,8 +259,8 @@ public class MPT1327Viewer extends RecordingViewer
     {
         private final Sync mSync;
         private final Bandwidth mBandwidth;
-        private final MessageFramer mControlMessageFramer;
-        private final MessageFramer mTrafficMessageFramer;
+        private final boolean mSoftDecision;
+        private final MPT1327MessageFramer mMessageFramer;
         private final MPT1327DecoderState mDecoderState;
         private final MPT1327TrafficChannelManager mTrafficChannelManager;
         private long mBitCount = 0;
@@ -242,20 +274,32 @@ public class MPT1327Viewer extends RecordingViewer
          */
         Processor(File file, Sync sync, Bandwidth bandwidth, ChannelMap channelMap)
         {
+            this(file, sync, bandwidth, channelMap, true);
+        }
+
+        /**
+         * Constructs an instance
+         * @param file to process
+         * @param sync pattern variant of the system
+         * @param bandwidth of the FM demodulator for a baseband recording
+         * @param channelMap for traffic channel frequencies, or null
+         * @param softDecision to decode a baseband recording with the soft decision AFSK decoder, or false for the
+         * legacy hard decision AFSK decoder
+         */
+        Processor(File file, Sync sync, Bandwidth bandwidth, ChannelMap channelMap, boolean softDecision)
+        {
             super(file, ChannelStateTracker.singleChannel());
             mSync = sync;
             mBandwidth = bandwidth;
+            mSoftDecision = softDecision;
 
             //Message timestamps follow the bit position in the recording, at 1200 bits per second
             MPT1327MessageProcessor messageProcessor = new MPT1327MessageProcessor();
             messageProcessor.setTimestampSupplier(() -> getStartTimestamp() + (long)(mBitCount * 1000.0 / BIT_RATE));
             messageProcessor.setMessageListener(this::receive);
-            mControlMessageFramer = new MessageFramer(sync.getControlSyncPattern().getPattern(),
-                MPT1327Decoder.MESSAGE_LENGTH);
-            mTrafficMessageFramer = new MessageFramer(sync.getTrafficSyncPattern().getPattern(),
-                MPT1327Decoder.MESSAGE_LENGTH);
-            mControlMessageFramer.addMessageListener(messageProcessor);
-            mTrafficMessageFramer.addMessageListener(messageProcessor);
+            mMessageFramer = new MPT1327MessageFramer(sync);
+            mMessageFramer.setMessageListener(messageProcessor);
+            mMessageFramer.setSyncLossListener(messageProcessor::syncLoss);
 
             DecodeConfigMPT1327 config = new DecodeConfigMPT1327();
             config.setSync(sync);
@@ -282,7 +326,7 @@ public class MPT1327Viewer extends RecordingViewer
         @Override
         public Decoder createDecoder()
         {
-            return new BasebandDecoder(mSync, mBandwidth.getValue());
+            return new BasebandDecoder(mSync, mBandwidth.getValue(), mSoftDecision);
         }
 
         @Override
@@ -301,8 +345,7 @@ public class MPT1327Viewer extends RecordingViewer
                 {
                     boolean bit = ((value >> x) & 1) == 1;
                     mBitCount++;
-                    mControlMessageFramer.process(bit);
-                    mTrafficMessageFramer.process(bit);
+                    mMessageFramer.process(bit);
                     bitsProcessed(1);
                 }
             }
@@ -331,11 +374,12 @@ public class MPT1327Viewer extends RecordingViewer
          * Constructs an instance
          * @param sync pattern variant
          * @param channelBandwidth for the FM demodulator
+         * @param softDecision for the soft decision AFSK decoder, or false for the legacy hard decision decoder
          */
-        BasebandDecoder(Sync sync, double channelBandwidth)
+        BasebandDecoder(Sync sync, double channelBandwidth, boolean softDecision)
         {
             mFMDemodulator = new FMDemodulatorModule(channelBandwidth);
-            mDecoder = new MPT1327Decoder(sync);
+            mDecoder = new MPT1327Decoder(sync, softDecision);
             mDecoder.setTimestampSupplier(() -> mSampleTimestamp);
             mFMDemodulator.setBufferListener(mDecoder);
         }
