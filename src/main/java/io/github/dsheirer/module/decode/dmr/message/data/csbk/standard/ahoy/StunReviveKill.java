@@ -70,11 +70,6 @@ public class StunReviveKill extends Ahoy
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isProtectFlagSet())
-        {
-            sb.append(" PROTECT-FLAG");
-        }
-
         sb.append(" ").append(getCommand()).append(" RADIO:").append(getTargetAddress());
         sb.append(" FM:").append(getSourceRadio());
 

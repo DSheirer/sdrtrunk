@@ -97,11 +97,6 @@ public class BroadcastTalkgroupVoiceChannelGrant extends ChannelGrant
             sb.append(" EMERGENCY");
         }
 
-        if(isProtectFlagSet())
-        {
-            sb.append(" PROTECT-FLAG");
-        }
-
         sb.append(" BROADCAST TALKGROUP VOICE CHANNEL GRANT FM:").append(getSourceRadio());
         sb.append(" TO:").append(getDestinationTalkgroup());
         sb.append(" ").append(getChannel());

@@ -113,11 +113,6 @@ public class Clear extends CSBKMessage implements ITimeslotFrequencyReceiver
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isProtectFlagSet())
-        {
-            sb.append(" PROTECT-FLAG");
-        }
-
         sb.append(" CLEAR - RETURN TO").append(getMoveToChannel());
         sb.append(" FM:").append(getSourceRadio());
         sb.append(" TO:").append(getDestinationId());
