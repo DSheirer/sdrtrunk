@@ -298,8 +298,7 @@ public class NXDNTrafficChannelManager extends TrafficChannelManager implements 
     {
         if(mDecodeEventListener != null)
         {
-            if(decodeEvent.getEventType() == DecodeEventType.DATA_CALL && mDuplicateDetector.isDuplicate(decodeEvent,
-                    System.currentTimeMillis()))
+            if(decodeEvent.getEventType() == DecodeEventType.DATA_CALL && mDuplicateDetector.isDuplicate(decodeEvent))
             {
                 return;
             }

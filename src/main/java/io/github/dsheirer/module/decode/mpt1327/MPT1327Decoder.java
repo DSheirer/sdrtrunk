@@ -30,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
+import java.util.function.LongSupplier;
 
 /**
  * Instrumented version of the MPT1327 decoder.  Exposes properties for instrumented manual decoding of a signal.
@@ -40,7 +41,7 @@ public class MPT1327Decoder extends AbstractAFSKDecoder implements IBinarySymbol
 
     /* Message length -- longest possible message is:
      *   4xREVS + 16xSYNC + 64xADD1 + 64xDCW1 + 64xDCW2 + 64xDCW3 + 64xDCW4 */
-    private static final int MESSAGE_LENGTH = 350;
+    public static final int MESSAGE_LENGTH = 350;
 
     private MessageFramer mControlMessageFramer;
     private MessageFramer mTrafficMessageFramer;
@@ -101,6 +102,24 @@ public class MPT1327Decoder extends AbstractAFSKDecoder implements IBinarySymbol
         super.start();
         mControlMessageFramer.reset();
         mTrafficMessageFramer.reset();
+    }
+
+    /**
+     * Broadcasts any partially filled demodulated bitstream buffer, for example at the end of a recording.
+     */
+    public void flushBitstream()
+    {
+        mBinaryToByteBufferAssembler.flush();
+    }
+
+    /**
+     * Sets the source of message timestamps, for example the playback position of a recording.  Defaults to the
+     * current time.
+     * @param timestampSupplier for message timestamps
+     */
+    public void setTimestampSupplier(LongSupplier timestampSupplier)
+    {
+        mMessageProcessor.setTimestampSupplier(timestampSupplier);
     }
 
     public MessageFramer getControlMessageFramer()

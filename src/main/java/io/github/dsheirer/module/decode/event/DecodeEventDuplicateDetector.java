@@ -53,6 +53,18 @@ public class DecodeEventDuplicateDetector
     }
 
     /**
+     * Indicates if the event is a duplicate event, using the event's start time for the time-based event age off so
+     * that age off follows the message time, both for live decoding and for recording playback.
+     * @param event to check
+     * @return true if the event is a duplicate.
+     */
+    public boolean isDuplicate(IDecodeEvent event)
+    {
+        long timestamp = event.getTimeStart();
+        return isDuplicate(event, timestamp > 0 ? timestamp : System.currentTimeMillis());
+    }
+
+    /**
      * Indicates if the event is a duplicate event.
      * @param event to check
      * @param timestamp of a current message to trigger time-based event age off.

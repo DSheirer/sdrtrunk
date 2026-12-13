@@ -64,6 +64,18 @@ public class BinaryToByteBufferAssembler implements IBinarySymbolProcessor, IByt
         mCurrentBuffer = ByteBuffer.allocate(mBufferSize);
     }
 
+    /**
+     * Broadcasts the partially filled current buffer, if it contains any bytes, and starts a new buffer.  Bits that
+     * don't complete a byte are not included.
+     */
+    public void flush()
+    {
+        if(mCurrentBuffer != null && mCurrentBuffer.position() > 0)
+        {
+            getNextBuffer();
+        }
+    }
+
     @Override
     public void process(boolean symbol)
     {
