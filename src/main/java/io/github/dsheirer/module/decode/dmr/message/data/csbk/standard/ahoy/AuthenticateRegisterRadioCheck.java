@@ -70,11 +70,6 @@ public class AuthenticateRegisterRadioCheck extends Ahoy
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isProtectFlagSet())
-        {
-            sb.append(" PROTECT-FLAG");
-        }
-
         sb.append(" ").append(getCommand()).append(":").append(getTargetAddress());
 
         if(isAuthenticateCommand())

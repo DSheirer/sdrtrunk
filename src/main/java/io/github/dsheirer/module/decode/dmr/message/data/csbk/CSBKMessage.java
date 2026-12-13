@@ -40,7 +40,7 @@ public abstract class CSBKMessage extends DataMessage
     protected static final int MBC_LAST_BLOCK_CRC_MASK = 0x0;
 
     private static final int LAST_BLOCK = 0;
-    private static final int PROTECT_FLAG = 1;
+    protected static final int PROTECT_FLAG = 1;
     private static final int[] OPCODE = new int[]{2, 3, 4, 5, 6, 7};
     private static final int[] VENDOR = new int[]{8, 9, 10, 11, 12, 13, 14, 15};
 
