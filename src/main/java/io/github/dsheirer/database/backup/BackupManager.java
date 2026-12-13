@@ -312,6 +312,15 @@ public class BackupManager
                 LOGGER.info("Restored database backup [" + backup.path() + "] - " + result.calls() + " calls, " +
                     result.events() + " events, " + result.missingRecordings() + " missing recordings" +
                     (result.playlists() >= 0 ? ", " + result.playlists() + " playlists" : ""));
+
+                //Age off the pre-restore backups, which are otherwise only aged off by the next scheduled or manual
+                //backup.  The pre-restore backup is the newest and is kept; the restored backup is always kept.
+                for(Path deleted: applyRetention(getBackupDirectory(), mDatabaseSettings.getBackupRetain(),
+                    backup.path()))
+                {
+                    LOGGER.info("Deleted old database backup [" + deleted + "]");
+                }
+
                 return result.withPreRestore(preRestore);
             }
             catch(Exception e)
@@ -688,6 +697,11 @@ public class BackupManager
             }
         }
 
+        //Replacing every row leaves the old rows' pages in the H2 file - reclaim them so the file doesn't grow with
+        //each restore
+        progress.accept("Compacting the database");
+        database.compact();
+
         return new RestoreResult(calls, events, missing, playlists, null);
     }
 
@@ -936,12 +950,28 @@ public class BackupManager
      */
     public static List<Path> applyRetention(Path directory, int retain)
     {
+        return applyRetention(directory, retain, null);
+    }
+
+    /**
+     * Deletes the oldest backups so that no more than the retention count remain, except the kept backup, which is
+     * never deleted (one more than the retention count remain when it's among the oldest).
+     * @param keep backup file that is never deleted, or null
+     * @return deleted files
+     */
+    public static List<Path> applyRetention(Path directory, int retain, Path keep)
+    {
         List<Path> deleted = new ArrayList<>();
         List<BackupInfo> backups = list(directory);
 
         for(int x = Math.max(1, retain); x < backups.size(); x++)
         {
             Path path = backups.get(x).path();
+
+            if(keep != null && path.equals(keep))
+            {
+                continue;
+            }
 
             try
             {
