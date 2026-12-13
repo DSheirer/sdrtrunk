@@ -593,7 +593,7 @@ public class DecoderFactory
         DecodeConfigMPT1327 mptConfig = decodeConfig;
         ChannelMap channelMap = channelMapModel.getChannelMap(mptConfig.getChannelMapName());
         Sync sync = mptConfig.getSync();
-        modules.add(new MPT1327Decoder(sync));
+        modules.add(new MPT1327Decoder(sync, decodeConfig.getChannelBandwidth()));
         List<AbstractAudioFilter> filterList = new ArrayList<>();
         filterList.add(new HighPassAudioFilter());
         final int callTimeoutMilliseconds = mptConfig.getCallTimeoutSeconds() * 1000;
