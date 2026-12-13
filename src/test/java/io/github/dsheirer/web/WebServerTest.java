@@ -27,12 +27,16 @@ import io.github.dsheirer.database.DatabaseType;
 import io.github.dsheirer.settings.web.WebServerSettings;
 import io.github.dsheirer.web.auth.AccessManager;
 import io.github.dsheirer.web.auth.PasswordHasher;
+import java.io.OutputStream;
 import java.net.CookieManager;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Locale;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -389,6 +393,36 @@ public class WebServerTest
         Response response = client.send("POST", "/api/v1/users", new NewUser("op", null, "OPERATOR"));
         assertEquals(403, response.status());
         assertTrue(response.json().get("detail").asText().contains("CSRF"));
+    }
+
+    /**
+     * A rejected request whose body arrives late must still be answered on a connection that stays open.  If the
+     * server answers first and closes with the body unread, Windows resets the connection and the client can lose
+     * the response.
+     */
+    @Test
+    void rejectedRequestsReadTheBodyBeforeAnswering() throws Exception
+    {
+        URI base = URI.create(mBase);
+        byte[] body = "username=op".getBytes(StandardCharsets.US_ASCII);
+
+        try(Socket socket = new Socket(base.getHost(), base.getPort()))
+        {
+            socket.setSoTimeout(5000);
+            OutputStream out = socket.getOutputStream();
+            out.write(("POST /api/v1/users HTTP/1.1\r\nHost: localhost\r\nContent-Type: text/plain\r\n" +
+                "Content-Length: " + body.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            Thread.sleep(250);
+            out.write(body);
+            out.flush();
+
+            byte[] buffer = new byte[8192];
+            int read = socket.getInputStream().read(buffer);
+            String head = new String(buffer, 0, read, StandardCharsets.US_ASCII).toLowerCase(Locale.ROOT);
+            assertTrue(head.startsWith("http/1.1 401"), head);
+            assertFalse(head.contains("connection: close"), head);
+        }
     }
 
     @Test
