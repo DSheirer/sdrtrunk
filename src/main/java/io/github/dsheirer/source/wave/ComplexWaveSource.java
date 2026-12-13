@@ -375,7 +375,7 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
      * @throws IOException if the file can't be opened or (.iq) the file name can't be parsed
      * @throws UnsupportedAudioFileException if the file is not a supported audio file
      */
-    private static AudioInputStream getAudioInputStream(File file) throws IOException, UnsupportedAudioFileException
+    public static AudioInputStream getAudioInputStream(File file) throws IOException, UnsupportedAudioFileException
     {
         if(SDRSharpIQRecording.hasIQExtension(file))
         {

@@ -160,7 +160,7 @@ public class WindowManager
             Scene scene = new Scene(getRecordingViewer(), 1100, 800);
             ThemeManager.getInstance().register(scene);
             mRecordingViewerStage = new Stage();
-            mRecordingViewerStage.setTitle("sdrtrunk - Message Recording Viewer (.bits)");
+            mRecordingViewerStage.setTitle("sdrtrunk - Message Recording Viewer (.bits, .wav, .iq)");
             mRecordingViewerStage.setScene(scene);
             mSettings.getJavaFxSettings().monitor(mRecordingViewerStage, Setting.Window.RECORDING_VIEWER);
         }
