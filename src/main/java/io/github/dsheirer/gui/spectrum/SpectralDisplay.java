@@ -437,6 +437,27 @@ public class SpectralDisplay extends StackPane
     }
 
     /**
+     * Adds a node on top of the whole display, spanning the spectrum and the waterfall, e.g. a pane that positions a
+     * panel beside a signal.  The node is sized to the display: set pickOnBounds false on a pane that should only take
+     * the mouse over its children.
+     */
+    public void addDisplayOverlay(javafx.scene.Node node)
+    {
+        if(!getChildren().contains(node))
+        {
+            getChildren().add(node);
+        }
+    }
+
+    /**
+     * Removes a node added with addDisplayOverlay()
+     */
+    public void removeDisplayOverlay(javafx.scene.Node node)
+    {
+        getChildren().remove(node);
+    }
+
+    /**
      * Divider position (0 - 1.0) between the spectrum and the waterfall when both are showing.
      */
     public DoubleProperty dividerPositionProperty()

@@ -1,0 +1,584 @@
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+
+package io.github.dsheirer.module.analyze;
+
+import io.github.dsheirer.module.demodulate.fm.FMDemodulatorModule;
+import io.github.dsheirer.sample.Listener;
+import io.github.dsheirer.sample.complex.ComplexSamples;
+import io.github.dsheirer.source.SourceEvent;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Omni-decoder: identifies the signal in a channel by testing it against every supported protocol and measuring its
+ * characteristics.
+ *
+ * The analyzer first finds the signal in the channel's spectrum (SignalCenterer) and shifts it to the center of the
+ * channel.  The samples received while it searches are kept, and replayed once it has centered the signal, so that no
+ * signal is lost.  It then sends the centered samples to every candidate decoder (CandidateFactory), and to an FM
+ * demodulator whose 8 kHz audio feeds the audio based candidates, e.g. MPT-1327 and the squelch and signaling
+ * decoders.  Signal heuristics (SignalHeuristics) measure the signal alongside the decoders.
+ *
+ * When no signal is found within the search time, the analyzer starts at the channel center and keeps searching.  When
+ * a signal appears later, e.g. a conventional repeater keys up, it centers the signal and restarts the candidates once.
+ *
+ * The analyzer has no user interface, tuner or recording dependencies, so a live tuner channel or a recording can feed
+ * it.  It processes samples on the caller's thread, and publishes immutable snapshots of the analysis to the snapshot
+ * listener from that thread.
+ */
+public class SignalAnalyzer implements Listener<ComplexSamples>
+{
+    /**
+     * Least time spent finding the signal, so the spectrum shows an intermittent signal
+     */
+    public static final long MIN_ACQUIRE_MILLIS = 1000;
+    /**
+     * Most time spent finding the signal before the analysis starts at the channel center
+     */
+    public static final long MAX_ACQUIRE_MILLIS = 3000;
+    /**
+     * Interval between snapshots, in time of signal processed
+     */
+    public static final long SNAPSHOT_INTERVAL_MILLIS = 250;
+    /**
+     * Interval between searches for a signal after the analysis started without one
+     */
+    private static final long LATE_SEARCH_INTERVAL_MILLIS = 1000;
+    /**
+     * Share of the most valid messages below which a protocol's score is scaled down
+     */
+    private static final double RELATIVE_SHARE = 0.1;
+    /**
+     * Heuristic scores for a decisive modulation, and the score scale of a variant with the other modulation
+     */
+    private static final double MODULATION_LIKELY = 0.6;
+    private static final double MODULATION_UNLIKELY = 0.3;
+    private static final double OTHER_MODULATION_SCALE = 0.8;
+    /**
+     * Score of a digital protocol at which it rules out the FM audio candidates
+     */
+    private static final double DIGITAL_RULE_OUT_SCORE = 0.5;
+
+    private final double mSampleRate;
+    private final SignalCenterer mCenterer;
+    private final List<ProtocolCandidate> mCandidates = new ArrayList<>();
+    private final List<ComplexSamples> mAcquisitionBuffer = new ArrayList<>();
+    private Listener<AnalysisSnapshot> mSnapshotListener;
+    private volatile AnalysisSnapshot mSnapshot;
+    private AnalysisState mState = AnalysisState.ACQUIRING;
+    private SignalCenterer.Measurement mMeasurement = SignalCenterer.Measurement.NONE;
+    private SignalHeuristics mHeuristics;
+    private FMDemodulatorModule mFMDemodulator;
+    private boolean mSignalCentered;
+    private double mCenterOffset;
+    private double mPhasorI = 1.0;
+    private double mPhasorQ = 0.0;
+    private double mRotationI = 1.0;
+    private double mRotationQ = 0.0;
+    private long mSampleCount;
+    private long mNextSnapshotSample;
+    private long mNextSearchSample;
+    private String mMessage;
+    private long mFrequency;
+    private volatile WidebandSurvey.Result mWideband;
+
+    /**
+     * Constructs an instance
+     * @param sampleRate of the channel samples
+     * @param usableBandwidth in Hertz of the channel, centered, where the channel filter passes the signal
+     */
+    public SignalAnalyzer(double sampleRate, double usableBandwidth)
+    {
+        mSampleRate = sampleRate;
+        mCenterer = new SignalCenterer(sampleRate, usableBandwidth);
+        mSnapshot = createSnapshot();
+    }
+
+    /**
+     * Sets the frequency being analyzed, for the frequency error heuristic
+     * @param frequency in Hertz of the channel center, or 0 when it isn't known
+     */
+    public void setFrequency(long frequency)
+    {
+        mFrequency = frequency;
+    }
+
+    /**
+     * Sets the survey of the wider spectrum around the frequency.  Safe to call from any thread.
+     */
+    public void setWideband(WidebandSurvey.Result wideband)
+    {
+        mWideband = wideband;
+    }
+
+    /**
+     * Sample rate of the channel samples
+     */
+    public double getSampleRate()
+    {
+        return mSampleRate;
+    }
+
+    /**
+     * Sets the listener to receive snapshots of the analysis, on the processing thread.
+     */
+    public void setSnapshotListener(Listener<AnalysisSnapshot> listener)
+    {
+        mSnapshotListener = listener;
+    }
+
+    /**
+     * Latest snapshot of the analysis.  Safe to call from any thread.
+     */
+    public AnalysisSnapshot getSnapshot()
+    {
+        return mSnapshot;
+    }
+
+    /**
+     * Current state
+     */
+    public AnalysisState getState()
+    {
+        return mState;
+    }
+
+    /**
+     * Time of signal processed in milliseconds, measured by the sample count
+     */
+    public long getElapsedMillis()
+    {
+        return (long)(mSampleCount * 1000.0 / mSampleRate);
+    }
+
+    @Override
+    public void receive(ComplexSamples samples)
+    {
+        if(mState == AnalysisState.COMPLETE || mState == AnalysisState.ERROR || samples == null)
+        {
+            return;
+        }
+
+        mSampleCount += samples.i().length;
+
+        try
+        {
+            if(mState == AnalysisState.ACQUIRING)
+            {
+                acquire(samples);
+            }
+            else
+            {
+                if(!mSignalCentered)
+                {
+                    searchLate(samples);
+                }
+
+                if(mState == AnalysisState.ANALYZING)
+                {
+                    process(samples);
+                }
+            }
+        }
+        catch(Throwable t)
+        {
+            mState = AnalysisState.ERROR;
+            mMessage = "Analysis error: " + t.getMessage();
+            stopCandidates();
+            publish();
+            return;
+        }
+
+        if(mSampleCount >= mNextSnapshotSample)
+        {
+            mNextSnapshotSample = mSampleCount + (long)(mSampleRate * SNAPSHOT_INTERVAL_MILLIS / 1000.0);
+            publish();
+        }
+    }
+
+    /**
+     * Finds the signal, keeping the samples, then starts the analysis
+     */
+    private void acquire(ComplexSamples samples)
+    {
+        mCenterer.receive(samples);
+        mAcquisitionBuffer.add(new ComplexSamples(samples.i().clone(), samples.q().clone(), samples.timestamp()));
+        long elapsed = getElapsedMillis();
+
+        if(elapsed >= MIN_ACQUIRE_MILLIS)
+        {
+            SignalCenterer.Measurement measurement = mCenterer.measure();
+
+            if(measurement.signalFound() || elapsed >= MAX_ACQUIRE_MILLIS)
+            {
+                startAnalysis(measurement);
+            }
+        }
+    }
+
+    /**
+     * Keeps searching for a signal after the analysis started without one, and centers it and restarts the analysis
+     * when it appears.
+     */
+    private void searchLate(ComplexSamples samples)
+    {
+        mCenterer.receive(samples);
+
+        if(mSampleCount >= mNextSearchSample)
+        {
+            mNextSearchSample = mSampleCount + (long)(mSampleRate * LATE_SEARCH_INTERVAL_MILLIS / 1000.0);
+            SignalCenterer.Measurement measurement = mCenterer.measure();
+
+            if(measurement.signalFound())
+            {
+                stopCandidates();
+                startAnalysis(measurement);
+            }
+        }
+    }
+
+    /**
+     * Centers the signal and starts the candidates and heuristics, then replays the samples kept while searching.
+     */
+    private void startAnalysis(SignalCenterer.Measurement measurement)
+    {
+        mMeasurement = measurement;
+        mSignalCentered = measurement.signalFound();
+        mCenterOffset = mSignalCentered ? measurement.centerOffset() : 0.0;
+        mMessage = mSignalCentered ? null : "No signal found yet: analyzing at the channel center";
+        double radians = -2.0 * Math.PI * mCenterOffset / mSampleRate;
+        mRotationI = Math.cos(radians);
+        mRotationQ = Math.sin(radians);
+        mPhasorI = 1.0;
+        mPhasorQ = 0.0;
+
+        mHeuristics = new SignalHeuristics(mSampleRate, measurement);
+        mFMDemodulator = new FMDemodulatorModule(FMDemodulatorModule.DEFAULT_CHANNEL_BANDWIDTH);
+        mFMDemodulator.setBufferListener(this::receiveAudio);
+        mFMDemodulator.getSourceEventListener().receive(SourceEvent.sampleRateChange(mSampleRate));
+
+        mCandidates.clear();
+        mCandidates.addAll(CandidateFactory.create());
+
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            candidate.start(mSampleRate);
+        }
+
+        mState = AnalysisState.ANALYZING;
+
+        for(ComplexSamples buffered: mAcquisitionBuffer)
+        {
+            process(buffered);
+        }
+
+        mAcquisitionBuffer.clear();
+        mNextSearchSample = mSampleCount;
+
+        if(!mSignalCentered)
+        {
+            //Keep the spectrum to look for a signal that appears later
+            mNextSearchSample = mSampleCount + (long)(mSampleRate * LATE_SEARCH_INTERVAL_MILLIS / 1000.0);
+        }
+    }
+
+    /**
+     * Shifts the samples by the center offset and sends them to the candidates, demodulator and heuristics.
+     */
+    private void process(ComplexSamples samples)
+    {
+        ComplexSamples centered = shift(samples);
+
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            candidate.receive(centered);
+        }
+
+        mFMDemodulator.receive(centered);
+        mHeuristics.receive(centered);
+    }
+
+    /**
+     * Distributes the FM demodulated audio to the audio candidates and heuristics
+     */
+    private void receiveAudio(float[] audio)
+    {
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            candidate.receiveAudio(audio);
+        }
+
+        mHeuristics.receiveAudio(audio);
+    }
+
+    /**
+     * Mixes the samples down by the center offset, into new arrays since the decoders may keep a reference.
+     */
+    private ComplexSamples shift(ComplexSamples samples)
+    {
+        float[] i = samples.i();
+        float[] q = samples.q();
+
+        if(mCenterOffset == 0.0)
+        {
+            return samples;
+        }
+
+        float[] shiftedI = new float[i.length];
+        float[] shiftedQ = new float[q.length];
+
+        for(int x = 0; x < i.length; x++)
+        {
+            shiftedI[x] = (float)(i[x] * mPhasorI - q[x] * mPhasorQ);
+            shiftedQ[x] = (float)(i[x] * mPhasorQ + q[x] * mPhasorI);
+            double nextI = mPhasorI * mRotationI - mPhasorQ * mRotationQ;
+            double nextQ = mPhasorI * mRotationQ + mPhasorQ * mRotationI;
+            mPhasorI = nextI;
+            mPhasorQ = nextQ;
+        }
+
+        //Keep the phasor's magnitude at one
+        double magnitude = Math.sqrt(mPhasorI * mPhasorI + mPhasorQ * mPhasorQ);
+        mPhasorI /= magnitude;
+        mPhasorQ /= magnitude;
+        return new ComplexSamples(shiftedI, shiftedQ, samples.timestamp());
+    }
+
+    /**
+     * Ends the analysis: stops the decoders and publishes the final snapshot.  Further samples are ignored.
+     */
+    public void complete()
+    {
+        if(mState == AnalysisState.COMPLETE || mState == AnalysisState.ERROR)
+        {
+            return;
+        }
+
+        if(mState == AnalysisState.ACQUIRING)
+        {
+            mMessage = "Stopped before a signal was found";
+        }
+
+        stopCandidates();
+        mState = AnalysisState.COMPLETE;
+        publish();
+    }
+
+    private void stopCandidates()
+    {
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            candidate.stop();
+        }
+    }
+
+    /**
+     * Builds and publishes a snapshot
+     */
+    private void publish()
+    {
+        mSnapshot = createSnapshot();
+
+        if(mSnapshotListener != null)
+        {
+            mSnapshotListener.receive(mSnapshot);
+        }
+    }
+
+    /**
+     * Results of the candidates, with their scores adjusted against each other:
+     * <ul>
+     * <li>A protocol with fewer than 10% of the valid messages of the protocol with the most is scaled down in
+     * proportion, since a signal carries one protocol and the occasional false decodes of the others don't make
+     * them likely.  Variants that decode the same signal, e.g. P25 C4FM and LSM, keep similar counts and scores.</li>
+     * <li>A digital protocol that demodulates the signal itself, once it's likely, rules out the candidates that
+     * decode FM audio: squelch tones, in-band signaling and the FM audio protocols can't ride on a digital signal,
+     * and their decoders find false tones and messages in its audio.  They're scaled by the chance that the digital
+     * protocol is wrong.</li>
+     * </ul>
+     */
+    private List<CandidateResult> scoreAgainstEachOther()
+    {
+        int mostValid = 0;
+
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL)
+            {
+                mostValid = Math.max(mostValid, candidate.getResult().validMessages());
+            }
+        }
+
+        List<CandidateResult> results = new ArrayList<>();
+        CandidateResult bestBaseband = null;
+
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            CandidateResult result = candidate.getResult();
+
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL && mostValid > 0)
+            {
+                double share = (double)result.validMessages() / mostValid;
+
+                if(share < RELATIVE_SHARE)
+                {
+                    result = withScore(result, result.score() * share / RELATIVE_SHARE, result.details());
+                }
+            }
+
+            if(candidate.isBaseband() && (bestBaseband == null || result.score() > bestBaseband.score()))
+            {
+                bestBaseband = result;
+            }
+
+            results.add(result);
+        }
+
+        preferModulation(results);
+
+        if(bestBaseband != null && bestBaseband.score() >= DIGITAL_RULE_OUT_SCORE)
+        {
+            for(int x = 0; x < results.size(); x++)
+            {
+                if(!mCandidates.get(x).isBaseband() && results.get(x).score() > 0)
+                {
+                    CandidateResult result = results.get(x);
+                    results.set(x, withScore(result, result.score() * (1.0 - bestBaseband.score()),
+                        "Ruled out by " + bestBaseband.name()));
+                }
+            }
+        }
+
+        return results;
+    }
+
+    /**
+     * Lowers the scores of modulation variants (see ProtocolCandidate.setVariant()) whose modulation the heuristics
+     * rule out when another variant of the protocol also decodes the signal, so the variant with the signal's
+     * modulation ranks first.  The heuristics must be decisive: one of FSK and PSK likely and the other unlikely.
+     */
+    private void preferModulation(List<CandidateResult> results)
+    {
+        if(mHeuristics == null)
+        {
+            return;
+        }
+
+        double fsk = 0.0;
+        double psk = 0.0;
+
+        for(HeuristicResult heuristic: mHeuristics.getResults())
+        {
+            if(heuristic.heuristic() == HeuristicResult.Heuristic.FSK)
+            {
+                fsk = heuristic.score();
+            }
+            else if(heuristic.heuristic() == HeuristicResult.Heuristic.PSK)
+            {
+                psk = heuristic.score();
+            }
+        }
+
+        HeuristicResult.Heuristic modulation;
+
+        if(fsk >= MODULATION_LIKELY && psk <= MODULATION_UNLIKELY)
+        {
+            modulation = HeuristicResult.Heuristic.FSK;
+        }
+        else if(psk >= MODULATION_LIKELY && fsk <= MODULATION_UNLIKELY)
+        {
+            modulation = HeuristicResult.Heuristic.PSK;
+        }
+        else
+        {
+            return;
+        }
+
+        for(int x = 0; x < results.size(); x++)
+        {
+            ProtocolCandidate candidate = mCandidates.get(x);
+
+            if(candidate.getFamily() == null || candidate.getModulation() == modulation ||
+                results.get(x).score() < DIGITAL_RULE_OUT_SCORE)
+            {
+                continue;
+            }
+
+            for(int y = 0; y < results.size(); y++)
+            {
+                ProtocolCandidate other = mCandidates.get(y);
+
+                if(y != x && candidate.getFamily().equals(other.getFamily()) && other.getModulation() == modulation &&
+                    results.get(y).score() >= DIGITAL_RULE_OUT_SCORE)
+                {
+                    CandidateResult result = results.get(x);
+                    results.set(x, withScore(result, result.score() * OTHER_MODULATION_SCALE, "Also decodes, but " +
+                        "the signal is " + modulation.name() + ": " + other.getName()));
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Copy of the result with the score and details
+     */
+    private static CandidateResult withScore(CandidateResult result, double score, String details)
+    {
+        return new CandidateResult(result.name(), result.group(), score, result.validMessages(),
+            result.invalidMessages(), details, result.status());
+    }
+
+    /**
+     * Channel frequency of the signal: the measured carrier, or the centered signal before the carrier is measured,
+     * snapped to the channel raster.  A signal that fills the channel, e.g. TETRA, isn't measured, so it's the analyzed
+     * frequency.  0 when the analyzed frequency isn't known.
+     */
+    private long getChannelFrequency()
+    {
+        if(mFrequency <= 0)
+        {
+            return 0;
+        }
+
+        double carrierOffset = mHeuristics != null ? mHeuristics.getCarrierOffset() : Double.NaN;
+        return SignalHeuristics.getChannelFrequency(mFrequency, Double.isNaN(carrierOffset) ? mCenterOffset :
+            carrierOffset);
+    }
+
+    private AnalysisSnapshot createSnapshot()
+    {
+        List<CandidateResult> results = scoreAgainstEachOther();
+
+        //Highest score first, keeping the factory order for equal scores
+        results.sort(Comparator.comparingDouble(CandidateResult::score).reversed());
+
+        List<HeuristicResult> heuristics = mHeuristics != null ? mHeuristics.getResults(
+            new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband)) : Collections.emptyList();
+        SignalCenterer.Measurement measurement = mState == AnalysisState.ACQUIRING ? mCenterer.measure() :
+            mMeasurement;
+        return new AnalysisSnapshot(mState, getElapsedMillis(), mCenterOffset,
+            measurement.signalFound() ? measurement.bandwidth() : 0.0,
+            measurement.signalFound() ? measurement.snr() : Double.NaN, List.copyOf(results),
+            List.copyOf(heuristics), mMessage, getChannelFrequency());
+    }
+}
