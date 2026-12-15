@@ -26,6 +26,7 @@ import io.github.dsheirer.source.tuner.airspy.AirspyTunerConfiguration;
 import io.github.dsheirer.source.tuner.airspy.AirspyTunerController;
 import io.github.dsheirer.source.tuner.airspy.hf.AirspyHfSampleRate;
 import io.github.dsheirer.source.tuner.airspy.hf.AirspyHfTunerController;
+import io.github.dsheirer.source.tuner.bladerf.BladeRfSampleFormat;
 import io.github.dsheirer.source.tuner.bladerf.BladeRfSampleRate;
 import io.github.dsheirer.source.tuner.bladerf.BladeRfTunerController;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
@@ -170,6 +171,18 @@ final class TunerDeviceOptions
                 }
 
                 choices(fields, "sampleRate", rates);
+                List<Choice> formats = new ArrayList<>();
+
+                //At any rate: a format that the rate doesn't allow is applied as AUTO
+                for(BladeRfSampleFormat format: BladeRfSampleFormat.values())
+                {
+                    if(format.isAllowed(bladeRf.isEightBitSupported(), false))
+                    {
+                        formats.add(Choice.of(format, format.toString()));
+                    }
+                }
+
+                choices(fields, "sampleFormat", formats);
                 Range gain = bladeRf.getGainRange();
 
                 if(gain != null)

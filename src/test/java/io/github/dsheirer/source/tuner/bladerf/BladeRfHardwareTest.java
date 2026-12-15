@@ -60,8 +60,12 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  *   BLADERF_HARDWARE_TEST=1 ./gradlew test --tests '*BladeRfHardwareTest' --rerun
  *
  * BLADERF_HARDWARE_SECONDS sets the time per rate (default 20) and BLADERF_HARDWARE_RATES the rates in Hz (default
- * 10000000,61440000,122880000).  Each rate gets a newly started tuner, as when sdrtrunk starts, unless
- * BLADERF_HARDWARE_SAME_TUNER=1, which changes the rate of one tuner, as the tuner editor does.
+ * 10000000,61440000,122880000).  BLADERF_HARDWARE_FORMATS sets the sample formats run at each rate (default AUTO, or
+ * e.g. AUTO,SC16,SC8); a format that can't be used at a rate is skipped.  BLADERF_HARDWARE_SWITCH=SC8 (or SC16, AUTO)
+ * changes the format halfway through each run while streaming.  The first second of the stream, and of each format
+ * after a change, may have one discontinuity; there must be none after it.  Each run gets a newly started tuner, as
+ * when sdrtrunk starts, unless BLADERF_HARDWARE_SAME_TUNER=1, which changes the rate and format of one tuner, as the
+ * tuner editor does.
  * BLADERF_HARDWARE_PRINT=N reports the first N samples of each rate.  Results are appended to
  * build/bladerf-hardware.txt.  The FPGA keeps the counter across opens, so the test sets the mux back to baseband when
  * it's done.
@@ -84,6 +88,16 @@ class BladeRfHardwareTest
             rates.add(rateOf(Long.parseLong(rate.trim())));
         }
 
+        List<BladeRfSampleFormat> formats = new ArrayList<>();
+
+        for(String format: System.getenv().getOrDefault("BLADERF_HARDWARE_FORMATS", "AUTO").split(","))
+        {
+            formats.add(BladeRfSampleFormat.valueOf(format.trim()));
+        }
+
+        String switchTo = System.getenv("BLADERF_HARDWARE_SWITCH");
+        BladeRfSampleFormat switchFormat = switchTo == null || switchTo.isBlank() ? null :
+                BladeRfSampleFormat.valueOf(switchTo.trim());
         UsbDeviceInfo usb = findBladeRf();
         List<String> failures = new ArrayList<>();
         BladeRfTunerController controller = null;
@@ -92,24 +106,36 @@ class BladeRfHardwareTest
         {
             for(BladeRfSampleRate rate: rates)
             {
-                if(controller == null)
+                for(BladeRfSampleFormat format: formats)
                 {
-                    controller = start(usb);
-                }
+                    if(controller == null)
+                    {
+                        controller = start(usb);
+                    }
 
-                Result result = run(controller, rate, seconds, sameTuner);
-                String line = result.toString();
-                report(line);
+                    Result result = run(controller, rate, format, switchFormat, seconds, sameTuner);
 
-                if(result.discontinuities > 0 || result.startDiscontinuities > 1 || result.gainWhileStreaming != GAIN)
-                {
-                    failures.add(line);
-                }
+                    if(result == null)
+                    {
+                        report(rate + " " + format + ": skipped - " + format.getRestriction(true,
+                                rate.isOversampled()));
+                        continue;
+                    }
 
-                if(!sameTuner)
-                {
-                    stop(controller);
-                    controller = null;
+                    String line = result.toString();
+                    report(line);
+
+                    if(result.discontinuities > 0 || result.startDiscontinuities > result.windows ||
+                        result.gainWhileStreaming != GAIN)
+                    {
+                        failures.add(line);
+                    }
+
+                    if(!sameTuner)
+                    {
+                        stop(controller);
+                        controller = null;
+                    }
                 }
             }
         }
@@ -164,11 +190,22 @@ class BladeRfHardwareTest
         controller.stop();
     }
 
-    private static Result run(BladeRfTunerController controller, BladeRfSampleRate rate, int seconds,
-                              boolean sameTuner) throws Exception
+    /**
+     * Streams the counter at the rate and format, or returns null if the format can't be used at the rate.
+     */
+    private static Result run(BladeRfTunerController controller, BladeRfSampleRate rate, BladeRfSampleFormat format,
+                              BladeRfSampleFormat switchTo, int seconds, boolean sameTuner) throws Exception
     {
         CounterCheck check = new CounterCheck(rate.getRate());
         controller.setSampleRate(rate);
+
+        if(!controller.isAllowed(format))
+        {
+            return null;
+        }
+
+        controller.setSampleFormat(format);
+        BladeRfSampleFormat streamFormat = controller.getStreamSampleFormat();
         controller.setGain(GAIN);
         assertEquals(rate, controller.getBladeRfSampleRate());
         BladeRfDevice device = device(controller);
@@ -180,13 +217,28 @@ class BladeRfHardwareTest
         controller.addBufferListener(check);
         Thread.sleep(500);
         int gainWhileStreaming = device(controller).gain(Channel.RX0);
-        Thread.sleep(seconds * 1000L - 500);
+        String switched = "";
+
+        if(switchTo != null && controller.isAllowed(switchTo))
+        {
+            Thread.sleep(seconds * 500L - 500);
+            BladeRfSampleFormat before = controller.getStreamSampleFormat();
+            controller.setSampleFormat(switchTo);
+            switched = ", then " + switchTo + " (" + before + " to " + controller.getStreamSampleFormat() + ")";
+            Thread.sleep(seconds * 500L);
+        }
+        else
+        {
+            Thread.sleep(seconds * 1000L - 500);
+        }
+
         controller.removeBufferListener(check);
         double elapsed = (System.nanoTime() - start) / 1e9;
         check.finish();
         checker.join(10_000);
 
-        return new Result(rate, sameTuner, device(controller).fpgaVersion().toString(), check.mSamples.get(), elapsed,
+        return new Result(rate, format + " (" + streamFormat + ")" + switched, sameTuner,
+                device(controller).fpgaVersion().toString(), check.mSamples.get(), elapsed, check.mWindows,
                 check.mStartDiscontinuities, check.mStartLost, check.mDiscontinuities.get(), check.mLost,
                 check.mSkipped.get(), monitorDrops(controller), gainBefore,
                 gainWhileStreaming, check.firstGaps());
@@ -266,19 +318,22 @@ class BladeRfHardwareTest
         }
     }
 
-    private record Result(BladeRfSampleRate rate, boolean sameTuner, String fpga, long samples, double elapsed,
-                          long startDiscontinuities, long startLost, long discontinuities, long lost,
+    private record Result(BladeRfSampleRate rate, String format, boolean sameTuner, String fpga, long samples,
+                          double elapsed, int windows, long startDiscontinuities, long startLost, long discontinuities,
+                          long lost,
                           long skippedBuffers, long monitorDrops, int gainBefore,
                           int gainWhileStreaming, List<String> firstGaps)
     {
         @Override
         public String toString()
         {
-            return String.format("%s%s (FPGA %s): %d samples in %.2f s = %.4f%% of the rate; first second: %d " +
-                            "discontinuities, ~%d samples lost; after it: %d discontinuities, ~%d samples lost; buffers " +
-                            "not checked (checker behind) %d, drop monitor %d, gain %d dB before the stream, %d dB while " +
-                            "streaming (set %d)%s", rate, sameTuner ? " after a rate change" : "", fpga, samples, elapsed,
-                    100.0 * samples / elapsed / rate.getRate(), startDiscontinuities, startLost, discontinuities, lost,
+            return String.format("%s %s%s (FPGA %s): %d samples in %.2f s = %.4f%% of the rate; first second of %d " +
+                            "format(s): %d discontinuities, ~%d samples lost; after it: %d discontinuities, ~%d samples " +
+                            "lost; buffers not checked (checker behind) %d, drop monitor %d, gain %d dB before the " +
+                            "stream, %d dB while streaming (set %d)%s", rate, format,
+                    sameTuner ? " after a change" : "", fpga, samples, elapsed,
+                    100.0 * samples / elapsed / rate.getRate(), windows, startDiscontinuities, startLost,
+                    discontinuities, lost,
                     skippedBuffers, monitorDrops, gainBefore, gainWhileStreaming, GAIN, firstGaps.isEmpty() ? "" :
                             "\n  " + String.join("\n  ", firstGaps));
         }
@@ -306,6 +361,9 @@ class BladeRfHardwareTest
         private long mChecked;
         private final double mRate;
         private final long mStartSamples;
+        private Class<?> mBufferClass;
+        private long mWindowEnd;
+        private int mWindows;
         private long mStartDiscontinuities;
         private long mStartLost;
         private long mLost;
@@ -373,6 +431,16 @@ class BladeRfHardwareTest
 
         private void check(INativeBuffer buffer)
         {
+            //A new sample format starts a new first second
+            if(buffer.getClass() != mBufferClass)
+            {
+                mBufferClass = buffer.getClass();
+                mWindows++;
+                mWindowEnd = mChecked + mStartSamples;
+                mHavePrevious = false;
+                mHaveI8 = false;
+            }
+
             try
             {
                 if(buffer instanceof SignedByteNativeBuffer)
@@ -420,7 +488,7 @@ class BladeRfHardwareTest
                 //Lost samples modulo the counter's period of 4095, or of 4096 for 8-bit, to the nearest 16
                 long lost = eightBit ? Math.floorMod(i - wantI, 256) * 16L : Math.floorMod(i - next, 4095);
 
-                if(mChecked < mStartSamples)
+                if(mChecked < mWindowEnd)
                 {
                     mStartDiscontinuities++;
                     mStartLost += lost;

@@ -65,7 +65,8 @@ import org.slf4j.LoggerFactory;
  * the local oscillator and sample rate with the first, so it couldn't be tuned as an independent tuner.
  *
  * Sample rates above 61.44 MHz use the AD9361 oversample feature with 8-bit samples.  These are only offered with FPGA
- * version 0.15.0 or later, because starting an 8-bit sample stream on an older FPGA crashes in libbladeRF.
+ * version 0.15.0 or later, because starting an 8-bit sample stream on an older FPGA crashes in libbladeRF.  Other rates
+ * use 16-bit samples, or 8-bit samples when selected with setSampleFormat().
  *
  * The device is reopened when changing between oversampled and normal sample rates.  Disabling the oversample feature
  * doesn't fully restore the RFIC.  The device reports the correct settings, but streams at the wrong rate or times out.
@@ -83,7 +84,6 @@ public class BladeRfTunerController extends TunerController
     private static final String BLADERF2 = "bladerf2";
     private static final float SAMPLE_SCALE = 1.0f / 2048.0f;
     private static final SampleFormat SAMPLE_FORMAT = SampleFormat.SC16_Q11;
-    private static final SampleFormat OVERSAMPLE_SAMPLE_FORMAT = SampleFormat.SC8_Q7;
     private static final int OVERSAMPLE_MINIMUM_FPGA_MAJOR = 0;
     private static final int OVERSAMPLE_MINIMUM_FPGA_MINOR = 15;
     private static final int BUFFER_SAMPLE_COUNT = 65536;
@@ -111,6 +111,8 @@ public class BladeRfTunerController extends TunerController
     private BladeRfSampleRate mSampleRate;
     private volatile RxFir mRxFir;
     private boolean mOversampled;
+    private boolean mEightBitSupported;
+    private BladeRfSampleFormat mSampleFormat = BladeRfSampleFormat.DEFAULT;
     private List<GainModeInfo> mGainModes = List.of();
     private Range mGainRange;
     private long mMinimumTunableFrequency = MINIMUM_TUNABLE_FREQUENCY_HZ;
@@ -160,6 +162,7 @@ public class BladeRfTunerController extends TunerController
             mDevice = BladeRf.open(findDevice());
             mSampleRate = null;
             mOversampled = false;
+            mSampleFormat = BladeRfSampleFormat.DEFAULT;
 
             if(!mDevice.isFpgaConfigured())
             {
@@ -169,6 +172,7 @@ public class BladeRfTunerController extends TunerController
             mBiasTSupported = isBiasTSupported(mDevice);
             mDeviceInfo = new BladeRfDeviceInformation(mDevice.serial(), mDevice.boardName(),
                     mDevice.firmwareVersion().toString(), mDevice.fpgaVersion().toString(), mDevice.speed().name());
+            mEightBitSupported = BLADERF2.equals(mDeviceInfo.board()) && isOversampleSupported(mDevice.fpgaVersion());
             mSampleRates = BladeRfSampleRate.getRates(getMaximumSampleRate(mDevice));
             Range frequencies = mDevice.frequencyRange(CHANNEL);
             mMinimumTunableFrequency = frequencies.min();
@@ -401,6 +405,9 @@ public class BladeRfTunerController extends TunerController
         BladeRfSampleRate rate = BladeRfSampleRate.getClosest(mSampleRates, config.getSampleRate());
         setSampleRate(rate);
         config.setSampleRate(rate.getRate());
+        BladeRfSampleFormat format = config.getSampleFormat();
+        setSampleFormat(format != null && isAllowed(format) ? format : BladeRfSampleFormat.DEFAULT);
+        config.setSampleFormat(mSampleFormat);
 
         //A new configuration has the default frequency, which is below the range of the bladeRF 1.0.
         if(config.getFrequency() < mMinimumTunableFrequency || config.getFrequency() > mMaximumTunableFrequency)
@@ -483,6 +490,97 @@ public class BladeRfTunerController extends TunerController
     }
 
     /**
+     * Selected sample format.  A sample rate change that the selected format can't be used with changes it to AUTO.
+     */
+    public BladeRfSampleFormat getSampleFormat()
+    {
+        return mSampleFormat;
+    }
+
+    /**
+     * Sample format of the sample stream: SC16 or SC8.
+     */
+    public BladeRfSampleFormat getStreamSampleFormat()
+    {
+        return mSampleFormat.resolve(isOversampled());
+    }
+
+    /**
+     * Reason that the sample format can't be used with this device and the current sample rate, or null if it can.
+     */
+    public String getRestriction(BladeRfSampleFormat format)
+    {
+        return format.getRestriction(mEightBitSupported, isOversampled());
+    }
+
+    /**
+     * Indicates if the sample format can be used with this device and the current sample rate.
+     */
+    public boolean isAllowed(BladeRfSampleFormat format)
+    {
+        return getRestriction(format) == null;
+    }
+
+    /**
+     * Indicates if the device can use 8-bit samples: a bladeRF 2.0 with FPGA version 0.15.0 or later.
+     */
+    public boolean isEightBitSupported()
+    {
+        return mEightBitSupported;
+    }
+
+    private boolean isOversampled()
+    {
+        return mSampleRate != null && mSampleRate.isOversampled();
+    }
+
+    /**
+     * Sets the sample format.  The sample stream is restarted when the format of the stream changes.
+     * @param format to set
+     * @throws SourceException if the format can't be used, or if the stream format changes while channels are
+     * allocated
+     */
+    public void setSampleFormat(BladeRfSampleFormat format) throws SourceException
+    {
+        getLock().lock();
+
+        try
+        {
+            if(format == mSampleFormat)
+            {
+                return;
+            }
+
+            if(!isAllowed(format))
+            {
+                throw new SourceException("Can't set bladeRF sample format to [" + format + "] - " +
+                        getRestriction(format));
+            }
+
+            BladeRfSampleFormat previous = getStreamSampleFormat();
+
+            if(format.resolve(isOversampled()) == previous || mStream == null)
+            {
+                mSampleFormat = format;
+                return;
+            }
+
+            if(isLockedSampleRate())
+            {
+                throw new SourceException("Can't change bladeRF sample format while channels are allocated");
+            }
+
+            clearStream().stop();
+            mSampleFormat = format;
+            startStream();
+        }
+        finally
+        {
+            getLock().unlock();
+        }
+    }
+
+    /**
      * Sets the sample rate and the matching analog filter bandwidth.  The sample stream is stopped for the change.
      * @param rate to set
      * @throws SourceException if the sample rate is locked or can't be set
@@ -548,6 +646,14 @@ public class BladeRfTunerController extends TunerController
                     mSampleRate = rate;
                     mSamplesPerMillisecond = rate.getRate() / 1000.0f;
                     mFrequencyController.setSampleRate(rate.getRate());
+
+                    if(!isAllowed(mSampleFormat))
+                    {
+                        mLog.info("bladeRF sample format changed from " + mSampleFormat + " to " +
+                                BladeRfSampleFormat.DEFAULT + " for sample rate " + rate + " - " +
+                                getRestriction(mSampleFormat));
+                        mSampleFormat = BladeRfSampleFormat.DEFAULT;
+                    }
                 }
                 catch(BladeRfException e)
                 {
@@ -987,7 +1093,7 @@ public class BladeRfTunerController extends TunerController
     {
         try
         {
-            SampleFormat format = mOversampled ? OVERSAMPLE_SAMPLE_FORMAT : SAMPLE_FORMAT;
+            SampleFormat format = getStreamSampleFormat().getSampleFormat();
             setFormatGpio(format);
             mStream = mDevice.startRx(ChannelLayout.RX_X1, format, mOversampled ? OVERSAMPLE_STREAM_CONFIG :
                     STREAM_CONFIG, this::receive);
@@ -1106,7 +1212,7 @@ public class BladeRfTunerController extends TunerController
         {
             long timestamp = System.currentTimeMillis();
 
-            if(buffer.format() == OVERSAMPLE_SAMPLE_FORMAT)
+            if(buffer.format() == SampleFormat.SC8_Q7)
             {
                 broadcast(new SignedByteNativeBuffer(buffer.copyBytes(), timestamp, 0.0f, 0.0f, mSamplesPerMillisecond));
             }

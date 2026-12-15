@@ -29,9 +29,11 @@ import io.github.dsheirer.source.tuner.ui.GainSlider;
 import io.github.dsheirer.source.tuner.ui.TunerEditor;
 import io.github.dsheirer.source.tuner.ui.TunerSection;
 import java.util.List;
+import javafx.application.Platform;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.Tooltip;
 import javafx.util.StringConverter;
 
@@ -41,6 +43,7 @@ import javafx.util.StringConverter;
 public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerConfiguration>
 {
     private ComboBox<BladeRfSampleRate> mSampleRateCombo;
+    private ComboBox<BladeRfSampleFormat> mSampleFormatCombo;
     private CheckBox mBiasTCheckBox;
     private ComboBox<GainModeInfo> mGainModeCombo;
     private GainSlider mGainSlider;
@@ -76,6 +79,7 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
     private void init()
     {
         getTuningSection().addRow("Sample Rate", getSampleRateCombo());
+        getTuningSection().addRow("Sample Format", getSampleFormatCombo());
 
         TunerSection gain = addSection("Gain");
         gain.addRow("Mode", getGainModeCombo());
@@ -96,6 +100,7 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
             getSampleRateCombo().getItems().setAll(rates);
             getSampleRateCombo().setValue(controller.getBladeRfSampleRate());
             getSampleRateCombo().setDisable(controller.isLockedSampleRate());
+            updateSampleFormatCombo();
             getBiasTCheckBox().setVisible(controller.isBiasTSupported());
             getBiasTCheckBox().setDisable(false);
             List<GainModeInfo> modes = controller.getGainModes();
@@ -124,6 +129,8 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
         {
             getSampleRateCombo().getItems().clear();
             getSampleRateCombo().setDisable(true);
+            getSampleFormatCombo().setValue(null);
+            getSampleFormatCombo().setDisable(true);
             getBiasTCheckBox().setDisable(true);
             getBiasTCheckBox().setSelected(false);
             getGainModeCombo().getItems().clear();
@@ -165,12 +172,82 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
                     applyToTuner("sample rate [" + rate + "]", () -> getTuner().getController().setSampleRate(rate)))
                 {
                     adjustForSampleRate(rate.getRate());
+                    updateSampleFormatCombo();
                     save();
                 }
             });
         }
 
         return mSampleRateCombo;
+    }
+
+    /**
+     * Shows the controller's sample format, with the formats that can't be used at the current sample rate disabled.
+     */
+    private void updateSampleFormatCombo()
+    {
+        BladeRfTunerController controller = getTuner().getController();
+        ComboBox<BladeRfSampleFormat> combo = getSampleFormatCombo();
+        boolean wasLoading = isLoading();
+        setLoading(true);
+
+        try
+        {
+            //Cleared first so that the cells update their disabled state: a cell doesn't update for the same item
+            combo.getItems().clear();
+            combo.getItems().setAll(BladeRfSampleFormat.values());
+            combo.setValue(controller.getSampleFormat());
+            combo.setDisable(controller.isLockedSampleRate());
+        }
+        finally
+        {
+            setLoading(wasLoading);
+        }
+    }
+
+    private ComboBox<BladeRfSampleFormat> getSampleFormatCombo()
+    {
+        if(mSampleFormatCombo == null)
+        {
+            mSampleFormatCombo = new ComboBox<>();
+            mSampleFormatCombo.setMaxWidth(Double.MAX_VALUE);
+            mSampleFormatCombo.setDisable(true);
+            mSampleFormatCombo.setTooltip(new Tooltip("Select the sample format.  Automatic uses 16-bit samples, " +
+                    "or 8-bit samples above 61.44 MHz.  8-bit samples halve the USB traffic."));
+            mSampleFormatCombo.setCellFactory(list -> new ListCell<>()
+            {
+                @Override
+                protected void updateItem(BladeRfSampleFormat format, boolean empty)
+                {
+                    super.updateItem(format, empty);
+                    String restriction = empty || format == null || !hasTuner() ? null :
+                            getTuner().getController().getRestriction(format);
+                    setText(empty || format == null ? null : format.toString());
+                    setDisable(restriction != null);
+                    //The theme doesn't gray out a disabled cell
+                    setOpacity(restriction != null ? 0.4 : 1.0);
+                    setTooltip(restriction != null ? new Tooltip(restriction) : null);
+                }
+            });
+            mSampleFormatCombo.setOnAction(e -> {
+                BladeRfSampleFormat format = mSampleFormatCombo.getValue();
+
+                if(hasTuner() && !isLoading() && format != null)
+                {
+                    if(applyToTuner("sample format [" + format + "]",
+                        () -> getTuner().getController().setSampleFormat(format)))
+                    {
+                        save();
+                    }
+                    else
+                    {
+                        Platform.runLater(this::updateSampleFormatCombo);
+                    }
+                }
+            });
+        }
+
+        return mSampleFormatCombo;
     }
 
     private CheckBox getBiasTCheckBox()
@@ -273,6 +350,11 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
                 config.setSampleRate(rate.getRate());
             }
 
+            if(getSampleFormatCombo().getValue() instanceof BladeRfSampleFormat format)
+            {
+                config.setSampleFormat(format);
+            }
+
             if(getGainModeCombo().getValue() instanceof GainModeInfo mode)
             {
                 config.setGainMode(mode.mode());
@@ -290,6 +372,7 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
         getSampleRateCombo().setDisable(!hasStartedTuner() || locked);
         getSampleRateCombo().setTooltip(new Tooltip(locked ? "Sample rate is locked.  Disable decoding channels " +
                 "to unlock." : "Select a sample rate for the tuner"));
+        getSampleFormatCombo().setDisable(!hasStartedTuner() || locked);
     }
 
     @Override
@@ -308,6 +391,7 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
         sb.append("<b>Firmware: </b>").append(info.firmware()).append("<br>");
         sb.append("<b>FPGA: </b>").append(info.fpga()).append("<br>");
         sb.append("<b>USB Speed: </b>").append(info.speed()).append("<br>");
+        sb.append("<b>Sample Format: </b>").append(getTuner().getController().getStreamSampleFormat()).append("<br>");
         RxFir fir = getTuner().getController().getRxFir();
 
         if(fir != null)
