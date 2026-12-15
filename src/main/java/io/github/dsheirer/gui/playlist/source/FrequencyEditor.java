@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2022 Dennis Sheirer
+ * Copyright (C) 2014-2026 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,8 +35,9 @@ import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
 import javafx.scene.control.Tooltip;
@@ -47,19 +48,24 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Frequency editor that supports editing single or multiple frequencies.
+ * Frequency editor that supports editing single or multiple frequencies and selecting one or more preferred tuners.
  */
 public class FrequencyEditor extends SourceConfigurationEditor<SourceConfiguration>
 {
     private final static Logger mLog = LoggerFactory.getLogger(FrequencyEditor.class);
-    private static final String NONE = "(none)           ";
+    private static final String STRICT_PREFIX = "STRICT:";
     private TunerManager mTunerManager;
     private FrequencyBox mPrimaryFrequencyBox;
     private ObservableList<FrequencyBox> mFrequencyBoxes = FXCollections.observableArrayList();
-    private ComboBox<String> mPreferredTunerComboBox;
+    private VBox mTunerCheckBoxContainer;
+    private ScrollPane mTunerScrollPane;
+    private List<CheckBox> mTunerCheckBoxes = new ArrayList<>();
+    private CheckBox mStrictTunerCheckBox;
     private VBox mFrequencyBoxContainer;
     private Spinner<Integer> mChannelRotationDelaySpinner;
     private boolean mAllowMultipleFrequencies = false;
@@ -67,15 +73,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
     private int mFrequencyRotationMinimum = ChannelRotationMonitor.CHANNEL_ROTATION_DELAY_MINIMUM;
     private int mFrequencyRotationMaximum = ChannelRotationMonitor.CHANNEL_ROTATION_DELAY_MAXIMUM;
 
-    /**
-     * Constructs an instance with support for multiple frequency values.  The min and max rotation delay values
-     * define constraints for the channel rotation delay monitor, how long the monitor dwells on each frequency in a
-     * multi-frequency configuration.
-     *
-     * @param tunerManager for accessing list of tuners to select a preferred tuner
-     * @param minRotationDelay in milliseconds for channel/frequency dwell
-     * @param maxRotationDelay in milliseconds for channel/frequency dwell
-     */
     public FrequencyEditor(TunerManager tunerManager, int minRotationDelay, int maxRotationDelay, int defaultRotationDelay)
     {
         mTunerManager = tunerManager;
@@ -86,10 +83,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         init();
     }
 
-    /**
-     * Constructs an instance with a default behavior of single frequency support only.
-     * @param tunerManager for accessing list of tuners to select a preferred tuner
-     */
     public FrequencyEditor(TunerManager tunerManager)
     {
         mTunerManager = tunerManager;
@@ -101,19 +94,24 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         HBox hBox = new HBox();
         hBox.setPadding(new Insets(10,10,10,10));
         hBox.setSpacing(10);
-        hBox.setAlignment(Pos.CENTER_LEFT);
+        hBox.setAlignment(Pos.TOP_LEFT);
 
         Label label = new Label(mAllowMultipleFrequencies ? "Frequencies (MHz)" : "Frequency (MHz)");
         label.setLabelFor(getPrimaryFrequencyBox().getFrequencyField());
         label.setAlignment(Pos.BASELINE_RIGHT);
         hBox.getChildren().addAll(label, getFrequencyBoxContainer());
 
-        Label preferredTunerLabel = new Label("Preferred Tuner");
-        preferredTunerLabel.setLabelFor(getPreferredTunerComboBox());
+        Label preferredTunerLabel = new Label("Preferred Tuners\n(leave all unchecked\nfor any tuner)");
+        preferredTunerLabel.setAlignment(Pos.TOP_LEFT);
+
+        VBox tunerControlsBox = new VBox();
+        tunerControlsBox.setSpacing(6);
+        tunerControlsBox.getChildren().addAll(getTunerScrollPane(), getStrictTunerCheckBox());
+
         HBox tunerBox = new HBox();
-        tunerBox.setAlignment(Pos.CENTER_LEFT);
+        tunerBox.setAlignment(Pos.TOP_LEFT);
         tunerBox.setSpacing(10);
-        tunerBox.getChildren().addAll(preferredTunerLabel, getPreferredTunerComboBox());
+        tunerBox.getChildren().addAll(preferredTunerLabel, tunerControlsBox);
 
         VBox vbox = new VBox();
         vbox.setSpacing(10);
@@ -142,10 +140,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         getChildren().add(hBox);
     }
 
-    /**
-     * Sets the disabled status for each of the frequency boxes and the preferred tuner combo box.
-     * @param disable true to disable each of the controls or false to enable.
-     */
     @Override
     public void disable(boolean disable)
     {
@@ -154,28 +148,42 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
             frequencyBox.disable(disable);
         }
 
-        getPreferredTunerComboBox().setDisable(disable);
+        getTunerScrollPane().setDisable(disable);
+        for(CheckBox cb : mTunerCheckBoxes)
+        {
+            cb.setDisable(disable);
+        }
+        getStrictTunerCheckBox().setDisable(disable);
     }
 
-    /**
-     * Saves the current state of the editor to the source configuration which can then be accessed by invoking
-     * the getSourceConfiguration() method.
-     *
-     * Note: the source configuration will be a single frequency config if the editor has only a single frequency or
-     * if the single frequency is not specified.  It will create/use a multiple frequency configuration if the editor
-     * has more than one frequency listed.
-     */
+    private String buildPreferredTunerString()
+    {
+        List<String> selected = new ArrayList<>();
+        for(CheckBox cb : mTunerCheckBoxes)
+        {
+            if(cb.isSelected())
+            {
+                selected.add(cb.getText());
+            }
+        }
+
+        if(selected.isEmpty())
+        {
+            return null;
+        }
+
+        String joined = String.join(",", selected);
+        if(getStrictTunerCheckBox().isSelected())
+        {
+            return STRICT_PREFIX + joined;
+        }
+        return joined;
+    }
+
     @Override
     public void save()
     {
-        String preferredTuner = getPreferredTunerComboBox().getSelectionModel().getSelectedItem();
-
-        //Remove the preferred tuner value if it contains the default 'none' value
-        if(preferredTuner != null && preferredTuner.contentEquals(NONE))
-        {
-            preferredTuner = null;
-        }
-
+        String preferredTuner = buildPreferredTunerString();
         List<Long> frequencies = getFrequencies();
 
         if(frequencies.size() <= 1)
@@ -223,10 +231,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         }
     }
 
-    /**
-     * Loads the source configuration into the editor.
-     * @param sourceConfiguration to load
-     */
     @Override
     public void setSourceConfiguration(SourceConfiguration sourceConfiguration)
     {
@@ -242,8 +246,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         if(sourceConfiguration == null)
         {
             setFrequencies(Collections.emptyList());
-            getPreferredTunerComboBox().setDisable(true);
-            getPreferredTunerComboBox().getSelectionModel().select(null);
         }
         else if(sourceConfiguration instanceof SourceConfigTuner)
         {
@@ -262,15 +264,11 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
             if(rotationDelay < mFrequencyRotationMinimum)
             {
                 rotationDelay = mFrequencyRotationMinimum;
-
-                //For backward compatibility, we'll automatically update the value in the source config
                 sourceMulti.setFrequencyRotationDelay(rotationDelay);
             }
             if(rotationDelay > mFrequencyRotationMaximum)
             {
                 rotationDelay = mFrequencyRotationMaximum;
-
-                //For backward compatibility, we'll automatically update the value in the source config
                 sourceMulti.setFrequencyRotationDelay(rotationDelay);
             }
 
@@ -279,34 +277,37 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         else
         {
             setFrequencies(Collections.emptyList());
-            getPreferredTunerComboBox().setDisable(false);
-            getPreferredTunerComboBox().getSelectionModel().select(null);
         }
 
-        updatePreferredTuners();
+        boolean strict = false;
+        Set<String> selectedNames = new LinkedHashSet<>();
 
-        if(preferredTuner != null)
+        if(preferredTuner != null && !preferredTuner.isBlank())
         {
-            if(!getPreferredTunerComboBox().getItems().contains(preferredTuner))
+            String raw = preferredTuner;
+            if(raw.startsWith(STRICT_PREFIX))
             {
-                getPreferredTunerComboBox().getItems().add(preferredTuner);
+                strict = true;
+                raw = raw.substring(STRICT_PREFIX.length());
             }
 
-            getPreferredTunerComboBox().getSelectionModel().select(preferredTuner);
+            for(String part : raw.split(","))
+            {
+                String trimmed = part.trim();
+                if(!trimmed.isEmpty())
+                {
+                    selectedNames.add(trimmed);
+                }
+            }
         }
-        else
-        {
-            getPreferredTunerComboBox().getSelectionModel().select(NONE);
-        }
+
+        updatePreferredTuners(selectedNames);
+        getStrictTunerCheckBox().setSelected(strict);
+        getStrictTunerCheckBox().setDisable(sourceConfiguration == null);
 
         modifiedProperty().set(false);
     }
 
-    /**
-     * Channel rotation monitor delay value.  This dictates how long the decoder will remain on each frequency before
-     * rotating to the next frequency in the list
-     * @return spinner
-     */
     private Spinner<Integer> getFrequencyRotationDelaySpinner()
     {
         if(mChannelRotationDelaySpinner == null)
@@ -325,23 +326,73 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         return mChannelRotationDelaySpinner;
     }
 
-    /**
-     * Updates the preferred tuner's combo box to reflect the current set of tuners.
-     */
-    private void updatePreferredTuners()
+    private void updatePreferredTuners(Set<String> selectedNames)
     {
-        getPreferredTunerComboBox().getItems().clear();
-        getPreferredTunerComboBox().getItems().add(NONE);
+        getTunerCheckBoxContainer().getChildren().clear();
+        mTunerCheckBoxes.clear();
 
+        Set<String> allNames = new LinkedHashSet<>();
         if(mTunerManager != null)
         {
-            getPreferredTunerComboBox().getItems().addAll(mTunerManager.getPreferredTunerNames());
+            allNames.addAll(mTunerManager.getPreferredTunerNames());
+        }
+        allNames.addAll(selectedNames);
+
+        if(allNames.isEmpty())
+        {
+            Label emptyLabel = new Label("(No tuners detected)");
+            emptyLabel.setDisable(true);
+            getTunerCheckBoxContainer().getChildren().add(emptyLabel);
+            return;
+        }
+
+        for(String tunerName : allNames)
+        {
+            CheckBox cb = new CheckBox(tunerName);
+            cb.setSelected(selectedNames.contains(tunerName));
+            cb.selectedProperty().addListener((obs, oldVal, newVal) -> modifiedProperty().set(true));
+            mTunerCheckBoxes.add(cb);
+            getTunerCheckBoxContainer().getChildren().add(cb);
         }
     }
 
-    /**
-     * Primary frequency editor control
-     */
+    private VBox getTunerCheckBoxContainer()
+    {
+        if(mTunerCheckBoxContainer == null)
+        {
+            mTunerCheckBoxContainer = new VBox();
+            mTunerCheckBoxContainer.setSpacing(4);
+            mTunerCheckBoxContainer.setPadding(new Insets(4));
+        }
+        return mTunerCheckBoxContainer;
+    }
+
+    private ScrollPane getTunerScrollPane()
+    {
+        if(mTunerScrollPane == null)
+        {
+            mTunerScrollPane = new ScrollPane(getTunerCheckBoxContainer());
+            mTunerScrollPane.setPrefWidth(280);
+            mTunerScrollPane.setPrefHeight(135);
+            mTunerScrollPane.setFitToWidth(true);
+            mTunerScrollPane.setDisable(true);
+        }
+        return mTunerScrollPane;
+    }
+
+    private CheckBox getStrictTunerCheckBox()
+    {
+        if(mStrictTunerCheckBox == null)
+        {
+            mStrictTunerCheckBox = new CheckBox("Strict lock (only use checked tuners)");
+            mStrictTunerCheckBox.setTooltip(new Tooltip(
+                "When checked, this channel and its traffic channels will NEVER use unchecked tuners even if checked tuners are busy."));
+            mStrictTunerCheckBox.setDisable(true);
+            mStrictTunerCheckBox.selectedProperty().addListener((obs, oldVal, newVal) -> modifiedProperty().set(true));
+        }
+        return mStrictTunerCheckBox;
+    }
+
     private FrequencyBox getPrimaryFrequencyBox()
     {
         if(mPrimaryFrequencyBox == null)
@@ -353,26 +404,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         return mPrimaryFrequencyBox;
     }
 
-    /**
-     * Preferred tuner combo box control
-     */
-    private ComboBox<String> getPreferredTunerComboBox()
-    {
-        if(mPreferredTunerComboBox == null)
-        {
-            mPreferredTunerComboBox = new ComboBox<>();
-            mPreferredTunerComboBox.setDisable(true);
-            mPreferredTunerComboBox.getItems().add(NONE);
-            mPreferredTunerComboBox.getSelectionModel().selectedItemProperty()
-                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-        }
-
-        return mPreferredTunerComboBox;
-    }
-
-    /**
-     * Container for all frequency controls.
-     */
     private VBox getFrequencyBoxContainer()
     {
         if(mFrequencyBoxContainer == null)
@@ -385,9 +416,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         return mFrequencyBoxContainer;
     }
 
-    /**
-     * Updates the control with the list of frequencies
-     */
     public void setFrequencies(List<Long> frequencies)
     {
         resetFrequencyBoxes();
@@ -406,18 +434,12 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         }
     }
 
-    /**
-     * Updates the control with the specified single frequency
-     */
     public void setFrequency(Long frequency)
     {
         resetFrequencyBoxes();
         getPrimaryFrequencyBox().getFrequencyField().set(frequency);
     }
 
-    /**
-     * List of frequencies contained in this control
-     */
     public List<Long> getFrequencies()
     {
         List<Long> frequencies = new ArrayList<>();
@@ -434,9 +456,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         return frequencies;
     }
 
-    /**
-     * Resets the frequency boxes to a single frequency box with an empty frequency value.
-     */
     private void resetFrequencyBoxes()
     {
         getFrequencyBoxContainer().getChildren().clear();
@@ -446,9 +465,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         getPrimaryFrequencyBox().getFrequencyField().set(0);
     }
 
-    /**
-     * Adds a frequency box to the editor
-     */
     private FrequencyBox addFrequencyBox()
     {
         FrequencyBox frequencyBox = new FrequencyBox(Buttons.REMOVE);
@@ -458,9 +474,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         return frequencyBox;
     }
 
-    /**
-     * Removes the specified frequency box from this editor
-     */
     private void removeFrequencyBox(FrequencyBox toRemove)
     {
         getFrequencyBoxContainer().getChildren().remove(toRemove);
@@ -468,23 +481,14 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
         modifiedProperty().set(true);
     }
 
-    /**
-     * Buttons enum used for styling FrequencyBox controls
-     */
     public enum Buttons {ADD, REMOVE, NONE }
 
-    /**
-     * Frequency field with optional ADD or REMOVE button
-     */
     public class FrequencyBox extends HBox
     {
         private FrequencyField mFrequencyField;
         private Button mAddButton;
         private Button mRemoveButton;
 
-        /**
-         * Constructs a frequency box with the specified button styling
-         */
         public FrequencyBox(Buttons buttons)
         {
             setSpacing(10);
@@ -501,9 +505,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
             }
         }
 
-        /**
-         * Sets the disabled state for this frequency editor
-         */
         public void disable(boolean disable)
         {
             getFrequencyField().setDisable(disable);
@@ -511,9 +512,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
             getRemoveButton().setDisable(disable);
         }
 
-        /**
-         * Frequency field control for this editor
-         */
         public FrequencyField getFrequencyField()
         {
             if(mFrequencyField == null)
@@ -533,9 +531,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
             return mFrequencyField;
         }
 
-        /**
-         * Add button
-         */
         private Button getAddButton()
         {
             if(mAddButton == null)
@@ -549,9 +544,6 @@ public class FrequencyEditor extends SourceConfigurationEditor<SourceConfigurati
             return mAddButton;
         }
 
-        /**
-         * Remove button
-         */
         private Button getRemoveButton()
         {
             if(mRemoveButton == null)
