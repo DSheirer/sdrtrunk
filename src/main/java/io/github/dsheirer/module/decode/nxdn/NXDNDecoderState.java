@@ -486,7 +486,7 @@ public class NXDNDecoderState extends DecoderState
                 break;
             case TRAFFIC_OUT_17_CC_DISCONNECT:
             case TYPE_D_OUT_17_CC_DISCONNECT:
-                mTrafficChannelManager.processEndCall(getCurrentChannel(), layer3.getTimestamp());
+                mTrafficChannelManager.processDisconnect(getCurrentChannel(), layer3.getTimestamp());
                 mEncryptedCallStateDetermined = false;
                 mEncryptedCall = false;
                 mTalkerAliasTracker.callEnded();

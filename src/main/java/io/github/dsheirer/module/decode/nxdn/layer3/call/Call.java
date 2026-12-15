@@ -59,9 +59,11 @@ public abstract class Call extends CallControl
     public abstract CallOption getCallOption();
 
     /**
-     * Encryption algorithm and key ID.
+     * Encryption algorithm and key ID from the Cipher Type and Key ID fields in octet 7.  Only the messages that carry
+     * these fields (VCALL, DCALL header and SDCALL_REQ header) expose this: other call messages have a cause, a call
+     * timer or a location ID in octet 7 (TS 1-A and TS 1-E), and the encryption of their call isn't known.
      */
-    public EncryptionKeyIdentifier getEncryptionKeyIdentifier()
+    protected EncryptionKeyIdentifier getCipherEncryptionKeyIdentifier()
     {
         if(mEncryptionKeyIdentifier == null)
         {
