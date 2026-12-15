@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.nxdn.layer3.call;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.encryption.EncryptionKeyIdentifier;
 import io.github.dsheirer.module.decode.nxdn.layer2.LICH;
 import io.github.dsheirer.module.decode.nxdn.layer3.NXDNMessageType;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.PacketInformation;
@@ -90,5 +91,13 @@ public class ShortDataCallRequestHeader extends DataCallWithOptionalLocation imp
     public List<Identifier> getIdentifiers()
     {
         return List.of(getSource(), getDestination(), getEncryptionKeyIdentifier());
+    }
+
+    /**
+     * Encryption algorithm and key ID.
+     */
+    public EncryptionKeyIdentifier getEncryptionKeyIdentifier()
+    {
+        return getCipherEncryptionKeyIdentifier();
     }
 }

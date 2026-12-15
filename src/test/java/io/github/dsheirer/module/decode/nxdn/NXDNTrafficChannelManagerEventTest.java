@@ -27,6 +27,7 @@ import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
 import io.github.dsheirer.identifier.encryption.EncryptionKeyIdentifier;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.channel.NXDNChannel;
@@ -56,6 +57,8 @@ class NXDNTrafficChannelManagerEventTest
 {
     private static final EncryptionKeyIdentifier CLEAR = EncryptionKeyIdentifier.create(Protocol.NXDN,
         NXDNEncryptionKey.create(0, 0));
+    private static final EncryptionKeyIdentifier SCRAMBLE_3 = EncryptionKeyIdentifier.create(Protocol.NXDN,
+        NXDNEncryptionKey.create(1, 3));
 
     private static class Site
     {
@@ -89,6 +92,36 @@ class NXDNTrafficChannelManagerEventTest
         {
             mManager.processVoiceCall(List.of(NXDNRadioIdentifier.createFrom(from),
                     NXDNTalkgroupIdentifier.createTo(talkgroup), CLEAR), channel, CallType.GROUP_BROADCAST, CLEAR,
+                timestamp, new VoiceCallOption(0), CallTimer.UNSPECIFIED, true);
+        }
+
+        /**
+         * A traffic channel voice call message, which identifies the talker and the encryption.
+         */
+        void talk(NXDNChannel channel, int from, int talkgroup, EncryptionKeyIdentifier encryption, long timestamp)
+        {
+            mManager.processTrafficVoiceCall(List.of(NXDNRadioIdentifier.createFrom(from),
+                    NXDNTalkgroupIdentifier.createTo(talkgroup), encryption), channel, CallType.GROUP_BROADCAST,
+                encryption, timestamp, new VoiceCallOption(0));
+        }
+
+        /**
+         * A control channel duplicate voice call assignment, which announces a call that a radio can join.
+         */
+        void grantDuplicate(NXDNChannel channel, int from, int talkgroup, long timestamp)
+        {
+            mManager.processVoiceCall(List.of(NXDNRadioIdentifier.createFrom(from),
+                    NXDNTalkgroupIdentifier.createTo(talkgroup)), channel, CallType.GROUP_BROADCAST, null,
+                timestamp, new VoiceCallOption(0), CallTimer.UNSPECIFIED, false);
+        }
+
+        /**
+         * A control channel voice call assignment, which doesn't carry the encryption.
+         */
+        void grant(NXDNChannel channel, int from, int talkgroup, long timestamp)
+        {
+            mManager.processVoiceCall(List.of(NXDNRadioIdentifier.createFrom(from),
+                    NXDNTalkgroupIdentifier.createTo(talkgroup)), channel, CallType.GROUP_BROADCAST, null,
                 timestamp, new VoiceCallOption(0), CallTimer.UNSPECIFIED, true);
         }
 
@@ -240,5 +273,125 @@ class NXDNTrafficChannelManagerEventTest
         assertEquals(-41L, NXDNTrafficChannelManager.getTrackerKey(new NXDNChannelLookup(40)));
         assertEquals(-6L, NXDNTrafficChannelManager.getTrackerKey(new NXDNChannelDFA(5, 6, Bandwidth.BW_12_5)));
         assertEquals(0L, NXDNTrafficChannelManager.getTrackerKey(null));
+    }
+
+    /**
+     * Conversation from an Australian NXDN48 site (talkgroup 102, scrambled): the control channel repeats the
+     * assignment naming the radio that started the conversation every quarter second, while the traffic channel
+     * carries each talker in turn and repeats the transmission release during the hang time between transmissions.
+     */
+    @Test
+    void a_repeated_assignment_during_a_conversation_does_not_chop_the_talkers_events()
+    {
+        Site site = new Site();
+        NXDNChannel ch308 = channel(308, 465_850_000L);
+        long t = 1_000;
+        site.grant(ch308, 1143, 102, t);
+
+        //1143 talks
+        for(; t <= 4_000; t += 240)
+        {
+            site.talk(ch308, 1143, 102, SCRAMBLE_3, t);
+            site.grant(ch308, 1143, 102, t + 80);
+        }
+
+        //Hang time: the traffic channel repeats the transmission release and the control channel the assignment
+        for(; t <= 6_000; t += 240)
+        {
+            site.mManager.processEndCall(ch308, t);
+            site.grant(ch308, 1143, 102, t + 80);
+        }
+
+        //1596 answers
+        for(; t <= 9_000; t += 240)
+        {
+            site.talk(ch308, 1596, 102, SCRAMBLE_3, t);
+            site.grant(ch308, 1143, 102, t + 80);
+        }
+
+        site.mManager.processEndCall(ch308, t);
+
+        List<IDecodeEvent> events = site.events();
+        assertEquals(2, events.size(), "one event per transmission");
+        assertEquals("1143", events.get(0).getIdentifierCollection().getFromIdentifier().toString());
+        assertEquals("1596", events.get(1).getIdentifierCollection().getFromIdentifier().toString());
+
+        for(IDecodeEvent event: events)
+        {
+            assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, event.getEventType());
+        }
+    }
+
+    @Test
+    void the_traffic_channel_reports_the_encryption_of_a_call_the_assignment_started()
+    {
+        Site site = new Site();
+        NXDNChannel ch308 = channel(308, 465_850_000L);
+        site.grant(ch308, 1143, 102, 1_000);
+        assertEquals(DecodeEventType.CALL_GROUP, site.events().get(0).getEventType(), "assignment has no cipher");
+
+        site.talk(ch308, 1143, 102, SCRAMBLE_3, 1_300);
+
+        List<IDecodeEvent> events = site.events();
+        assertEquals(1, events.size());
+        assertEquals(DecodeEventType.CALL_GROUP_ENCRYPTED, events.get(0).getEventType());
+        assertEquals(true, events.get(0).getDetails().startsWith(SCRAMBLE_3.toString()));
+    }
+
+    @Test
+    void an_assignment_after_the_conversation_disconnects_is_a_new_event()
+    {
+        Site site = new Site();
+        NXDNChannel ch308 = channel(308, 465_850_000L);
+        site.grant(ch308, 1143, 102, 1_000);
+        site.talk(ch308, 1143, 102, CLEAR, 1_100);
+        site.mManager.processDisconnect(ch308, 1_500);
+        site.grant(ch308, 1143, 102, 1_700);
+
+        assertEquals(2, site.events().size());
+    }
+
+    @Test
+    void an_assignment_for_another_talkgroup_on_the_channel_is_a_new_event()
+    {
+        Site site = new Site();
+        NXDNChannel ch308 = channel(308, 465_850_000L);
+        site.talk(ch308, 1143, 102, CLEAR, 1_000);
+        site.mManager.processEndCall(ch308, 1_200);
+        site.grant(ch308, 2001, 2001, 1_400);
+
+        assertEquals(2, site.events().size());
+    }
+
+    /**
+     * After a long transmission, the controller announces the call with duplicate assignments while the traffic channel
+     * is in hang time, repeating the transmission release.  Each duplicate assignment made a ~0.1 second call event that
+     * the next transmission release ended.
+     */
+    @Test
+    void duplicate_assignments_during_the_hang_time_make_no_events()
+    {
+        Site site = new Site();
+        NXDNChannel ch308 = channel(308, 465_850_000L);
+        long t = 1_000;
+        site.grant(ch308, 26465, 2001, t);
+
+        for(; t <= 29_000; t += 240)
+        {
+            site.talk(ch308, 26465, 2001, CLEAR, t);
+        }
+
+        for(int frame = 0; t <= 35_000; t += 80, frame++)
+        {
+            site.mManager.processEndCall(ch308, t);
+
+            if(frame % 3 == 0)
+            {
+                site.grantDuplicate(ch308, 26465, 2001, t + 10);
+            }
+        }
+
+        assertEquals(1, site.events().size());
+        assertEquals(true, site.events().get(0).getDuration() >= 27_000);
     }
 }
