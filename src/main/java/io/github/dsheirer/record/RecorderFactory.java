@@ -80,7 +80,10 @@ public class RecorderFactory
                 case BASEBAND:
                     if(channel.isStandardChannel())
                     {
-                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings));
+                        Integer threshold = channel.getRecordConfiguration().getBasebandSquelchDb();
+                        double bandwidth = threshold == null ? 0 : channel.getDecodeConfiguration()
+                            .getChannelSpecification().getBandwidth();
+                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings, threshold, bandwidth));
                     }
                     break;
                 case DEMODULATED_BIT_STREAM:
@@ -235,6 +238,12 @@ public class RecorderFactory
      */
     public static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings)
     {
+        return getBasebandRecorder(channelName, frequency, settings, null, 0);
+    }
+
+    private static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings,
+                                                                 Integer threshold, double bandwidth)
+    {
         BasebandRecordFormat format = settings.getRecordSettings().getBasebandRecordFormat();
         Path directory = getRecordingBasePath(settings);
         String label = StringUtils.replaceIllegalCharacters(channelName);
@@ -242,7 +251,14 @@ public class RecorderFactory
         if(format == BasebandRecordFormat.SDRSHARP_IQ)
         {
             return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
-                sampleRate -> getIQRecordingPath(directory, label, CHANNEL_TUNER_TYPE, frequency, sampleRate));
+                sampleRate -> getIQRecordingPath(directory, label, CHANNEL_TUNER_TYPE, frequency, sampleRate),
+                threshold, bandwidth);
+        }
+        else if(threshold != null)
+        {
+            return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
+                sampleRate -> getWaveRecordingPath(directory, TimeStamp.getTimeStamp("_"), frequency, label),
+                threshold, bandwidth);
         }
 
         StringBuilder sb = new StringBuilder();
@@ -255,6 +271,22 @@ public class RecorderFactory
         sb.append(label).append("_baseband");
 
         return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, sb.toString());
+    }
+
+    /**
+     * Versions the sanitized channel label when multiple transmissions start in the same second.
+     */
+    public static Path getWaveRecordingPath(Path directory, String timestamp, long frequency, String label)
+    {
+        String prefix = timestamp + "_" + frequency + "_" + label;
+        Path path = directory.resolve(prefix + "_baseband.wav");
+
+        for(int version = 2; Files.exists(path); version++)
+        {
+            path = directory.resolve(prefix + "-v" + version + "_baseband.wav");
+        }
+
+        return path;
     }
 
     /**

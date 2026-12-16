@@ -465,15 +465,28 @@ export function mount(container, toast, me) {
     const aux = new Set(((config.auxDecode || {}).aux_decoder) || []);
     const logs = new Set(((config.eventLog || {}).logger) || []);
     const recorders = new Set(((config.record || {}).recorder) || []);
-    const checkList = (values, chosen) => el('div', {class: 'check-list'}, ...values.map(([value, label]) =>
-      el('label', {class: 'check'}, el('input', {type: 'checkbox', disabled: !canWrite, checked: chosen.has(value),
-        onchange: (event) => {
-          if (event.target.checked) {
+    const squelch = el('input', {type: 'number', min: -110, max: 0, step: 1, placeholder: 'Continuous',
+      value: config.record?.baseband_squelch_db ?? '', disabled: !canWrite || !recorders.has('BASEBAND'),
+      oninput: () => markInvalid(squelch, squelch.validity.valid ? null : 'Enter a whole number from -110 to 0 dB')});
+    const checkList = (values, chosen) => el('div', {class: 'check-list'}, ...values.flatMap(([value, label]) => {
+      const checkbox = el('input', {type: 'checkbox', disabled: !canWrite, checked: chosen.has(value),
+        onchange: () => {
+          if (checkbox.checked) {
             chosen.add(value);
           } else {
             chosen.delete(value);
           }
-        }}), ' ' + label)));
+          if (value === 'BASEBAND') {
+            if (!checkbox.checked && !squelch.validity.valid) {
+              squelch.value = '';
+              markInvalid(squelch, null);
+            }
+            squelch.disabled = !checkbox.checked;
+          }
+        }});
+      const control = el('label', {class: 'check'}, checkbox, ' ' + label);
+      return value === 'BASEBAND' ? [control, el('label', {class: 'check'}, 'Power squelch (dB) ', squelch)] : [control];
+    }));
     function renderOutputs() {
       const decoder = state.decoders.find((item) => item.defaults.type === decode.type);
       const options = (decoder && DECODER_OPTIONS[decoder.decoder]) || {logs: BASIC_LOGS, recorders: ['BASEBAND']};
@@ -553,6 +566,12 @@ export function mount(container, toast, me) {
         return fail(invalid, 'Fix the highlighted fields: ' + (invalid.title || 'not valid'));
       }
       const order = autoStartOrder.value.trim();
+      const record = Object.assign({}, config.record, {recorder: [...recorders]});
+      if (squelch.value === '') {
+        delete record.baseband_squelch_db;
+      } else {
+        record.baseband_squelch_db = Number(squelch.value);
+      }
       return {
         id: config.id ?? null, name: name.value.trim(), system: system.value.trim() || null,
         site: site.value.trim() || null, aliasList: aliasList.value.trim() || null, autoStart: autoStart.checked,
@@ -560,7 +579,7 @@ export function mount(container, toast, me) {
         source, decode: decodeEditor.value(),
         auxDecode: Object.assign({}, config.auxDecode, {aux_decoder: [...aux]}),
         eventLog: Object.assign({}, config.eventLog, {logger: [...logs]}),
-        record: Object.assign({}, config.record, {recorder: [...recorders]})
+        record
       };
     }
     state.editor.currentConfig = currentConfig;

@@ -41,6 +41,7 @@ import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.identifier.IntegerFormat;
 import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
 import io.github.dsheirer.source.config.SourceConfiguration;
@@ -55,7 +56,6 @@ import javafx.geometry.Insets;
 import javafx.scene.control.*;
 import javafx.scene.control.skin.ComboBoxListViewSkin;
 import javafx.scene.layout.GridPane;
-import javafx.scene.text.TextAlignment;
 import org.controlsfx.control.SegmentedButton;
 import org.controlsfx.control.ToggleSwitch;
 
@@ -74,7 +74,7 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
     private ToggleSwitch mALCEnable;
     private ToggleSwitch mCtcssFineResolutionEnable;
     private TextFormatter<Integer> mTalkgroupTextFormatter;
-    private ToggleSwitch mBasebandRecordSwitch;
+    private RecordConfigurationEditor mRecordConfigurationEditor;
     private SegmentedButton mBandwidthButton;
 
     private SourceConfigurationEditor mSourceConfigurationEditor;
@@ -322,22 +322,7 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
             mRecordPane = new TitledPane();
             mRecordPane.setText("Recording");
             mRecordPane.setExpanded(false);
-
-            GridPane gridPane = new GridPane();
-            gridPane.setPadding(new Insets(10,10,10,10));
-            gridPane.setHgap(10);
-            gridPane.setVgap(10);
-
-            GridPane.setConstraints(getBasebandRecordSwitch(), 0, 0);
-            gridPane.getChildren().add(getBasebandRecordSwitch());
-
-            Label recordBasebandLabel = new Label("Channel (Baseband I&Q)");
-            recordBasebandLabel.setLabelFor(getBasebandRecordSwitch());
-            GridPane.setHalignment(recordBasebandLabel, HPos.LEFT);
-            GridPane.setConstraints(recordBasebandLabel, 1, 0);
-            gridPane.getChildren().add(recordBasebandLabel);
-
-            mRecordPane.setContent(gridPane);
+            mRecordPane.setContent(getRecordConfigurationEditor());
         }
 
         return mRecordPane;
@@ -545,18 +530,16 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
     }
 
 
-    private ToggleSwitch getBasebandRecordSwitch()
+    private RecordConfigurationEditor getRecordConfigurationEditor()
     {
-        if(mBasebandRecordSwitch == null)
+        if(mRecordConfigurationEditor == null)
         {
-            mBasebandRecordSwitch = new AccessibleToggleSwitch();
-            mBasebandRecordSwitch.setDisable(true);
-            mBasebandRecordSwitch.setTextAlignment(TextAlignment.RIGHT);
-            mBasebandRecordSwitch.selectedProperty()
+            mRecordConfigurationEditor = new RecordConfigurationEditor(List.of(RecorderType.BASEBAND));
+            mRecordConfigurationEditor.modifiedProperty()
                 .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
         }
 
-        return mBasebandRecordSwitch;
+        return mRecordConfigurationEditor;
     }
 
     @Override
@@ -751,29 +734,15 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
     @Override
     protected void setRecordConfiguration(RecordConfiguration config)
     {
-        if(config != null)
-        {
-            getBasebandRecordSwitch().setDisable(false);
-            getBasebandRecordSwitch().selectedProperty().set(config.contains(RecorderType.BASEBAND));
-        }
-        else
-        {
-            getBasebandRecordSwitch().selectedProperty().set(false);
-            getBasebandRecordSwitch().setDisable(true);
-        }
+        getRecordConfigurationEditor().setDisable(config == null);
+        getRecordConfigurationEditor().setItem(config);
     }
 
     @Override
     protected void saveRecordConfiguration()
     {
-        RecordConfiguration config = new RecordConfiguration();
-
-        if(getBasebandRecordSwitch().selectedProperty().get())
-        {
-            config.addRecorder(RecorderType.BASEBAND);
-        }
-
-        getItem().setRecordConfiguration(config);
+        getRecordConfigurationEditor().save();
+        getItem().setRecordConfiguration(getRecordConfigurationEditor().getItem());
     }
 
     @Override
