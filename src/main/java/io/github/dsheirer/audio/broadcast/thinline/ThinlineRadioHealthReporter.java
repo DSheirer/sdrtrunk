@@ -29,13 +29,11 @@ import io.github.dsheirer.audio.broadcast.BroadcastModel;
 import io.github.dsheirer.audio.broadcast.BroadcastState;
 import io.github.dsheirer.audio.broadcast.ConfiguredBroadcast;
 import io.github.dsheirer.audio.broadcast.rdioscanner.RdioScannerConfiguration;
-import io.github.dsheirer.channel.metadata.ChannelMetadata;
 import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelModel;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
-import io.github.dsheirer.identifier.decoder.ChannelStateIdentifier;
-import io.github.dsheirer.module.ProcessingChain;
+import io.github.dsheirer.controller.channel.ChannelProcessingManager.ChannelHealthReport;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.properties.SystemProperties;
 import io.github.dsheirer.source.tuner.Tuner;
@@ -651,7 +649,6 @@ public class ThinlineRadioHealthReporter
         StringBuilder signature = new StringBuilder();
         Set<String> seen = new HashSet<>();
         long now = System.currentTimeMillis();
-        Set<Channel> processing = new HashSet<>(mChannelProcessingManager.getProcessingChannels());
 
         for(Channel channel: snapshotChannels())
         {
@@ -660,7 +657,8 @@ public class ThinlineRadioHealthReporter
                 continue;
             }
 
-            boolean isProcessing = processing.contains(channel);
+            ChannelHealthReport health = mChannelProcessingManager.getChannelHealthReport(channel);
+            boolean isProcessing = health.processing();
 
             if(!isProcessing && !channel.isAutoStart())
             {
@@ -672,24 +670,8 @@ public class ThinlineRadioHealthReporter
             String key = channelKey(channel);
             seen.add(key);
 
-            ProcessingChain chain = mChannelProcessingManager.getProcessingChain(channel);
-            List<State> states = new ArrayList<>();
-            boolean overflow = false;
-
-            if(chain != null && chain.getChannelState() != null)
-            {
-                overflow = chain.getChannelState().isOverflow();
-
-                for(ChannelMetadata channelMetadata: chain.getChannelState().getChannelMetadata())
-                {
-                    ChannelStateIdentifier state = channelMetadata.getChannelStateIdentifier();
-
-                    if(state != null && state.getValue() != null)
-                    {
-                        states.add(state.getValue());
-                    }
-                }
-            }
+            List<State> states = health.states();
+            boolean overflow = health.overflow();
 
             boolean inControl = states.contains(State.CONTROL);
             boolean trunking = isTrunked(decoderType, inControl, key);

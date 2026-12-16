@@ -20,7 +20,6 @@ package io.github.dsheirer.gui.nowplaying;
 
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelProcessingManager;
-import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.source.Source;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
@@ -100,17 +99,12 @@ public class ShowInWaterfallAction
         //First: the live source. This is the only authoritative answer for a running channel, both
         //for which tuner is carrying it and for which frequency it is actually on - a trunked
         //traffic channel or a multiple-frequency channel is often not on the configured frequency.
-        ProcessingChain processingChain = mChannelProcessingManager.getProcessingChain(channel);
+        Source source = mChannelProcessingManager.getChannelSource(channel);
 
-        if(processingChain != null)
+        if(source instanceof TunerChannelSource)
         {
-            Source source = processingChain.getSource();
-
-            if(source instanceof TunerChannelSource)
-            {
-                channelFrequency = ((TunerChannelSource)source).getFrequency();
-                tuner = getTunerServingFrequency(discoveredTunerModel, channelFrequency);
-            }
+            channelFrequency = ((TunerChannelSource)source).getFrequency();
+            tuner = getTunerServingFrequency(discoveredTunerModel, channelFrequency);
         }
 
         //Fall back to the configured frequency when the channel isn't running.
