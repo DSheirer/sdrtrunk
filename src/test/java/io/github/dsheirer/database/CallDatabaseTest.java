@@ -19,6 +19,7 @@
 package io.github.dsheirer.database;
 
 import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
@@ -33,6 +34,7 @@ import io.github.dsheirer.database.call.IdentifierFilter;
 import io.github.dsheirer.database.call.PatchedTalkgroup;
 import io.github.dsheirer.database.call.RecordingState;
 import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.web.api.RecordFilters;
 import io.github.dsheirer.record.PartialRecordings;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -314,6 +317,14 @@ public class CallDatabaseTest
                     IdentifierFilter.radioAlias(radioAlias)), "talkgroup and radio alias combined");
 
                 List<CallRecord> withRoaming = repository.search(connection, CallSearchCriteria.all(), 0, 100);
+
+                AliasModel model = new AliasModel();
+                model.addAlias(talkgroupAlias);
+                model.addAlias(roamingAlias);
+                model.addAlias(radioAlias);
+                CallSearchCriteria web = RecordFilters.calls(Map.of("to", "tAC", "from", "ENG")::get, model);
+                assertEquals(2, repository.count(connection, web));
+                assertEquals(2, withRoaming.stream().filter(web::matches).count());
 
                 for(IdentifierFilter filter: List.of(IdentifierFilter.talkgroupAlias(talkgroupAlias),
                     IdentifierFilter.talkgroupAlias(roamingAlias), IdentifierFilter.talkgroupAlias(otherList),

@@ -50,6 +50,18 @@ public final class SqlSupport
     public static String getIdentifierClause(String prefix, IdentifierFilter filter, String formClause,
                                               String patchedTable, String patchedKey, List<Object> parameters)
     {
+        if(!filter.aliases().isEmpty())
+        {
+            List<String> alternatives = new ArrayList<>();
+            alternatives.add(getIdentifierClause(prefix, IdentifierFilter.text(filter.text()), formClause,
+                patchedTable, patchedKey, parameters));
+            for(IdentifierFilter alias: filter.aliases())
+            {
+                alternatives.add(getIdentifierClause(prefix, alias, formClause, patchedTable, patchedKey, parameters));
+            }
+            return "(" + String.join(" OR ", alternatives) + ")";
+        }
+
         String valueColumn = prefix + "_value";
         String fqColumn = prefix + "_fq";
         String patched = patchedTable != null ? "EXISTS (SELECT 1 FROM " + patchedTable + " p WHERE p." + patchedKey + " = c.id AND " :

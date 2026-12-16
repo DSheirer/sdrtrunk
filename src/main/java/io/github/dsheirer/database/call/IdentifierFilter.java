@@ -40,6 +40,7 @@ import java.util.Locale;
  * qualified (roaming) address is one of the alias's fully qualified identifiers.  This uses the same matching as the
  * alias list, so a search for an alias finds the calls that the alias list currently aliases with that alias.
  *
+ * @param aliases additional alias filters that match as alternatives to typed text
  * @param text typed text, or empty for no text filter (ignored when an alias is selected)
  * @param aliasName of the selected alias, or null
  * @param aliasList name of the selected alias, or null
@@ -47,12 +48,12 @@ import java.util.Locale;
  * @param fullyQualified addresses for the selected alias
  */
 public record IdentifierFilter(String text, String aliasName, String aliasList, List<ValueRange> ranges,
-                               List<FullyQualifiedAddress> fullyQualified, Long exactValue)
+                               List<FullyQualifiedAddress> fullyQualified, Long exactValue, List<IdentifierFilter> aliases)
 {
     public IdentifierFilter(String text, String aliasName, String aliasList, List<ValueRange> ranges,
                             List<FullyQualifiedAddress> fullyQualified)
     {
-        this(text, aliasName, aliasList, ranges, fullyQualified, null);
+        this(text, aliasName, aliasList, ranges, fullyQualified, null, List.of());
     }
 
     /**
@@ -61,7 +62,7 @@ public record IdentifierFilter(String text, String aliasName, String aliasList, 
      */
     public static IdentifierFilter value(long value)
     {
-        return new IdentifierFilter("", null, null, null, null, value);
+        return new IdentifierFilter("", null, null, null, null, value, List.of());
     }
 
     /**
@@ -90,6 +91,7 @@ public record IdentifierFilter(String text, String aliasName, String aliasList, 
 
     public IdentifierFilter
     {
+        aliases = List.copyOf(aliases);
         text = text == null ? "" : text.trim();
         ranges = ranges == null ? List.of() : List.copyOf(ranges);
         fullyQualified = fullyQualified == null ? List.of() : List.copyOf(fullyQualified);
@@ -222,6 +224,14 @@ public record IdentifierFilter(String text, String aliasName, String aliasList, 
     public boolean matches(IdentifierRecord call, String formatted, Long value, String fullyQualifiedAddress, boolean formMatches,
                     List<PatchedTalkgroup> patched)
     {
+        for(IdentifierFilter alias: aliases)
+        {
+            if(alias.matches(call, formatted, value, fullyQualifiedAddress, formMatches, patched))
+            {
+                return true;
+            }
+        }
+
         if(isAlias())
         {
             if(!formMatches || call.getAliasList() == null || aliasList == null ||
