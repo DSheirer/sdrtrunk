@@ -1,6 +1,6 @@
 /*
  * *****************************************************************************
- * Copyright (C) 2014-2025 Dennis Sheirer
+ * Copyright (C) 2014-2026 Dennis Sheirer
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -57,6 +57,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -198,9 +200,62 @@ public class TunerManager implements IDiscoveredTunerStatusListener
             mLog.error("LibUsb - error during USB device discovery", e);
         }
 
+        // Start USB tuners a few at a time. Each open takes a few seconds, so full parallelism helps
+        // cold start, but opening every dongle at once races libusb on Windows (rtlsdr_open -3).
+        if(discoveredUSBTuners.size() <= 1)
+        {
+            for(DiscoveredUSBTuner discoveredUSBTuner: discoveredUSBTuners)
+            {
+                addUsbTuner(discoveredUSBTuner);
+            }
+            return;
+        }
+
+        final int openSlots = Math.min(2, discoveredUSBTuners.size());
+        Semaphore openGate = new Semaphore(openSlots);
+        CountDownLatch started = new CountDownLatch(discoveredUSBTuners.size());
         for(DiscoveredUSBTuner discoveredUSBTuner: discoveredUSBTuners)
         {
-            addUsbTuner(discoveredUSBTuner);
+            ThreadPool.CACHED.submit(() -> {
+                try
+                {
+                    openGate.acquire();
+                    try
+                    {
+                        addUsbTuner(discoveredUSBTuner);
+                    }
+                    finally
+                    {
+                        openGate.release();
+                    }
+                }
+                catch(InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                    mLog.warn("Interrupted while starting USB tuner [" + discoveredUSBTuner + "]");
+                }
+                catch(Throwable t)
+                {
+                    mLog.error("Error starting USB tuner [" + discoveredUSBTuner + "]", t);
+                }
+                finally
+                {
+                    started.countDown();
+                }
+            });
+        }
+
+        try
+        {
+            if(!started.await(2, TimeUnit.MINUTES))
+            {
+                mLog.warn("Timed out waiting for USB tuners to start (" + discoveredUSBTuners.size() + " discovered)");
+            }
+        }
+        catch(InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            mLog.warn("Interrupted while waiting for USB tuners to start");
         }
     }
 
