@@ -34,20 +34,29 @@ import java.util.Locale;
  * @param eventType decode event type, or null for any type
  * @param protocol or null for any protocol
  * @param system text that the system name contains
+ * @param talkerAlias text that the decoded talker alias contains
  * @param details text that the event details contain
  * @param startTime earliest event start time, or 0
  * @param endTime latest event start time, or 0
  */
 public record EventSearchCriteria(IdentifierFilter talkgroup, IdentifierFilter radio, EventCategory category,
                                   DecodeEventType eventType, Protocol protocol, String system, String details,
-                                  long startTime, long endTime)
+                                  long startTime, long endTime, String talkerAlias)
 {
+    public EventSearchCriteria(IdentifierFilter talkgroup, IdentifierFilter radio, EventCategory category,
+                               DecodeEventType eventType, Protocol protocol, String system, String details,
+                               long startTime, long endTime)
+    {
+        this(talkgroup, radio, category, eventType, protocol, system, details, startTime, endTime, "");
+    }
+
     public EventSearchCriteria
     {
         talkgroup = talkgroup == null ? IdentifierFilter.none() : talkgroup;
         radio = radio == null ? IdentifierFilter.none() : radio;
         system = clean(system);
         details = clean(details);
+        talkerAlias = clean(talkerAlias);
     }
 
     /**
@@ -69,7 +78,7 @@ public record EventSearchCriteria(IdentifierFilter talkgroup, IdentifierFilter r
     public boolean isEmpty()
     {
         return talkgroup.isEmpty() && radio.isEmpty() && category == null && eventType == null && protocol == null &&
-            system.isEmpty() && details.isEmpty() && startTime == 0 && endTime == 0;
+            system.isEmpty() && details.isEmpty() && talkerAlias.isEmpty() && startTime == 0 && endTime == 0;
     }
 
     /**
@@ -107,6 +116,11 @@ public record EventSearchCriteria(IdentifierFilter talkgroup, IdentifierFilter r
         }
 
         if(!system.isEmpty() && !contains(event.getSystem(), system))
+        {
+            return false;
+        }
+
+        if(!talkerAlias.isEmpty() && !contains(event.getTalkerAlias(), talkerAlias))
         {
             return false;
         }

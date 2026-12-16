@@ -19,6 +19,7 @@
 package io.github.dsheirer.database;
 
 import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.database.call.IdentifierFilter;
@@ -29,6 +30,7 @@ import io.github.dsheirer.database.event.EventSearchCriteria;
 import io.github.dsheirer.database.event.IEventRepository;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.web.api.RecordFilters;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,6 +40,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -149,6 +152,7 @@ public class EventDatabaseTest
                     IdentifierRecord.FORM_PATCH_GROUP, "777", 777L, null);
                 patch.setPatchedTalkgroups(List.of(new PatchedTalkgroup(2000, null), new PatchedTalkgroup(2001,
                     null)));
+                patch.setTalkerAlias("Unit Alpha");
                 repository.insert(connection, patch);
 
                 EventRecord page = event(3000, DecodeEventType.PAGE, "888", 888L, IdentifierRecord.FORM_RADIO,
@@ -183,6 +187,15 @@ public class EventDatabaseTest
                 Alias radioAlias = new Alias("Engine 7");
                 radioAlias.setAliasListName("Metro");
                 radioAlias.addAliasID(new Radio(Protocol.APCO25, 888));
+
+                AliasModel model = new AliasModel();
+                model.addAlias(patchedAlias);
+                model.addAlias(radioAlias);
+                check(repository, connection, loaded, RecordFilters.events(
+                    Map.of("talkgroup", "tAC", "talkerAlias", "ALPH")::get, model), 1);
+                check(repository, connection, loaded, RecordFilters.events(
+                    Map.of("radio", "engine", "talkerAlias", "Alpha")::get, model), 0);
+                check(repository, connection, loaded, RecordFilters.events(Map.of("radio", "engine")::get, model), 1);
 
                 check(repository, connection, loaded, criteria(IdentifierFilter.text("1234"), null), 1);
                 check(repository, connection, loaded, criteria(IdentifierFilter.text("2001"), null), 1);

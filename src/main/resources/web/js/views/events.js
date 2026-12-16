@@ -34,6 +34,7 @@ export function mount(container, toast) {
   const form = el('form', {class: 'filters'},
     field('talkgroup', 'Talkgroup', {placeholder: 'value or alias'}),
     field('radio', 'Radio', {placeholder: 'value or alias'}),
+    field('talkerAlias', 'Talker alias'),
     choice('category', 'Category', CATEGORIES),
     choice('protocol', 'Protocol', PROTOCOLS.map((protocol) => [protocol, protocol.replaceAll('_', ' ')])),
     field('system', 'System'),
