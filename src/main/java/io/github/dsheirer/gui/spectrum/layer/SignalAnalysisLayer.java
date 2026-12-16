@@ -150,6 +150,14 @@ public class SignalAnalysisLayer extends SpectralDisplayLayer
 
         MenuItem analyze = new MenuItem("Analyze Signal at " + FREQUENCY_FORMAT.format(frequency / 1E6) + " MHz");
         analyze.setOnAction(e -> analyze(frequency));
+
+        //A reserved tuner's holder (e.g. a survey) controls its channels and retunes it
+        if(tuner.isReserved())
+        {
+            analyze.setText(analyze.getText() + " (tuner reserved by " + tuner.getReservation() + ")");
+            analyze.setDisable(true);
+        }
+
         return List.of(analyze);
     }
 

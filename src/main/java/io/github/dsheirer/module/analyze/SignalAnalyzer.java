@@ -545,7 +545,7 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
     private static CandidateResult withScore(CandidateResult result, double score, String details)
     {
         return new CandidateResult(result.name(), result.group(), score, result.validMessages(),
-            result.invalidMessages(), details, result.status());
+            result.invalidMessages(), details, result.status(), result.detailValues());
     }
 
     /**

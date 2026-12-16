@@ -617,12 +617,18 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
 
         try
         {
-            boolean hasTunerUnlocked = hasTuner() && !getTuner().getTunerController().isLockedSampleRate();
+            boolean reserved = hasTuner() && getTuner().isReserved();
+            boolean locked = hasTuner() && getTuner().getTunerController().isLockedSampleRate();
+            boolean hasTunerUnlocked = hasTuner() && !locked && !reserved;
             getFrequencyControl().setDisable(!hasTunerUnlocked);
             getMinimumFrequencyField().setDisable(!hasTunerUnlocked);
             getMaximumFrequencyField().setDisable(!hasTunerUnlocked);
             getResetFrequenciesButton().setDisable(!hasTunerUnlocked);
-            getTunerLockedStatusLabel().setVisible(hasTuner() && getTuner().getTunerController().isLockedSampleRate());
+            getTunerLockedStatusLabel().setText(reserved ?
+                "Reserved by " + getTuner().getReservation() + " - the frequency is controlled by the " +
+                    getTuner().getReservation() :
+                "Channels are active - the frequency and sample rate are locked");
+            getTunerLockedStatusLabel().setVisible(locked || reserved);
             getFrequencyCorrectionSpinner().setDisable(!hasTuner());
             getAutoPPMCheckBox().setDisable(!hasTuner());
 
@@ -1440,6 +1446,12 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
             });
             //Changed through the web API: reload the controls, so a later edit here doesn't write back old values
             case UPDATE_CONFIGURATION -> runOnFxThread(this::refresh);
+            case UPDATE_RESERVATION -> runOnFxThread(() -> {
+                if(hasTuner())
+                {
+                    setTunerLockState(getTuner().getTunerController().isLockedSampleRate());
+                }
+            });
             case UPDATE_LOCK_STATE -> runOnFxThread(() -> {
                 if(hasTuner())
                 {

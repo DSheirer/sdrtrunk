@@ -364,6 +364,16 @@ public class RadioReferenceFrequencyIndex
     }
 
     /**
+     * Indicates if lookups can answer: the user has a premium account and a location, and the index has frequencies.
+     * When this is false, an empty lookup doesn't mean that nothing is listed.
+     */
+    public boolean isAvailable()
+    {
+        return mSettings.getRadioReferenceSettings().getLocation() != null &&
+            mRadioReference.premiumAccountProperty().get() && !mFrequencies.isEmpty();
+    }
+
+    /**
      * Candidates from the minimum to the maximum frequency, in frequency order, with their distance from the user.
      * Doesn't call the web service, so it can be called on the JavaFX application thread.
      * @param minimum frequency in Hertz

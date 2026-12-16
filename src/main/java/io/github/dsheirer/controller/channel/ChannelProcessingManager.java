@@ -50,7 +50,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
 import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
-import io.github.dsheirer.source.tuner.manager.TunerManager;
+import io.github.dsheirer.source.tuner.manager.ChannelSourceProvider;
 import io.github.dsheirer.util.ThreadPool;
 import java.awt.GraphicsEnvironment;
 import java.util.ArrayList;
@@ -78,6 +78,8 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     private static final String DIVIDER = "-------------------------------------------------------------------------\n";
     private final static Logger mLog = LoggerFactory.getLogger(ChannelProcessingManager.class);
     private static final String TUNER_UNAVAILABLE_DESCRIPTION = "TUNER UNAVAILABLE";
+    private static final String TRAFFIC_NOT_ALLOWED_DESCRIPTION = "TRAFFIC CHANNELS NOT FOLLOWED";
+    private volatile boolean mTrafficChannelsAllowed = true;
     private Map<Channel,ProcessingChain> mProcessingChainsMap = new ConcurrentHashMap<>();
     private Lock mLock = new ReentrantLock();
 
@@ -89,7 +91,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     private ChannelMapModel mChannelMapModel;
     private ChannelMetadataModel mChannelMetadataModel;
     private EventLogManager mEventLogManager;
-    private TunerManager mTunerManager;
+    private ChannelSourceProvider mTunerManager;
     private AliasModel mAliasModel;
     private Settings mSettings;
     private List<Long> mLoggedFrequencies = new ArrayList<>();
@@ -105,7 +107,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
      * @param settings for user defined behavior and settings
      */
     public ChannelProcessingManager(ChannelMapModel channelMapModel, EventLogManager eventLogManager,
-                                    TunerManager tunerManager, AliasModel aliasModel, Settings settings)
+                                    ChannelSourceProvider tunerManager, AliasModel aliasModel, Settings settings)
     {
         mChannelMapModel = channelMapModel;
         mEventLogManager = eventLogManager;
@@ -318,6 +320,15 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     }
 
     /**
+     * Sets if the trunking decoders may start traffic channels.  When not, each traffic channel request is rejected,
+     * e.g. for a survey that finds the traffic channels itself.
+     */
+    public void setTrafficChannelsAllowed(boolean allowed)
+    {
+        mTrafficChannelsAllowed = allowed;
+    }
+
+    /**
      * Starts the specified channel.
      * @param channel to start
      * @throws ChannelException if the channel can't be started
@@ -396,6 +407,13 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
         if(isProcessing(channel))
         {
             return;
+        }
+
+        if(!mTrafficChannelsAllowed && channel.isTrafficChannel())
+        {
+            mChannelEventBroadcaster.broadcast(new ChannelEvent(channel,
+                ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED, TRAFFIC_NOT_ALLOWED_DESCRIPTION));
+            throw new ChannelException("Traffic channels aren't allowed");
         }
 
         //Ensure that we can get a source before we construct a new processing chain
@@ -499,7 +517,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
         }
 
         //Setup event logging
-        List<Module> loggers = mEventLogManager.getLoggers(channel);
+        List<Module> loggers = mEventLogManager != null ? mEventLogManager.getLoggers(channel) : List.of();
 
         if(!loggers.isEmpty())
         {

@@ -93,6 +93,7 @@ public enum Setting
     DIRECTORY_RECORDING(Node.DIRECTORY, "directory.recording"),
     DIRECTORY_SCREEN_CAPTURE(Node.DIRECTORY, "directory.screen.capture"),
     DIRECTORY_STREAMING(Node.DIRECTORY, "directory.streaming"),
+    DIRECTORY_SURVEYS(Node.DIRECTORY, "directory.surveys"),
 
     //Events tab
     EVENTS_VIEW_PAGE_SIZE(Node.EVENTS_VIEW, "events.view.page.size"),
@@ -201,6 +202,9 @@ public enum Setting
     //Streaming tab: divider between the streams and the streamed calls
     STREAMING_VIEW_DIVIDER(Node.GUI, "sdrtrunk.streaming.view.divider"),
     STREAMING_VIEW_PAGE_SIZE(Node.GUI, "sdrtrunk.streaming.view.page.size"),
+
+    //Survey tab: the last survey configuration, as JSON
+    SURVEY_CONFIGURATION(Node.GUI, "sdrtrunk.survey.configuration"),
 
     //Swing window and table state stored by earlier versions, read only to migrate it: argument is the swing key
     SWING_COLUMN_WIDTH(Node.SWING, "%s.column.%s"), //Arguments: table key and legacy column index
