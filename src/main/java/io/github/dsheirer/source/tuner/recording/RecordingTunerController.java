@@ -24,6 +24,7 @@ import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.wave.ComplexWaveSource;
+import io.github.dsheirer.source.wave.ReplayGate;
 import java.io.File;
 import java.io.IOException;
 import org.slf4j.Logger;
@@ -49,6 +50,34 @@ public class RecordingTunerController extends TunerController
      * Constructs an instance
      * @param tunerErrorListener to receive errors from this controller
       */
+    private Runnable mPlayOnceListener;
+    private boolean mPlayOnce;
+    private ReplayGate mReplayGate;
+    private long mReplayStartTimestamp;
+
+    /**
+     * Plays the recording once in real time rather than looping it.  Call before start.
+     * @param endListener told once when the recording ends, or null
+     */
+    public void setPlayOnce(Runnable endListener)
+    {
+        mPlayOnce = true;
+        mPlayOnceListener = endListener;
+    }
+
+    /**
+     * Plays the recording once as fast as the gate and the consumers allow.  Call before start.
+     * @param endListener told once when the recording ends, or null
+     * @param gate that paces the replay
+     * @param startTimestamp of the recording's first sample, in milliseconds since the epoch, or 0 when unknown
+     */
+    public void setFastPlayOnce(Runnable endListener, ReplayGate gate, long startTimestamp)
+    {
+        setPlayOnce(endListener);
+        mReplayGate = gate;
+        mReplayStartTimestamp = startTimestamp;
+    }
+
     public RecordingTunerController(ITunerErrorListener tunerErrorListener, String path, long centerFrequency)
     {
         super(tunerErrorListener);
@@ -82,6 +111,15 @@ public class RecordingTunerController extends TunerController
             }
 
             mComplexWaveSource.setListener(complexSamples -> broadcast(complexSamples));
+
+            if(mPlayOnce && mReplayGate != null)
+            {
+                mComplexWaveSource.setFastPlayOnce(mPlayOnceListener, mReplayGate, mReplayStartTimestamp);
+            }
+            else if(mPlayOnce)
+            {
+                mComplexWaveSource.setPlayOnce(mPlayOnceListener);
+            }
 
             try
             {
@@ -180,6 +218,15 @@ public class RecordingTunerController extends TunerController
     public void setTunedFrequency(long frequency) throws SourceException
     {
         mCenterFrequency = frequency;
+    }
+
+    /**
+     * Playback position in the recording, in milliseconds from its start, or -1 when it isn't playing
+     */
+    public long getPlaybackMillis()
+    {
+        ComplexWaveSource source = mComplexWaveSource;
+        return source != null ? source.getPositionMillis() : -1;
     }
 
     /**

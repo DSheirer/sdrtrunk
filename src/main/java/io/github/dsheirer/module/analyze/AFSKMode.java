@@ -43,6 +43,14 @@ public enum AFSKMode
         this.space = space;
     }
 
+    /**
+     * Candidate name of the mode
+     */
+    public String getLabel()
+    {
+        return label;
+    }
+
     public static boolean isModem(String name)
     {
         for(AFSKMode mode: values())

@@ -55,10 +55,22 @@ public class ProtocolDetails
     /**
      * Display order of the details: the larger network units first (system before site), then the access codes
      */
-    private static final List<String> LABEL_ORDER = List.of("WACN", "System", "Network", "Area", "Site", "NAC", "RAN",
-        "LRA", "Callsign");
+    private static final List<String> LABEL_ORDER = List.of("WACN", "MCC", "MNC", "System", "Network", "Area", "Site",
+        "NAC", "RAN", "Colour Code", "LRA", "Main Carrier", "Callsign", "Channel Type", "Vendor");
+
+    /**
+     * Label of the channel's role, e.g. control or voice
+     */
+    public static final String CHANNEL_TYPE = "Channel Type";
+
+    /**
+     * Label of the non-standard vendors (manufacturer IDs) seen in the messages, which reports the most frequent few
+     */
+    public static final String VENDOR = "Vendor";
+    private static final int VENDOR_LIMIT = 3;
 
     private final Map<String,Map<String,Integer>> mValues = new LinkedHashMap<>();
+    private final Map<String,String> mDecisive = new LinkedHashMap<>();
     private final BiConsumer<IMessage,ProtocolDetails> mExtractor;
 
     /**
@@ -99,7 +111,7 @@ public class ProtocolDetails
 
     /**
      * Counts a value of a detail
-     * @param label of the detail, e.g. "Color Code"
+     * @param label of the detail, e.g. "DCC"
      * @param value seen
      */
     public void add(String label, String value)
@@ -111,11 +123,27 @@ public class ProtocolDetails
     }
 
     /**
+     * Sets a value that the messages show for certain, e.g. a channel type that only one kind of message reveals: it
+     * is reported whatever the counts of other values
+     * @param label of the detail
+     * @param value to report
+     */
+    public void addDecisive(String label, String value)
+    {
+        if(value != null && !value.isEmpty())
+        {
+            mDecisive.put(label, value);
+            add(label, value);
+        }
+    }
+
+    /**
      * Clears the collected details
      */
     public void clear()
     {
         mValues.clear();
+        mDecisive.clear();
     }
 
     /**
@@ -124,6 +152,23 @@ public class ProtocolDetails
     public List<String> getDetails()
     {
         List<String> details = new ArrayList<>();
+
+        for(Map.Entry<String,String> entry: getDetailValues().entrySet())
+        {
+            String value = entry.getValue();
+            details.add(value.startsWith(entry.getKey()) ? value : entry.getKey() + " " + value);
+        }
+
+        return details;
+    }
+
+    /**
+     * Most frequent value of each detail, by label in display order.  The vendor detail lists the most frequent
+     * vendors, most frequent first, separated by commas.
+     */
+    public Map<String,String> getDetailValues()
+    {
+        Map<String,String> details = new LinkedHashMap<>();
         List<String> labels = new ArrayList<>(LABEL_ORDER);
 
         //Form details in their display order, then protocol details in the order they were first seen
@@ -139,7 +184,24 @@ public class ProtocolDetails
         {
             Map<String,Integer> values = mValues.get(label);
 
-            if(values != null && !values.isEmpty())
+            if(values != null && !values.isEmpty() && VENDOR.equals(label))
+            {
+                List<Map.Entry<String,Integer>> ranked = new ArrayList<>(values.entrySet());
+                ranked.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+                List<String> vendors = new ArrayList<>();
+
+                for(int x = 0; x < Math.min(VENDOR_LIMIT, ranked.size()); x++)
+                {
+                    vendors.add(ranked.get(x).getKey());
+                }
+
+                details.put(label, String.join(", ", vendors));
+            }
+            else if(mDecisive.containsKey(label))
+            {
+                details.put(label, mDecisive.get(label));
+            }
+            else if(values != null && !values.isEmpty())
             {
                 String best = null;
                 int bestCount = 0;
@@ -153,7 +215,7 @@ public class ProtocolDetails
                     }
                 }
 
-                details.add(best.startsWith(label) ? best : label + " " + best);
+                details.put(label, best);
             }
         }
 

@@ -161,6 +161,8 @@ public class MainWindow
     private final EventsView mEventsView;
     private final TabPane mTabPane = new TabPane();
     private final StreamingView mStreamingView;
+    private final io.github.dsheirer.module.survey.SurveyManager mSurveyManager;
+    private final io.github.dsheirer.gui.survey.SurveyView mSurveyView;
     private Tab mStreamingTab;
     private StatusBar mStatusBar;
     private Tab mNowPlayingTab;
@@ -237,6 +239,14 @@ public class MainWindow
         mEventsView = new EventsView(databaseManager, eventManager, audioPlaybackManager, aliasModel);
         mStreamingView = new StreamingView(playlistManager.getBroadcastModel(), settings.getSwingSettings(),
             databaseManager);
+        mSurveyManager = new io.github.dsheirer.module.survey.SurveyManager(tunerManager, settings,
+            new io.github.dsheirer.module.survey.SurveyVoice.Context(playlistManager.getAliasModel(),
+                playlistManager.getChannelMapModel(), settings));
+        //Signals listened to from the survey display play through the audio playback
+        mSurveyManager.getSignalTools().setAudioListener(audioPlaybackManager);
+        mSurveyView =new io.github.dsheirer.gui.survey.SurveyView(mSurveyManager,
+            new RadioReferencePlaylistActions(playlistManager), playlistManager.getChannelProcessingManager(),
+            playlistManager.getRadioReference());
         createTabs(mapService, iconModel);
 
         URL stylesheet = MainWindow.class.getResource("/main_window.css");
@@ -393,6 +403,9 @@ public class MainWindow
         }
 
         mStreamingView.dispose();
+        mSurveyView.dispose();
+        //Releases the survey's tuner and saves its results
+        mSurveyManager.dispose();
 
         mSpectralDisplay.dispose();
     }
@@ -597,6 +610,7 @@ public class MainWindow
             new RadioReferencePlaylistActions(mPlaylistManager), true);
 
         mNowPlayingTab = new Tab("Now Playing", mNowPlayingView);
+        Tab survey = new Tab("Survey", mSurveyView);
         Tab calls = new Tab("Calls", mCallsView);
         mStreamingTab = new Tab("Streaming", mStreamingView);
         Tab events = new Tab("Events", mEventsView);
@@ -604,9 +618,17 @@ public class MainWindow
         mTunersTab = new Tab("Tuners", new io.github.dsheirer.source.tuner.ui.TunerView(mTunerManager,
             mSettings));
 
-        mTabPane.getTabs().addAll(mNowPlayingTab, calls, mStreamingTab, events, map, mTunersTab);
+        mTabPane.getTabs().addAll(mNowPlayingTab, survey, calls, mStreamingTab, events, map, mTunersTab);
         mTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         mTabPane.getStyleClass().add("main-tab-pane");
+
+        //While the Survey tab is selected, the spectral display shows the survey: its tuner and its signals.  Other
+        //tabs show the spectral display as it was.
+        mSpectralDisplay.setSurveyDisplayFactory(() ->
+            new io.github.dsheirer.gui.survey.SurveySpectralDisplay(mSurveyManager, mSurveyView));
+        mTabPane.getSelectionModel().selectedItemProperty().addListener((observable, oldTab, newTab) ->
+            mSpectralDisplay.setSurveyMode(newTab == survey));
+        mSpectralDisplay.setSurveyMode(mTabPane.getSelectionModel().getSelectedItem() == survey);
     }
 
     /**

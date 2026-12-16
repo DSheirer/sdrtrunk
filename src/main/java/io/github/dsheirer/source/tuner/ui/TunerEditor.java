@@ -18,6 +18,7 @@
  */
 package io.github.dsheirer.source.tuner.ui;
 
+import io.github.dsheirer.buffer.INativeBuffer;
 import io.github.dsheirer.gui.control.FrequencyControl;
 import io.github.dsheirer.gui.control.FrequencyEntry;
 import io.github.dsheirer.gui.control.FrequencyField;
@@ -441,8 +442,9 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
         mOptimizeGainButton = new Button("Optimize Gain");
         mOptimizeGainButton.setTooltip(new Tooltip("Steps through the manual gain and chooses the lowest gain that " +
             "gives the channels that are active on this tuner their best signal to noise ratio, without overloading " +
-            "the tuner.  Start a channel first, such as a control channel.  Takes up to about a minute and decoding " +
-            "can be disrupted while it runs."));
+            "the tuner.  With no active channels, it measures the strongest narrowband (12.5 kHz) signal that it " +
+            "finds in the tuner's spectrum, which works best with a continuous signal such as a control channel.  " +
+            "Takes up to about a minute and decoding can be disrupted while it runs."));
         mOptimizeGainButton.setOnAction(e -> optimizeGain());
         mOptimizeGainStatusLabel = new Label();
         mOptimizeGainStatusLabel.getStyleClass().add("tuner-value-label");
@@ -523,6 +525,9 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
             controller.setChannelRotationHeld(true);
             //Keep the center frequency, since a retune for a new channel invalidates the noise floor estimates
             controller.setFrequencyHeld(true);
+            //Keeps the tuner streaming, which a tuner without channels otherwise doesn't, for the spectrum search
+            Listener<INativeBuffer> streaming = buffer -> {};
+            controller.addBufferListener(streaming);
             GainOptimizer.Result result;
 
             try
@@ -531,6 +536,7 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
             }
             finally
             {
+                controller.removeBufferListener(streaming);
                 controller.setFrequencyHeld(false);
                 controller.setChannelRotationHeld(false);
             }
@@ -617,12 +623,18 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
 
         try
         {
-            boolean hasTunerUnlocked = hasTuner() && !getTuner().getTunerController().isLockedSampleRate();
+            boolean reserved = hasTuner() && getTuner().isReserved();
+            boolean locked = hasTuner() && getTuner().getTunerController().isLockedSampleRate();
+            boolean hasTunerUnlocked = hasTuner() && !locked && !reserved;
             getFrequencyControl().setDisable(!hasTunerUnlocked);
             getMinimumFrequencyField().setDisable(!hasTunerUnlocked);
             getMaximumFrequencyField().setDisable(!hasTunerUnlocked);
             getResetFrequenciesButton().setDisable(!hasTunerUnlocked);
-            getTunerLockedStatusLabel().setVisible(hasTuner() && getTuner().getTunerController().isLockedSampleRate());
+            getTunerLockedStatusLabel().setText(reserved ?
+                "Reserved by " + getTuner().getReservation() + " - the frequency is controlled by the " +
+                    getTuner().getReservation() :
+                "Channels are active - the frequency and sample rate are locked");
+            getTunerLockedStatusLabel().setVisible(locked || reserved);
             getFrequencyCorrectionSpinner().setDisable(!hasTuner());
             getAutoPPMCheckBox().setDisable(!hasTuner());
 
@@ -1440,6 +1452,12 @@ public abstract class TunerEditor<T extends Tuner,C extends TunerConfiguration> 
             });
             //Changed through the web API: reload the controls, so a later edit here doesn't write back old values
             case UPDATE_CONFIGURATION -> runOnFxThread(this::refresh);
+            case UPDATE_RESERVATION -> runOnFxThread(() -> {
+                if(hasTuner())
+                {
+                    setTunerLockState(getTuner().getTunerController().isLockedSampleRate());
+                }
+            });
             case UPDATE_LOCK_STATE -> runOnFxThread(() -> {
                 if(hasTuner())
                 {
