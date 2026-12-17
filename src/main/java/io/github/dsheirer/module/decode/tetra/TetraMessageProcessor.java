@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.tetra;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.tetra.coding.TetraFrameCheckSequence;
 import io.github.dsheirer.module.decode.tetra.message.TetraAddress;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
 import io.github.dsheirer.module.decode.tetra.message.TetraMessage;
@@ -227,7 +228,8 @@ public class TetraMessageProcessor implements ITetraBlockListener
         while(offset + 16 <= bits.size() && !isFill(bits, offset))
         {
             CorrectedBinaryMessage remaining = offset == 0 ? bits : bits.getSubMessage(offset, bits.size());
-            MacMessage mac = TetraMessageFactory.createDownlinkMac(remaining, context, stealingChannel);
+            MacMessage mac = TetraMessageFactory.createDownlinkMac(remaining, getDownlinkContext(remaining, context),
+                stealingChannel);
 
             if(mac == null || (mac instanceof MacResource resource && resource.isNullPdu()))
             {
@@ -244,6 +246,26 @@ public class TetraMessageProcessor implements ITetraBlockListener
 
             offset += mac.getPduLength();
         }
+    }
+
+    /**
+     * Context of the downlink MAC PDU.  A MAC-FRAG or MAC-END has no address of its own: it continues the TM-SDU of
+     * the MAC-RESOURCE that started the fragmentation on its timeslot, so it takes that MAC-RESOURCE's address and
+     * encryption mode.
+     * @param pdu starting at the first bit of the MAC PDU
+     * @param context of the block
+     */
+    private TetraContext getDownlinkContext(CorrectedBinaryMessage pdu, TetraContext context)
+    {
+        Fragment fragment = mFragments[(context.timeslot() - 1) & 3];
+
+        if(pdu.getInt(0, 1) == 1 && fragment != null && fragment.mAddressing == null &&
+            context.timestamp() - fragment.mTimestamp <= FRAGMENT_TIMEOUT_MILLIS)
+        {
+            return context.withAddress(fragment.mContext.address(), fragment.mContext.encryptionMode());
+        }
+
+        return context;
     }
 
     private void processDownlinkMac(MacMessage mac)
@@ -338,23 +360,23 @@ public class TetraMessageProcessor implements ITetraBlockListener
             return;
         }
 
+        //A segment that completes a TL-SDU is marked invalid before it's dispatched when the TL-SDU fails its frame
+        //check sequence
+        CorrectedBinaryMessage tlSdu = llc instanceof SegmentMessage segment ? processSegment(segment) :
+            (llc.isValid() ? llc.getSdu() : null);
         dispatch(llc);
-
-        if(llc instanceof SegmentMessage segment)
-        {
-            processSegment(segment);
-        }
-        else
-        {
-            processTlSdu(llc.getSdu(), context);
-        }
+        processTlSdu(tlSdu, context);
     }
 
-    private void processSegment(SegmentMessage segment)
+    /**
+     * Adds the segment to its TL-SDU
+     * @return the TL-SDU when this segment completes it and it passes its frame check sequence, or null
+     */
+    private CorrectedBinaryMessage processSegment(SegmentMessage segment)
     {
         TetraAddress address = segment.getContext().address();
         String key = address.ssi() + ":" + address.eventLabel() + ":" + segment.getLinkNumber() + ":" +
-            segment.getSequenceNumber() + ":" + segment.getClass().getSimpleName().contains("UData") + ":" +
+            segment.getSequenceNumber() + ":" + segment.isUnacknowledged() + ":" +
             segment.getTimeslot();
         Segments segments = mSegments.computeIfAbsent(key, k -> new Segments());
 
@@ -367,7 +389,7 @@ public class TetraMessageProcessor implements ITetraBlockListener
 
         if(start >= segment.length())
         {
-            return;
+            return null;
         }
 
         segments.mSegments.put(segment.getSegmentNumber(),
@@ -390,13 +412,24 @@ public class TetraMessageProcessor implements ITetraBlockListener
 
             mSegments.remove(key);
 
-            if(segments.mFcs && sdu.size() > 32)
+            //The frame check sequence of the TL-SDU follows it in the final segment
+            if(segments.mFcs)
             {
-                sdu = sdu.getSubMessage(0, sdu.size() - 32);
+                int end = sdu.size() - TetraFrameCheckSequence.LENGTH;
+
+                if(!TetraFrameCheckSequence.check(sdu, 0, end))
+                {
+                    segment.setFrameCheckSequenceFailed();
+                    return null;
+                }
+
+                sdu = sdu.getSubMessage(0, end);
             }
 
-            processTlSdu(sdu, segment.getContext());
+            return sdu;
         }
+
+        return null;
     }
 
     private void processTlSdu(CorrectedBinaryMessage tlSdu, TetraContext context)
