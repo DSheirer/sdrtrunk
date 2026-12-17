@@ -45,14 +45,12 @@ public class ShortDataCallBlock extends UserData
     @Override
     public int getUserDataByteLength()
     {
-        //The 18-byte UPCH carries 14 bytes payload (2-empty bytes at end), Type-D FACCH3/UDCH2 (20 bytes) carries 18,
-        //FACCH2/UDCH (22 bytes) carries 20 and FACCH1 carries 8 bytes.
+        //Short data calls use UPCH or FACCH1 only.  The UPCH format is 16 octets with 14 bytes of user data: the full
+        //inbound long CAC, or the 18-octet outbound CAC with the last 2 octets null.  FACCH1 carries 8 bytes.
         //See CAI para. 6.4.1.10
         return switch(getMessage().size())
         {
-            case 144 -> 14;
-            case 160 -> 18;
-            case 176 -> 20;
+            case 128, 144 -> 14;
             default -> 8;
         };
     }

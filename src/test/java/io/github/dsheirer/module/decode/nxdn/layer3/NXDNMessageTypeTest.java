@@ -20,14 +20,11 @@ package io.github.dsheirer.module.decode.nxdn.layer3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.nxdn.layer2.LICH;
-import io.github.dsheirer.module.decode.nxdn.layer3.broadcast.SiteInformation;
 import io.github.dsheirer.module.decode.nxdn.layer3.call.VoiceCallAssignment;
 import io.github.dsheirer.module.decode.nxdn.layer3.call.VoiceCallInitializationVector;
-import io.github.dsheirer.module.decode.nxdn.layer3.type.ChannelAccessInformation;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -45,35 +42,25 @@ public class NXDNMessageTypeTest
         return message;
     }
 
+    /**
+     * Message types that the CAI doesn't define for the channel and direction are not looked up: SITE_INFO is BCCH
+     * only, FAIL_STAT_INFO is FACCH1/FACCH2 only, and VCALL_REC_RESP is inbound control channel only.
+     */
     @Test
-    void trafficOutboundSiteInformation()
+    void typesNotDefinedForTheChannel()
     {
-        //FACCH2 on a composite control channel (RTCH-C) is looked up as traffic
-        NXDNMessageType type = NXDNMessageType.getTraffic(message(24, 176), LICH.RTCH_C_OUTBOUND_SINGLE_FACCH2);
-        assertEquals(NXDNMessageType.TRAFFIC_OUT_24_BC_SITE_INFORMATION, type);
-        assertEquals(24, type.getValue());
-
-        //SITE_INFO is 144 bits: a type 24 from a SACCH superframe (72) or FACCH1 (96 decoded bits) is corrupt
+        assertEquals(NXDNMessageType.UNKNOWN, NXDNMessageType.getTraffic(message(24, 176), LICH.RTCH_C_OUTBOUND_SINGLE_FACCH2));
         assertEquals(NXDNMessageType.UNKNOWN, NXDNMessageType.getTraffic(message(24, 72), LICH.RTCH_C_OUTBOUND_SUPER_VOICE_VOICE));
-        assertEquals(NXDNMessageType.UNKNOWN, NXDNMessageType.getTraffic(message(24, 96), LICH.RTCH_C_OUTBOUND_SINGLE_FACCH1_FACCH1));
-    }
+        assertEquals(NXDNMessageType.UNKNOWN, NXDNMessageType.getControl(message(28, 144), LICH.RCCH_OUTBOUND_SINGLE_CAC_NORMAL));
+        assertEquals(NXDNMessageType.UNKNOWN, NXDNMessageType.getTraffic(message(2, 80), LICH.RTCH_INBOUND_SINGLE_FACCH1_FACCH1));
 
-    @Test
-    void trafficOutboundSiteInformationCarriesChannelAccessInformation()
-    {
-        CorrectedBinaryMessage message = message(24, 176);
-        message.set(88);              //RCN: DFA
-        message.load(89, 2, 3);     //Step: 3.125 kHz
-        message.load(91, 3, 3);     //Base: 400 MHz
-        LICH lich = LICH.RTCH_C_OUTBOUND_SINGLE_FACCH2;
-        NXDNMessageType type = NXDNMessageType.getTraffic(message, lich);
-        NXDNLayer3Message layer3 = NXDNMessageFactory.get(type, message, 0, 1, lich);
-        SiteInformation siteInformation = assertInstanceOf(SiteInformation.class, layer3);
-        ChannelAccessInformation cai = siteInformation.getChannelAccessInformation();
-        assertTrue(cai.isDFA());
-        assertEquals(3125, cai.getStepSize());
-        assertEquals(400_000_000L, cai.getBaseFrequency());
-        assertEquals(1, siteInformation.getRAN());
+        //The defined channels for the same values
+        assertEquals(NXDNMessageType.CONTROL_OUT_24_BC_SITE_INFORMATION,
+                NXDNMessageType.getControl(message(24, 144), LICH.RCCH_OUTBOUND_SINGLE_CAC_NORMAL));
+        assertEquals(NXDNMessageType.TRAFFIC_OUT_28_BC_FAILURE_STATUS_INFORMATION,
+                NXDNMessageType.getTraffic(message(28, 176), LICH.RTCH_C_OUTBOUND_SINGLE_FACCH2));
+        assertEquals(NXDNMessageType.CONTROL_IN_02_CC_VOICE_CALL_RECEPTION_RESPONSE,
+                NXDNMessageType.getControl(message(2, 96), LICH.RCCH_INBOUND_SINGLE_CAC_SHORT));
     }
 
     @Test
@@ -97,20 +84,6 @@ public class NXDNMessageTypeTest
         assertEquals(NXDNMessageType.TYPE_D_IN_03_CC_VOICE_CALL_INITIALIZATION_VECTOR,
                 NXDNMessageType.getTypeD(message(3, 80), inbound));
         assertEquals(NXDNMessageType.TYPE_D_IN_04_CC_VOICE_CALL_REQUEST, NXDNMessageType.getTypeD(message(4, 80), inbound));
-    }
-
-    @Test
-    void controlOutboundFailureStatusInformation()
-    {
-        assertEquals(NXDNMessageType.CONTROL_OUT_28_BC_FAILURE_STATUS_INFORMATION,
-                NXDNMessageType.getControl(message(28, 144), LICH.RCCH_OUTBOUND_SINGLE_CAC_NORMAL));
-    }
-
-    @Test
-    void trafficInboundVoiceCallReceptionResponse()
-    {
-        assertEquals(NXDNMessageType.TRAFFIC_IN_02_CC_VOICE_CALL_RECEPTION_RESPONSE,
-                NXDNMessageType.getTraffic(message(2, 80), LICH.RTCH_INBOUND_SINGLE_FACCH1_FACCH1));
     }
 
     /**

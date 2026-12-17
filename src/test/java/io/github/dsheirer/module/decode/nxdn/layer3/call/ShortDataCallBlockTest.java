@@ -30,7 +30,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Short data call user data length by carrier: 2 header octets (type, packet frame and block number) and then user
- * data to the end of the carrier: FACCH1 8, CAC 14 (2 empty octets at the end), Type-D FACCH3/UDCH2 18, FACCH2/UDCH 20.
+ * data.  Short data calls use UPCH and FACCH1 only: the 16-octet UPCH format carries 14 bytes, as the full inbound long
+ * CAC or as the outbound CAC with its last 2 octets null, and FACCH1 carries 8 bytes.
  */
 public class ShortDataCallBlockTest
 {
@@ -55,19 +56,19 @@ public class ShortDataCallBlockTest
     @Test
     void userDataLength()
     {
-        ShortDataCallBlock typeD = block(160, NXDNMessageType.TYPE_D_OUT_57_CC_SHORT_DATA_CALL_REQUEST_USER_DATA,
-                LICH.RTCH_2_OUTBOUND_SINGLE_UDCH2);
-        assertEquals(18, typeD.getUserDataByteLength());
-        assertEquals(typeD.getMessage().getSubMessage(16, 160).toHexString(), typeD.getUserData().toHexString());
+        ShortDataCallBlock inbound = block(128, NXDNMessageType.CONTROL_IN_57_CC_SHORT_DATA_CALL_REQUEST_USER_DATA,
+                LICH.RCCH_INBOUND_SINGLE_CAC_LONG);
+        assertEquals(14, inbound.getUserDataByteLength());
+        assertEquals(inbound.getMessage().getSubMessage(16, 128).toHexString(), inbound.getUserData().toHexString());
 
-        ShortDataCallBlock facch2 = block(176, NXDNMessageType.TRAFFIC_OUT_57_CC_SHORT_DATA_CALL_BLOCK,
-                LICH.RTCH_OUTBOUND_SINGLE_UDCH);
-        assertEquals(20, facch2.getUserDataByteLength());
-        assertEquals(facch2.getMessage().getSubMessage(16, 176).toHexString(), facch2.getUserData().toHexString());
+        ShortDataCallBlock outbound = block(144, NXDNMessageType.CONTROL_OUT_57_CC_SHORT_DATA_CALL_REQUEST_USER_DATA,
+                LICH.RCCH_OUTBOUND_SINGLE_CAC_NORMAL);
+        assertEquals(14, outbound.getUserDataByteLength());
+        assertEquals(outbound.getMessage().getSubMessage(16, 128).toHexString(), outbound.getUserData().toHexString());
 
-        assertEquals(14, block(144, NXDNMessageType.CONTROL_OUT_57_CC_SHORT_DATA_CALL_REQUEST_USER_DATA,
-                LICH.RCCH_OUTBOUND_SINGLE_CAC_NORMAL).getUserDataByteLength());
-        assertEquals(8, block(96, NXDNMessageType.TRAFFIC_OUT_57_CC_SHORT_DATA_CALL_BLOCK,
-                LICH.RTCH_OUTBOUND_SINGLE_FACCH1_FACCH1).getUserDataByteLength());
+        ShortDataCallBlock facch1 = block(96, NXDNMessageType.TRAFFIC_OUT_57_CC_SHORT_DATA_CALL_BLOCK,
+                LICH.RTCH_OUTBOUND_SINGLE_FACCH1_FACCH1);
+        assertEquals(8, facch1.getUserDataByteLength());
+        assertEquals(facch1.getMessage().getSubMessage(16, 80).toHexString(), facch1.getUserData().toHexString());
     }
 }

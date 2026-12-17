@@ -67,7 +67,7 @@ public class ChannelAccessInformationTest
     @Test
     void noFrequencyWithoutFixedBaseAndStep()
     {
-        //System definable (0) or undefined base frequency
+        //Reserved (0, 5, 6) or system definable (7) base frequency
         for(int base : new int[]{0, 5, 6, 7})
         {
             ChannelAccessInformation cai = cai(true, 3, base);
@@ -76,7 +76,7 @@ public class ChannelAccessInformationTest
             assertEquals(0, cai.getFrequency(100), "Base code " + base);
         }
 
-        //System definable step
+        //System definable step (00, 01)
         for(int step : new int[]{0, 1})
         {
             ChannelAccessInformation cai = cai(true, step, 3);

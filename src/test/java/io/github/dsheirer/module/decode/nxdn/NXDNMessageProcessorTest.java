@@ -19,21 +19,13 @@
 package io.github.dsheirer.module.decode.nxdn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
-import io.github.dsheirer.module.decode.nxdn.channel.NXDNChannelDFA;
-import io.github.dsheirer.module.decode.nxdn.layer2.LICH;
 import io.github.dsheirer.module.decode.nxdn.layer2.SACCHAssemblerTest;
 import io.github.dsheirer.module.decode.nxdn.layer2.SACCHFragment;
-import io.github.dsheirer.module.decode.nxdn.layer3.NXDNMessageFactory;
-import io.github.dsheirer.module.decode.nxdn.layer3.NXDNMessageType;
-import io.github.dsheirer.module.decode.nxdn.layer3.broadcast.SiteInformation;
 import io.github.dsheirer.module.decode.nxdn.layer3.call.VoiceCall;
-import io.github.dsheirer.module.decode.nxdn.layer3.call.VoiceCallAssignment;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.ArrayList;
 import java.util.List;
@@ -130,41 +122,5 @@ public class NXDNMessageProcessorTest
         assertEquals(1, calls.size());
         assertEquals(1001, calls.getFirst().getSource().getValue());
         assertEquals(2002, calls.getFirst().getDestination().getValue());
-    }
-
-    @Test
-    void shortSiteInformationDoesNotReplaceChannelAccess()
-    {
-        NXDNMessageProcessor processor = processor();
-
-        //SITE_INFO on a composite control channel FACCH2: DFA, 3.125 kHz step, 400 MHz base
-        LICH facch2 = LICH.RTCH_C_OUTBOUND_SINGLE_FACCH2;
-        CorrectedBinaryMessage site = new CorrectedBinaryMessage(176);
-        site.load(2, 6, 24);
-        site.set(88);
-        site.load(89, 2, 3);
-        site.load(91, 3, 3);
-        processor.receive(NXDNMessageFactory.get(NXDNMessageType.getTraffic(site, facch2), site, 0, 1, facch2));
-
-        //A corrupt SACCH superframe with type 24 (fragments pass their CRC)
-        CorrectedBinaryMessage corrupt = new CorrectedBinaryMessage(72);
-        corrupt.load(2, 6, 24);
-        for(SACCHFragment fragment : SACCHAssemblerTest.fragments(corrupt, 100))
-        {
-            processor.receive(fragment);
-        }
-
-        assertEquals(1, mMessages.stream().filter(SiteInformation.class::isInstance).count());
-
-        //A DFA voice call assignment still resolves with the FACCH2 SITE_INFO channel access parameters
-        CorrectedBinaryMessage assignment = new CorrectedBinaryMessage(176);
-        assignment.load(2, 6, 4);
-        assignment.load(64, 16, 32000);
-        processor.receive(NXDNMessageFactory.get(NXDNMessageType.getTraffic(assignment, facch2), assignment, 500, 1, facch2));
-
-        VoiceCallAssignment vca = (VoiceCallAssignment)mMessages.getLast();
-        assertEquals(NXDNMessageType.TRAFFIC_OUT_04_CC_VOICE_CALL_ASSIGNMENT, vca.getMessageType());
-        assertInstanceOf(NXDNChannelDFA.class, vca.getChannel());
-        assertEquals(400_000_000L + 3125L * 32000, vca.getChannel().getDownlinkFrequency());
     }
 }
