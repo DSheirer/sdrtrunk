@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.nxdn.layer3;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.nxdn.layer2.LICH;
+import io.github.dsheirer.module.decode.nxdn.layer3.broadcast.SiteInformation;
 import io.github.dsheirer.module.decode.nxdn.layer3.proprietary.ProprietaryForm;
 import io.github.dsheirer.module.decode.nxdn.layer3.scch.Information1;
 import io.github.dsheirer.module.decode.nxdn.layer3.scch.Information3;
@@ -457,6 +458,7 @@ public enum NXDNMessageType
                 case 25 -> CONTROL_OUT_25_BC_SERVICE_INFORMATION;
                 case 26 -> CONTROL_OUT_26_BC_CONTROL_CHANNEL_INFORMATION;
                 case 27 -> CONTROL_OUT_27_BC_ADJACENT_SITE_INFORMATION;
+                case 28 -> CONTROL_OUT_28_BC_FAILURE_STATUS_INFORMATION;
                 case 32 -> CONTROL_OUT_32_MM_REGISTRATION_RESPONSE;
                 case 34 -> CONTROL_OUT_34_MM_REGISTRATION_CLEAR_RESPONSE;
                 case 35 -> CONTROL_OUT_35_MM_REGISTRATION_COMMAND;
@@ -542,6 +544,8 @@ public enum NXDNMessageType
                 case 16 -> TRAFFIC_OUT_16_CC_IDLE;
                 case 17 -> TRAFFIC_OUT_17_CC_DISCONNECT;
                 case 23 -> TRAFFIC_OUT_23_BC_DIGITAL_STATION_ID_INFORMATION;
+                //Only FACCH2/UDCH is long enough.  A type 24 from a SACCH or FACCH1 is corrupt.
+                case 24 -> message.size() >= SiteInformation.MESSAGE_LENGTH ? TRAFFIC_OUT_24_BC_SITE_INFORMATION : UNKNOWN;
                 case 25 -> TRAFFIC_OUT_25_BC_SERVICE_INFORMATION;
                 case 26 -> TRAFFIC_OUT_26_BC_CONTROL_CHANNEL_INFORMATION;
                 case 27 -> TRAFFIC_OUT_27_BC_ADJACENT_SITE_INFORMATION;
@@ -567,6 +571,7 @@ public enum NXDNMessageType
             return switch(value)
             {
                 case 1 -> TRAFFIC_IN_01_CC_VOICE_CALL;
+                case 2 -> TRAFFIC_IN_02_CC_VOICE_CALL_RECEPTION_RESPONSE;
                 case 3 -> TRAFFIC_IN_03_CC_VOICE_CALL_INITIALIZATION_VECTOR;
                 case 8 -> TRAFFIC_IN_08_CC_TRANSMISSION_RELEASE;
                 case 9 -> TRAFFIC_IN_09_CC_DATA_CALL_HEADER;
@@ -631,8 +636,8 @@ public enum NXDNMessageType
             {
                 case 0 -> TYPE_D_OUT_00_CC_CALL_RESPONSE;
                 case 1 -> TYPE_D_OUT_01_CC_VOICE_CALL;
-                case 2 -> TYPE_D_OUT_03_CC_VOICE_CALL_INITIALIZATION_VECTOR;
-                case 3 -> TYPE_D_OUT_04_CC_VOICE_CALL_ASSIGNMENT;
+                case 3 -> TYPE_D_OUT_03_CC_VOICE_CALL_INITIALIZATION_VECTOR;
+                case 4 -> TYPE_D_OUT_04_CC_VOICE_CALL_ASSIGNMENT;
                 case 6 -> TYPE_D_OUT_06_CC_CALL_CONNECTION_RESPONSE;
                 case 7 -> TYPE_D_OUT_07_CC_TRANSMISSION_RELEASE_EXTENSION;
                 case 8 -> TYPE_D_OUT_08_CC_TRANSMISSION_RELEASE;

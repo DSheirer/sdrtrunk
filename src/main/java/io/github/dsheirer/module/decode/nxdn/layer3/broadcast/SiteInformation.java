@@ -40,6 +40,10 @@ import java.util.Map;
  */
 public class SiteInformation extends NXDNLayer3Message implements IChannelInformationReceiver
 {
+    /**
+     * Message length in bits (18 octets).  Shorter traffic channel carriers (SACCH, FACCH1) can't carry this message.
+     */
+    public static final int MESSAGE_LENGTH = 144;
     private static final int LOCATION_ID = OCTET_1;
     private static final int CHANNEL_STRUCTURE = OCTET_4;
     private static final IntField SERVICE_INFORMATION = IntField.length16(OCTET_6);
