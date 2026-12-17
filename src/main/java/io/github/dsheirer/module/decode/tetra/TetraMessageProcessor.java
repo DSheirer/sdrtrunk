@@ -140,6 +140,22 @@ public class TetraMessageProcessor implements ITetraBlockListener
         }
     }
 
+    /**
+     * Discards the partially reconstructed TM-SDU of the timeslot when an SCH/F or SCH/HD block on it fails to decode
+     * (EN 300 392-2 clause 23.4.3.1.1 criterion ii)
+     */
+    @Override
+    public void blockFailed(TetraLogicalChannel channel, int timeslot, long timestamp)
+    {
+        int index = (timeslot - 1) & 3;
+
+        if((channel == TetraLogicalChannel.SCH_F || channel == TetraLogicalChannel.SCH_HD) &&
+            mFragments[index] != null && mFragments[index].mAddressing == null)
+        {
+            mFragments[index] = null;
+        }
+    }
+
     @Override
     public void receive(TetraBlock block)
     {
@@ -387,7 +403,9 @@ public class TetraMessageProcessor implements ITetraBlockListener
 
         int start = segment.getSduStart();
 
-        if(start >= segment.length())
+        //A final segment may be empty when the previous segment carried the end of the TL-SDU and its frame check
+        //sequence
+        if(start > segment.length() || (start == segment.length() && !segment.isFinalSegment()))
         {
             return null;
         }

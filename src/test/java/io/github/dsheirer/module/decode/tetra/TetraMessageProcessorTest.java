@@ -22,8 +22,10 @@ package io.github.dsheirer.module.decode.tetra;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.tetra.message.TetraAddress;
 import io.github.dsheirer.module.decode.tetra.message.cmce.DSetup;
+import io.github.dsheirer.module.decode.tetra.message.llc.AlFinal;
 import io.github.dsheirer.module.decode.tetra.message.llc.AlUData;
 import io.github.dsheirer.module.decode.tetra.message.llc.AlUFinal;
+import io.github.dsheirer.module.decode.tetra.message.llc.AlXFinal;
 import io.github.dsheirer.module.decode.tetra.message.llc.BlUData;
 import io.github.dsheirer.module.decode.tetra.message.mac.ChannelAllocation;
 import io.github.dsheirer.module.decode.tetra.message.mac.MacEnd;
@@ -281,5 +283,91 @@ public class TetraMessageProcessorTest
         assertTrue(last.getFirst().toString().contains("[INVALID]"), last.getFirst().toString());
         assertTrue(find(messages, AlUData.class).getFirst().isValid());
         assertTrue(find(messages, DSetup.class).isEmpty(), messages.toString());
+    }
+
+    @Test
+    void emptyExtendedFinalSegmentCompletesTlSdu()
+    {
+        String sdu = setup() + TetraBits.fcs(setup());
+        //AL-X-DATA on advanced link 1 with N(S) 3 and S(S) 0 carries the TL-SDU and the whole frame check sequence
+        String data = new TetraBits().add(13, 4).add(0, 2).add(0, 1).add(0, 1).add(1, 2).add(3, 5).add(0, 8)
+            .add(sdu).toString();
+        //AL-X-FINAL S(S) 1 with the FCS flag set and nothing after it
+        String last = new TetraBits().add(13, 4).add(0, 2).add(1, 1).add(0, 1).add(1, 2).add(3, 5).add(1, 8)
+            .add(1, 1).toString();
+        List<IMessage> messages = process(TetraBits.macResource(GSSI, data, 268), TetraBits.macResource(GSSI, last, 268));
+
+        List<AlXFinal> finals = find(messages, AlXFinal.class);
+        assertEquals(1, finals.size(), messages.toString());
+        AlXFinal end = finals.getFirst();
+        assertEquals(1, end.getAdvancedLinkNumber());
+        assertEquals(3, end.getNS());
+        assertEquals(1, end.getSS());
+        assertTrue(end.hasFcs());
+        assertTrue(end.isValid());
+        assertEquals(24, end.length());
+        assertSetup(messages, GSSI);
+    }
+
+    @Test
+    void emptyFinalSegmentCompletesTlSdu()
+    {
+        String sdu = setup() + TetraBits.fcs(setup());
+        //AL-DATA with N(S) 2 and S(S) 0 carries the TL-SDU and the whole frame check sequence, AL-FINAL S(S) 1 nothing
+        String data = new TetraBits().add(9, 4).add(0, 1).add(0, 1).add(2, 3).add(0, 8).add(sdu).toString();
+        String last = new TetraBits().add(9, 4).add(1, 1).add(0, 1).add(2, 3).add(1, 8).toString();
+        List<IMessage> messages = process(TetraBits.macResource(GSSI, data, 268), TetraBits.macResource(GSSI, last, 268));
+
+        List<AlFinal> finals = find(messages, AlFinal.class);
+        assertEquals(1, finals.size(), messages.toString());
+        assertEquals(2, finals.getFirst().getNS());
+        assertEquals(1, finals.getFirst().getSS());
+        assertTrue(finals.getFirst().isValid());
+        assertEquals(17, finals.getFirst().length());
+        assertSetup(messages, GSSI);
+    }
+
+    /**
+     * Fragmented D-SETUP with a failed block of the logical channel on the timeslot between its MAC-RESOURCE and
+     * its MAC-END
+     */
+    private static List<IMessage> fragmentedWithFailedBlock(TetraLogicalChannel channel, int timeslot)
+    {
+        String sdu = new TetraBits().add(2, 4).add(setup()).toString();
+        List<IMessage> messages = new ArrayList<>();
+        TetraMessageProcessor processor = new TetraMessageProcessor(null);
+        processor.setMessageListener(messages::add);
+        processor.receive(block(TetraBits.macResourceFragmentStart(GSSI, USAGE_MARKER, 0, sdu.substring(0, 40), 268),
+            1));
+        processor.blockFailed(channel, timeslot, 1000L + 2 * 57L);
+        processor.receive(block(TetraBits.macEnd(allocation(), sdu.substring(40), 268), 3));
+        return messages;
+    }
+
+    @Test
+    void failedControlBlockDiscardsFragment()
+    {
+        for(TetraLogicalChannel channel: List.of(TetraLogicalChannel.SCH_F, TetraLogicalChannel.SCH_HD))
+        {
+            List<IMessage> messages = fragmentedWithFailedBlock(channel, TIMESLOT);
+
+            List<MacEnd> ends = find(messages, MacEnd.class);
+            assertEquals(1, ends.size(), messages.toString());
+            assertEquals(TetraAddress.NONE, ends.getFirst().getContext().address());
+            assertTrue(find(messages, DSetup.class).isEmpty(), channel + " " + messages);
+        }
+    }
+
+    @Test
+    void failedBlockOfAnotherTimeslotOrStealingChannelKeepsFragment()
+    {
+        for(List<IMessage> messages: List.of(fragmentedWithFailedBlock(TetraLogicalChannel.SCH_F, TIMESLOT + 1),
+            fragmentedWithFailedBlock(TetraLogicalChannel.STCH, TIMESLOT)))
+        {
+            List<MacEnd> ends = find(messages, MacEnd.class);
+            assertEquals(1, ends.size(), messages.toString());
+            assertEquals(GSSI, ends.getFirst().getContext().address().ssi());
+            assertSetup(messages, GSSI);
+        }
     }
 }

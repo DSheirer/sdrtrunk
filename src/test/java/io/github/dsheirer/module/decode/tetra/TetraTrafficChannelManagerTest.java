@@ -125,6 +125,18 @@ public class TetraTrafficChannelManagerTest
      */
     private static TetraModulator fragmentedControlChannel(int encryptionMode, String sdu)
     {
+        return fragmentedControlChannel(encryptionMode, sdu, false);
+    }
+
+    /**
+     * Control channel with a fragmented group call D-SETUP on timeslot 2
+     * @param encryptionMode of the MAC-RESOURCE
+     * @param sdu TM-SDU: the LLC PDU carrying the D-SETUP
+     * @param failedBlock to send a timeslot 2 block that fails to decode in frame 2, between the MAC-RESOURCE in
+     * frame 1 and the MAC-END in frame 3
+     */
+    private static TetraModulator fragmentedControlChannel(int encryptionMode, String sdu, boolean failedBlock)
+    {
         String allocation = new TetraBits().add(0, 2).add(0b0010, 4).add(3, 2).add(0, 1).add(0, 1)
             .add(TRAFFIC_CARRIER, 12).add(0, 1).add(1, 2).toString();
         String resource = TetraBits.macResourceFragmentStart(GSSI, USAGE_MARKER, encryptionMode, sdu.substring(0, 40),
@@ -136,7 +148,12 @@ public class TetraTrafficChannelManagerTest
         {
             modulator.synchronizationBurst(sync(frame), sysinfo(), COMMON_CONTROL, SCRAMBLING);
 
-            if(frame <= 2)
+            if(failedBlock && frame == 2)
+            {
+                //Scrambled with another colour code, so neither the access assignment nor the block decodes
+                modulator.normalBurst(resource, COMMON_CONTROL, TetraScrambler.extendedColourCode(302, 168, 27));
+            }
+            else if(frame == 1 || frame == (failedBlock ? 3 : 2))
             {
                 modulator.normalBurst(frame == 1 ? resource : end, COMMON_CONTROL, SCRAMBLING);
             }
@@ -346,6 +363,21 @@ public class TetraTrafficChannelManagerTest
         assertTrue(managerEvents.isEmpty(), managerEvents.toString());
         assertFalse(controlEvents.stream().anyMatch(event -> event.getEventType() == DecodeEventType.CALL_GROUP ||
             event.getEventType() == DecodeEventType.NOTIFICATION), controlEvents.toString());
+    }
+
+    @Test
+    void channelAllocationInMacEndIsNotFollowedAfterFailedBlock()
+    {
+        Set<IDecodeEvent> controlEvents = new LinkedHashSet<>();
+        Set<IDecodeEvent> managerEvents = new LinkedHashSet<>();
+        List<ChannelStartProcessingRequest> requests = runControl(fragmentedControlChannel(0, basicLink(), true),
+            controlEvents, managerEvents);
+
+        //The partial TM-SDU is discarded, so the MAC-END has no address and the D-SETUP isn't reassembled
+        assertTrue(requests.isEmpty(), requests.toString());
+        assertTrue(managerEvents.isEmpty(), managerEvents.toString());
+        assertFalse(controlEvents.stream().anyMatch(event -> event.getEventType() == DecodeEventType.CALL_GROUP),
+            controlEvents.toString());
     }
 
     /**
