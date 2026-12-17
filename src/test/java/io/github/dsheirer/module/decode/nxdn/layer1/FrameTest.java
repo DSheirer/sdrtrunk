@@ -20,12 +20,16 @@ package io.github.dsheirer.module.decode.nxdn.layer1;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.nxdn.NXDNMessage;
 import io.github.dsheirer.module.decode.nxdn.layer2.LICH;
 import io.github.dsheirer.module.decode.nxdn.layer2.LICHTracker;
+import io.github.dsheirer.module.decode.nxdn.layer2.SACCHAssembler;
+import io.github.dsheirer.module.decode.nxdn.layer2.SACCHFragment;
 import io.github.dsheirer.module.decode.nxdn.layer2.Scrambler;
 import io.github.dsheirer.module.decode.nxdn.layer3.NXDNLayer3Message;
 import io.github.dsheirer.module.decode.nxdn.layer3.NXDNMessageType;
@@ -34,6 +38,9 @@ import io.github.dsheirer.module.decode.nxdn.layer3.coding.NXDNCRC;
 import io.github.dsheirer.module.decode.nxdn.layer3.coding.PunctureProvider;
 import io.github.dsheirer.module.decode.nxdn.layer3.coding.PunctureProviderFACCH1_UDCH2_FACCH3;
 import io.github.dsheirer.module.decode.nxdn.layer3.coding.PunctureProviderNone;
+import io.github.dsheirer.module.decode.nxdn.layer3.coding.PunctureProviderSACCHAndSCCH;
+import io.github.dsheirer.module.decode.nxdn.layer3.call.VoiceCall;
+import io.github.dsheirer.module.decode.nxdn.layer3.type.Structure;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -177,5 +184,63 @@ public class FrameTest
         frame2.xor(Scrambler.generate(268));
         Frame decoded2 = new Frame(frame2, 2000L, new LICHTracker(TransmissionMode.M4800));
         assertFalse(decoded2.getMessages().getFirst().isValid());
+    }
+
+    /**
+     * Idle state superframe (USC = SACCH superframe/Idle): the frame carries a SACCH and no FACCH1.  The SACCH
+     * superframe still assembles across four idle frames.
+     */
+    @Test
+    void idleSuperframeCarriesSACCHOnly()
+    {
+        //Superframe VOICE CALL layer 3 message (72 bits)
+        CorrectedBinaryMessage layer3 = new CorrectedBinaryMessage(72);
+        layer3.load(2, 6, 1);
+        layer3.load(24, 16, 1001);
+        layer3.load(40, 16, 2002);
+
+        SACCHAssembler assembler = new SACCHAssembler();
+        LICHTracker tracker = new LICHTracker(TransmissionMode.M4800);
+        NXDNLayer3Message assembled = null;
+
+        for(int x = 0; x < 4; x++)
+        {
+            //SACCH: structure (3 = 1 of 4 ... 0 = 4 of 4), RAN, 18-bit fragment, CRC-6 and 4 tail bits
+            CorrectedBinaryMessage sacch = new CorrectedBinaryMessage(36);
+            sacch.load(0, 2, 3 - x);
+            sacch.load(2, 6, 9);
+            sacch.load(8, layer3.getSubMessage(x * 18, x * 18 + 18));
+            sacch.load(26, 6, NXDNCRC.getChecksum(sacch, 26, 0x3F, 0x20, 0x27));
+
+            CorrectedBinaryMessage frame = new CorrectedBinaryMessage(FRAME_LENGTH);
+            setLICH(frame, LICH.RTCH_OUTBOUND_SUPER_IDLE.getValue());
+            place(frame, 16, sacch, 12, 5, new PunctureProviderSACCHAndSCCH());
+            frame.xor(Scrambler.generate(FRAME_LENGTH));
+
+            Frame decoded = new Frame(frame, 3000L + x * 80, tracker);
+            assertEquals(LICH.RTCH_OUTBOUND_SUPER_IDLE, decoded.getLICH());
+
+            List<NXDNMessage> messages = decoded.getMessages();
+            assertEquals(1, messages.size(), "Frame " + x);
+            SACCHFragment fragment = assertInstanceOf(SACCHFragment.class, messages.getFirst());
+            assertTrue(fragment.isValid());
+            assertEquals(9, fragment.getRAN());
+            assertEquals(3000L + x * 80, fragment.getTimestamp());
+            assertEquals(Structure.fromTrafficValue(3 - x), fragment.getStructure());
+            assertEquals(layer3.getSubMessage(x * 18, x * 18 + 18).toHexString(), fragment.getFragment().toHexString());
+
+            assembled = assembler.process(fragment);
+
+            if(x < 3)
+            {
+                assertNull(assembled);
+            }
+        }
+
+        VoiceCall voiceCall = assertInstanceOf(VoiceCall.class, assembled);
+        assertEquals(NXDNMessageType.TRAFFIC_OUT_01_CC_VOICE_CALL, voiceCall.getMessageType());
+        assertEquals(1001, voiceCall.getSource().getValue());
+        assertEquals(2002, voiceCall.getDestination().getValue());
+        assertEquals(layer3.toHexString(), voiceCall.getMessage().toHexString());
     }
 }
