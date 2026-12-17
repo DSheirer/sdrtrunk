@@ -54,12 +54,14 @@ public class LiveAudio implements Listener<AudioSegment>
     private static final long INTERVAL_MS = 40;
     //Packets held while the hub doesn't know the call yet (the call manager publishes calls every 200 ms)
     private static final int MAX_PENDING_PACKETS = 100;
+    private static final int MAX_ENCODER_FAILURES = 5;
 
     private final LinkedTransferQueue<AudioSegment> mNewSegments = new LinkedTransferQueue<>();
     private final List<Tracked> mTracked = new ArrayList<>();
     private final ScheduledExecutorService mExecutor = Executors.newSingleThreadScheduledExecutor(
         new NamingThreadFactory("sdrtrunk web live audio"));
     private final Supplier<LiveHub> mHub;
+    private final Supplier<OpusStream> mEncoderFactory;
     private ScheduledFuture<?> mFuture;
 
     /**
@@ -68,7 +70,13 @@ public class LiveAudio implements Listener<AudioSegment>
      */
     public LiveAudio(Supplier<LiveHub> hub)
     {
+        this(hub, OpusStream::new);
+    }
+
+    LiveAudio(Supplier<LiveHub> hub, Supplier<OpusStream> encoderFactory)
+    {
         mHub = hub;
+        mEncoderFactory = encoderFactory;
     }
 
     public synchronized void start()
@@ -186,7 +194,7 @@ public class LiveAudio implements Listener<AudioSegment>
 
             if(complete)
             {
-                if(hub != null && tracked.mEncoder != null)
+                if(hub != null && tracked.mSequence > 0)
                 {
                     hub.audioEnded(segment.getId());
                 }
@@ -216,14 +224,19 @@ public class LiveAudio implements Listener<AudioSegment>
         return mTracked.size();
     }
 
+    private record Packet(int sequence, byte[] data)
+    {
+    }
+
     /**
      * One call's audio
      */
-    private static class Tracked
+    private class Tracked
     {
         private final AudioSegment mSegment;
-        private final Deque<byte[]> mPending = new ArrayDeque<>();
+        private final Deque<Packet> mPending = new ArrayDeque<>();
         private OpusStream mEncoder;
+        private int mEncoderFailures;
         private int mNextBuffer;
         private int mSequence;
         private long mLastAudio = System.currentTimeMillis();
@@ -235,20 +248,68 @@ public class LiveAudio implements Listener<AudioSegment>
 
         void encode(float[] samples)
         {
-            if(mEncoder == null)
-            {
-                mEncoder = new OpusStream();
-            }
+            int offset = 0;
 
-            mEncoder.encode(samples, mPending::add);
+            while(offset < samples.length && mEncoderFailures < MAX_ENCODER_FAILURES)
+            {
+                if(mEncoder == null)
+                {
+                    try
+                    {
+                        mEncoder = mEncoderFactory.get();
+                    }
+                    catch(RuntimeException | AssertionError e)
+                    {
+                        encoderFailed(e);
+                        continue;
+                    }
+                }
+
+                //Find the frame boundary before encoding so a replacement starts with the next frame.
+                int end = offset + Math.min(samples.length - offset, mEncoder.getFrameRemaining());
+
+                try
+                {
+                    mEncoder.encode(samples, offset, end, this::addPacket);
+                }
+                catch(IllegalStateException e)
+                {
+                    mSequence++;
+                    encoderFailed(e);
+                }
+
+                offset = end;
+            }
         }
 
         void flush()
         {
             if(mEncoder != null)
             {
-                mEncoder.flush(mPending::add);
+                try
+                {
+                    mEncoder.flush(this::addPacket);
+                }
+                catch(IllegalStateException e)
+                {
+                    mSequence++;
+                    encoderFailed(e);
+                }
             }
+        }
+
+        private void addPacket(byte[] data)
+        {
+            mPending.add(new Packet(mSequence++, data));
+        }
+
+        private void encoderFailed(Throwable error)
+        {
+            mEncoder = null;
+            mEncoderFailures++;
+            String action = mEncoderFailures < MAX_ENCODER_FAILURES ? "replacing encoder" : "skipping remaining audio";
+            LOGGER.error("Opus encoder failed for live call {} ({}): {}", mSegment.getId(), mEncoderFailures,
+                action, error);
         }
 
         /**
@@ -258,20 +319,20 @@ public class LiveAudio implements Listener<AudioSegment>
         {
             while(!mPending.isEmpty())
             {
-                if(!hub.audioPacket(mSegment.getId(), mSequence, mPending.peekFirst()))
+                Packet packet = mPending.peekFirst();
+
+                if(!hub.audioPacket(mSegment.getId(), packet.sequence(), packet.data()))
                 {
                     //Call not published yet: keep the most recent audio for when it is
                     while(mPending.size() > MAX_PENDING_PACKETS)
                     {
                         mPending.pollFirst();
-                        mSequence++;
                     }
 
                     return;
                 }
 
                 mPending.pollFirst();
-                mSequence++;
             }
         }
     }
