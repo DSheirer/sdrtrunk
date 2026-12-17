@@ -39,7 +39,7 @@ public class MNISProprietaryDataHeader extends ProprietaryDataHeader
     private static final int[] SERVICE_ACCESS_POINT = new int[]{0, 1, 2, 3};
     private static final int[] VENDOR = new int[]{8, 9, 10, 11, 12, 13, 14, 15};
     //NOTE: the following field definitions are speculative ...
-    private static final int[] UNKNOWN_02 = new int[]{16, 17, 18, 19, 20, 21, 22, 23};
+    private static final int[] OPCODE = new int[]{16, 17, 18, 19, 20, 21, 22, 23};
     private static final int[] MESSAGE_TYPE = new int[]{24, 25, 26, 27, 28, 29, 30, 31};
     private static final int[] APPLICATION_TYPE = new int[]{32, 33, 34, 35, 36, 37, 38, 39};
     private static final int[] PACKET_NUMBER = new int[]{40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55};
@@ -151,6 +151,15 @@ public class MNISProprietaryDataHeader extends ProprietaryDataHeader
     public int getApplicationTypeNumber()
     {
         return getMessage().getInt(APPLICATION_TYPE);
+    }
+
+    /**
+     * Opcode (octet 2).  The compressed form, 0x02, carries the first octets of the packet in this header (see
+     * getPacketPrefix()).
+     */
+    public int getOpcode()
+    {
+        return getMessage().getInt(OPCODE);
     }
 
     public int getPacketNumber()

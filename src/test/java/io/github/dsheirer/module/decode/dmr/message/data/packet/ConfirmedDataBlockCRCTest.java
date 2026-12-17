@@ -84,7 +84,7 @@ public class ConfirmedDataBlockCRCTest
      * Independent bitwise CRC-9 over the data bits (block bits 16 to the end) then the serial number (bits 0-6):
      * x^9 + x^6 + x^4 + x^3 + 1, no initial fill, inverted, XOR the data type mask.
      */
-    private static int crc9(BinaryMessage block, int length, int mask)
+    static int crc9(BinaryMessage block, int length, int mask)
     {
         int register = 0;
 
@@ -121,6 +121,25 @@ public class ConfirmedDataBlockCRCTest
 
         block.load(7, 9, crc9(block, length, mask));
         return block;
+    }
+
+    /**
+     * Loads the packet CRC-32 of the data of the blocks (bits start to the end of each block) into the last four
+     * octets of the last block.  CRC-9s are not updated.
+     */
+    private static void loadPacketCRC(List<BinaryMessage> blocks, int start)
+    {
+        int length = blocks.get(0).size();
+        int dataLength = length - start;
+        BinaryMessage packet = new BinaryMessage(blocks.size() * dataLength);
+
+        for(int x = 0; x < blocks.size(); x++)
+        {
+            packet.load(x * dataLength, blocks.get(x).getSubMessage(start, length));
+        }
+
+        PacketCRC32Test.loadPacketCRC(packet);
+        blocks.get(blocks.size() - 1).load(length - 32, packet.getSubMessage(packet.size() - 32, packet.size()));
     }
 
     private static CorrectedBinaryMessage burst(boolean[] bits)
@@ -276,16 +295,22 @@ public class ConfirmedDataBlockCRCTest
 
         for(int rate = 0; rate < 3; rate++)
         {
-            List<DataBlock> blocks = new ArrayList<>();
+            List<BinaryMessage> messages = new ArrayList<>();
 
             for(int serial = 0; serial < 3; serial++)
             {
-                blocks.add(switch(rate)
-                {
-                    case 0 -> rate12(confirmedBlock(random, serial, 96, 0x0F0));
-                    case 1 -> rate34(confirmedBlock(random, serial, 144, 0x1FF));
-                    default -> rate1(confirmedBlock(random, serial, 192, 0x10F));
-                });
+                messages.add(confirmedBlock(random, serial, LENGTHS[rate], MASKS[rate]));
+            }
+
+            loadPacketCRC(messages, 16);
+            BinaryMessage last = messages.get(2);
+            last.load(7, 9, crc9(last, LENGTHS[rate], MASKS[rate]));
+
+            List<DataBlock> blocks = new ArrayList<>();
+
+            for(BinaryMessage message: messages)
+            {
+                blocks.add(block(rate, message));
             }
 
             IMessage packet = assemble(header(true, 3), blocks);
@@ -341,13 +366,23 @@ public class ConfirmedDataBlockCRCTest
 
         for(int rate = 0; rate < 3; rate++)
         {
-            List<DataBlock> blocks = new ArrayList<>();
+            List<BinaryMessage> messages = new ArrayList<>();
 
             for(int x = 0; x < 3; x++)
             {
                 BinaryMessage block = confirmedBlock(random, x, LENGTHS[rate], MASKS[rate]);
                 block.flip(20);
-                blocks.add(block(rate, block));
+                assertFalse(block.getInt(7, 15) == crc9(block, LENGTHS[rate], MASKS[rate]));
+                messages.add(block);
+            }
+
+            //The unconfirmed packet CRC-32 covers the whole of each block
+            loadPacketCRC(messages, 0);
+            List<DataBlock> blocks = new ArrayList<>();
+
+            for(BinaryMessage message: messages)
+            {
+                blocks.add(block(rate, message));
             }
 
             IMessage packet = assemble(header(false, 3), blocks);
@@ -371,13 +406,23 @@ public class ConfirmedDataBlockCRCTest
 
         for(int rate = 0; rate < 3; rate++)
         {
-            List<DataBlock> blocks = new ArrayList<>();
+            List<BinaryMessage> messages = new ArrayList<>();
 
             for(int serial = 0; serial < 3; serial++)
             {
                 BinaryMessage block = confirmedBlock(random, serial, LENGTHS[rate], MASKS[rate]);
-                block.flip(LENGTHS[rate] - 1);
-                blocks.add(block(rate, block));
+                block.flip(16);
+                messages.add(block);
+            }
+
+            //The packet CRC-32 passes, so the packet is valid while each block would fail its CRC-9
+            loadPacketCRC(messages, 16);
+            List<DataBlock> blocks = new ArrayList<>();
+
+            for(BinaryMessage message: messages)
+            {
+                assertFalse(message.getInt(7, 15) == crc9(message, LENGTHS[rate], MASKS[rate]));
+                blocks.add(block(rate, message));
             }
 
             PacketSequenceHeader header = header(true, 3);
@@ -445,7 +490,9 @@ public class ConfirmedDataBlockCRCTest
             .map(DMRPacketMessage.class::cast).toList();
         assertEquals(1, packets.size());
         assertEquals(80, packets.get(0).getMessage().size(), "Confirmed payload of the one block received");
-        assertTrue(packets.get(0).isValid());
+        assertFalse(packets.get(0).isValid(), "Missing its last block, the packet fails its CRC-32");
+        assertTrue(packets.get(0).getPacketSequence().getDataBlocks().get(0).isValid(),
+            "The block passes its CRC-9");
 
         //Response data blocks: their first 16 bits are data, not a serial number and CRC-9
         List<DataBlock> responseBlocks = new ArrayList<>();

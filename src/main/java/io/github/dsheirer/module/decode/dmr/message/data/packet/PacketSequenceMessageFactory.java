@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.dmr.message.data.packet;
 
 import io.github.dsheirer.bits.BitSetFullException;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.CRCDMR;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock;
 import io.github.dsheirer.module.decode.dmr.message.data.header.HeaderMessage;
@@ -55,6 +56,9 @@ import org.slf4j.LoggerFactory;
 public class PacketSequenceMessageFactory
 {
     private final static Logger mLog = LoggerFactory.getLogger(PacketSequenceMessageFactory.class);
+    private static final int MNIS_COMPRESSED_OPCODE = 0x02;
+    private static final int MNIS_CRC_PREFIX_START = 24;
+    private static final int MNIS_CRC_PREFIX_END = 80;
 
     /**
      * Creates a message from a packet sequence
@@ -84,6 +88,13 @@ public class PacketSequenceMessageFactory
                     //A confirmed packet with a data block that fails its CRC-9 is corrupt
                     if(packetSequence.isConfirmedData() && message instanceof DMRPacketMessage packetMessage &&
                             !checkConfirmedCRC(packetSequence.getDataBlocks()))
+                    {
+                        packetMessage.setValid(false);
+                    }
+
+                    //A packet that fails its CRC-32 is corrupt or incomplete
+                    if(message instanceof DMRPacketMessage packetMessage &&
+                            !checkPacketCRC(packetSequence, primaryHeader.isConfirmedData()))
                     {
                         packetMessage.setValid(false);
                     }
@@ -120,6 +131,79 @@ public class PacketSequenceMessageFactory
         }
 
         return passed;
+    }
+
+    /**
+     * Checks the packet CRC-32 (ETSI TS 102 361-1 B.3.9), carried in the last four octets of the last data block.  It
+     * covers the user data and pad octets of the data blocks, without the serial numbers and CRC-9s of confirmed data
+     * blocks.
+     *
+     * A Motorola MNIS compressed (opcode 0x02) packet's CRC-32 instead covers octets 3-9 of the MNIS header and the
+     * data block octets except the one before the CRC.  This is the span dsd-neo uses (citing node-dmr-lib), and it
+     * matches one captured MNIS LRRP packet.  That packet's octets before the CRC are zero, so it doesn't show which
+     * octet is left out.  The span of other MNIS opcodes is not known and those packets are not checked.
+     *
+     * @param sequence with the data blocks
+     * @param confirmed is true for confirmed data blocks or false for unconfirmed
+     * @return true if the CRC-32 passes or is not checked
+     */
+    public static boolean checkPacketCRC(PacketSequence sequence, boolean confirmed)
+    {
+        CorrectedBinaryMessage prefix = null;
+        int skipped = 0;
+
+        if(sequence.getProprietaryDataHeader() instanceof MNISProprietaryDataHeader mnis)
+        {
+            if(mnis.getOpcode() != MNIS_COMPRESSED_OPCODE)
+            {
+                return true;
+            }
+
+            prefix = mnis.getMessage().getSubMessage(MNIS_CRC_PREFIX_START, MNIS_CRC_PREFIX_END);
+            skipped = 8;
+        }
+
+        List<CorrectedBinaryMessage> fragments = new ArrayList<>();
+        int length = 0;
+
+        for(DataBlock dataBlock: sequence.getDataBlocks())
+        {
+            CorrectedBinaryMessage fragment = (confirmed ? dataBlock.getConfirmedPayload() :
+                dataBlock.getUnConfirmedPayload());
+            fragments.add(fragment);
+            length += fragment.size();
+        }
+
+        if(length < 32 + skipped)
+        {
+            return false;
+        }
+
+        CorrectedBinaryMessage blocks = new CorrectedBinaryMessage(length);
+        int pointer = 0;
+
+        for(CorrectedBinaryMessage fragment: fragments)
+        {
+            blocks.load(pointer, fragment);
+            pointer += fragment.size();
+        }
+
+        int prefixLength = (prefix != null ? prefix.size() : 0);
+        int dataLength = length - 32 - skipped;
+        CorrectedBinaryMessage covered = new CorrectedBinaryMessage(prefixLength + dataLength + 32);
+
+        if(prefix != null)
+        {
+            covered.load(0, prefix);
+        }
+
+        if(dataLength > 0)
+        {
+            covered.load(prefixLength, blocks.getSubMessage(0, dataLength));
+        }
+
+        covered.load(prefixLength + dataLength, blocks.getSubMessage(length - 32, length));
+        return CRCDMR.checkPacketCRC32(covered);
     }
 
     /**
