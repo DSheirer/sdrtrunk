@@ -1433,12 +1433,13 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
                 {
                     switch(efc.getExtendedFunction())
                     {
-                        case GROUP_REGROUP_CANCEL_SUPERGROUP:
-                            broadcast(message, mac, DecodeEventType.COMMAND, "CANCEL SUPER GROUP FOR RADIO");
-                            break;
-                        case GROUP_REGROUP_CREATE_SUPERGROUP:
-                            broadcast(message, mac, DecodeEventType.COMMAND, "CREATE SUPER GROUP ADD RADIO" +
+                        case INDIVIDUAL_REGROUP_CANCEL:
+                            broadcast(message, mac, DecodeEventType.COMMAND, "INDIVIDUAL REGROUP CANCEL RADIO:" +
                                     efc.getTargetAddress());
+                            break;
+                        case INDIVIDUAL_REGROUP:
+                            broadcast(message, mac, DecodeEventType.COMMAND, "INDIVIDUAL REGROUP RADIO:" +
+                                    efc.getTargetAddress() + " TO TALKGROUP:" + efc.getArgumentAddress());
                     }
                 }
                 break;
