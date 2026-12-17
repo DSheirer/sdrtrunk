@@ -28,6 +28,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.Telepho
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnknownMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
 import io.github.dsheirer.module.decode.p25.reference.ExtendedFunction;
 import java.util.List;
@@ -170,5 +171,15 @@ public class MacMessageFactoryTest
         List<MacMessage> messages = decode(new int[]{0x7F});
         assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
         assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
+    }
+
+    @Test
+    public void l3HarrisTalkerAliasLengthIsItsLengthOctet()
+    {
+        //Opcode 0xA8, MFID 0xA4, length 10, alias "UNIT 12"
+        List<MacMessage> messages = decode(new int[]{0xA8, 0xA4, 0x0A, 0x55, 0x4E, 0x49, 0x54, 0x20, 0x31, 0x32});
+        L3HarrisTalkerAlias alias = assertInstanceOf(L3HarrisTalkerAlias.class, messages.get(0).getMacStructure());
+        assertEquals("UNIT 12", alias.getAlias().getValue());
+        assertReleaseFollows(messages);
     }
 }
