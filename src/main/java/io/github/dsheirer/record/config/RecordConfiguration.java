@@ -18,6 +18,7 @@
  */
 package io.github.dsheirer.record.config;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.controller.config.Configuration;
 import io.github.dsheirer.record.RecorderType;
@@ -34,6 +35,28 @@ public class RecordConfiguration extends Configuration
      * Recording types requested for this configuration
      */
     private List<RecorderType> mRecorders = new ArrayList<>();
+
+    private Integer mBasebandSquelchDb;
+
+    /**
+     * Fixed power threshold in dB, or null for continuous baseband recording.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JacksonXmlProperty(isAttribute = true, localName = "baseband_squelch_db")
+    public Integer getBasebandSquelchDb()
+    {
+        return mBasebandSquelchDb;
+    }
+
+    public void setBasebandSquelchDb(Integer threshold)
+    {
+        if(threshold != null && (threshold < -110 || threshold > 0))
+        {
+            throw new IllegalArgumentException("Baseband squelch must be between -110 and 0 dB");
+        }
+
+        mBasebandSquelchDb = threshold;
+    }
 
     /**
      * Constructs a recording configuration instance

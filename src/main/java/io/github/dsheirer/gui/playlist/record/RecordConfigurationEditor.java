@@ -23,12 +23,15 @@
 package io.github.dsheirer.gui.playlist.record;
 
 import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
+import io.github.dsheirer.gui.control.IntegerFormatter;
 import io.github.dsheirer.gui.playlist.Editor;
+import io.github.dsheirer.gui.power.PowerMeter;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 import org.controlsfx.control.ToggleSwitch;
 
@@ -37,11 +40,13 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * Editor for event logging configuration objects using a VBox to visually display a vertical list of boolean toggle
- * switches to turn on/off event logging for a custom set of event log types.
+ * Selects channel recorders and the optional power threshold for standard baseband recordings.
  */
 public class RecordConfigurationEditor extends Editor<RecordConfiguration>
 {
+    private final IntegerFormatter mSquelch = new IntegerFormatter((int)PowerMeter.DEFAULT_MINIMUM_POWER,
+        (int)PowerMeter.DEFAULT_MAXIMUM_POWER);
+    private TextField mSquelchField;
     private List<RecorderControl> mControls = new ArrayList<>();
 
     public RecordConfigurationEditor(Collection<RecorderType> types)
@@ -63,6 +68,7 @@ public class RecordConfigurationEditor extends Editor<RecordConfiguration>
         }
 
         super.setItem(item);
+        mSquelch.setValue(item.getBasebandSquelchDb());
 
         for(RecorderControl control: mControls)
         {
@@ -81,6 +87,12 @@ public class RecordConfigurationEditor extends Editor<RecordConfiguration>
         if(config == null)
         {
             config = new RecordConfiguration();
+        }
+
+        if(mSquelchField != null)
+        {
+            mSquelchField.commitValue();
+            config.setBasebandSquelchDb(mSquelch.getValue());
         }
 
         config.clearRecorders();
@@ -122,6 +134,20 @@ public class RecordConfigurationEditor extends Editor<RecordConfiguration>
             GridPane.setHalignment(label, HPos.LEFT);
             GridPane.setConstraints(label, 1, 0);
             getChildren().add(label);
+
+            if(type == RecorderType.BASEBAND)
+            {
+                mSquelchField = new TextField();
+                mSquelchField.setTextFormatter(mSquelch);
+                mSquelchField.setPromptText("Continuous");
+                mSquelchField.setPrefColumnCount(8);
+                mSquelchField.disableProperty().bind(getToggleSwitch().selectedProperty().not());
+                mSquelchField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+                Label squelchLabel = new Label("Power squelch (dB)");
+                squelchLabel.setLabelFor(mSquelchField);
+                add(squelchLabel, 2, 0);
+                add(mSquelchField, 3, 0);
+            }
         }
 
         private ToggleSwitch getToggleSwitch()
