@@ -213,12 +213,21 @@ public class P25P1DecoderLSM extends FeedbackDecoder implements IByteBufferProvi
             q = mBasebandFilterQ.filter(q);
         }
 
+        float[][] symbolSamples = getSymbolSamples(i, q);
+
         //Differential demodulation: phase change across each symbol period (radians per sample)
         float[] demodulated = mDemodulator.demodulate(i, q, mSymbolProcessor.isSynchronized());
 
+        if(symbolSamples != null)
+        {
+            //The modulation analysis display adds back the carrier offset that the demodulator removes, to measure the
+            //frequency error
+            mSymbolProcessor.setDemodulatorOffset(mDemodulator.getFrequencyOffset());
+        }
+
         //Process demodulated samples into symbols and apply message sync detection and framing.  The soft symbol
         //reliabilities weight the soft decision decoding.
-        mSymbolProcessor.process(demodulated, mDemodulator.getReliabilities());
+        mSymbolProcessor.process(demodulated, mDemodulator.getReliabilities(), symbolSamples);
     }
 
     /**

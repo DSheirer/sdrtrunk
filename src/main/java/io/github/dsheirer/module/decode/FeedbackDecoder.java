@@ -31,7 +31,12 @@ public abstract class FeedbackDecoder extends PrimaryDecoder implements ISourceE
 {
     private static final double TWO_PI = 2 * Math.PI;
     private Listener<SourceEvent> mSourceEventListener;
-    private Listener<Float> mSymbolListener;
+    private volatile Listener<Float> mSymbolListener;
+    private volatile ISymbolSampleListener mSymbolSampleListener;
+    //Modulation last sent to the symbol sample listener (decoder thread), and cleared when the listener is set or
+    //removed so that a re-registered listener receives the modulation again
+    private volatile boolean mModulationSent = false;
+    private SymbolModulation mModulation;
     private double mSampleRate;
 
     /**
@@ -112,14 +117,98 @@ public abstract class FeedbackDecoder extends PrimaryDecoder implements ISourceE
     }
 
     /**
+     * Registers the listener to receive demodulated symbols with the complex sample at each symbol instant.
+     * @param listener to receive symbols and samples.
+     */
+    public void setSymbolSampleListener(ISymbolSampleListener listener)
+    {
+        mSymbolSampleListener = listener;
+        mModulationSent = false;
+    }
+
+    /**
+     * Removes any registered symbol sample listener
+     */
+    public void removeSymbolSampleListener()
+    {
+        mSymbolSampleListener = null;
+        mModulationSent = false;
+    }
+
+    /**
+     * Indicates if a symbol sample listener is registered, so decoders only provide the complex samples while
+     * something displays them.
+     */
+    public boolean hasSymbolSampleListener()
+    {
+        return mSymbolSampleListener != null;
+    }
+
+    /**
+     * Complex samples for the modulation analysis display, provided only while a symbol sample listener is
+     * registered.  Display only: it does not affect decoding.
+     * @param i inphase samples ahead of the demodulator
+     * @param q quadrature samples ahead of the demodulator
+     * @return inphase and quadrature samples, or null when there is no listener.
+     */
+    protected float[][] getSymbolSamples(float[] i, float[] q)
+    {
+        return mSymbolSampleListener != null ? new float[][]{i, q} : null;
+    }
+
+    /**
      * Broadcasts the demodulated symbol to a symbol listener.
      * @param symbol in range 0 to +/- PI radians
      */
     public void broadcast(float symbol)
     {
-        if(mSymbolListener != null)
+        Listener<Float> symbolListener = mSymbolListener;
+
+        if(symbolListener != null)
         {
-            mSymbolListener.receive(symbol);
+            symbolListener.receive(symbol);
+        }
+    }
+
+    /**
+     * Broadcasts the demodulated symbol with its traces to a symbol sample listener (see ISymbolSampleListener).
+     * Decoder thread only.
+     * @param modulation parameters of the symbols
+     * @param symbol in range 0 to +/- PI radians
+     * @param deviation trace in Hertz
+     * @param i trace, or null
+     * @param q trace, or null
+     */
+    public void broadcastSymbolSample(SymbolModulation modulation, float symbol, float[] deviation, float[] i, float[] q)
+    {
+        ISymbolSampleListener sampleListener = mSymbolSampleListener;
+
+        if(sampleListener != null)
+        {
+            if(!mModulationSent || !modulation.equals(mModulation))
+            {
+                mModulationSent = true;
+                mModulation = modulation;
+                sampleListener.modulation(modulation);
+            }
+
+            sampleListener.receive(symbol, deviation, i, q);
+        }
+    }
+
+    /**
+     * Notifies a symbol sample listener that the next symbol doesn't immediately follow the previous symbol (for
+     * example when bursts are missing).
+     * @param symbols periods missing between the previous symbol and the next, beyond the usual one, or Float.NaN when
+     * not known.
+     */
+    public void broadcastSymbolGap(float symbols)
+    {
+        ISymbolSampleListener sampleListener = mSymbolSampleListener;
+
+        if(sampleListener != null)
+        {
+            sampleListener.gap(symbols);
         }
     }
 }
