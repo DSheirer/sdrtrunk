@@ -58,6 +58,13 @@ import io.github.dsheirer.source.tuner.limesdr.LimeSdrTuner;
 import io.github.dsheirer.source.tuner.limesdr.LimeSdrTunerConfiguration;
 import io.github.dsheirer.source.tuner.limesdr.LimeSdrTunerController;
 import io.github.dsheirer.source.tuner.limesdr.LimeSdrTunerEditor;
+import io.github.dsheirer.source.tuner.pluto.DiscoveredPlutoPort2Tuner;
+import io.github.dsheirer.source.tuner.pluto.PlutoPort2TunerConfiguration;
+import io.github.dsheirer.source.tuner.pluto.PlutoPort2TunerEditor;
+import io.github.dsheirer.source.tuner.pluto.PlutoTuner;
+import io.github.dsheirer.source.tuner.pluto.PlutoTunerConfiguration;
+import io.github.dsheirer.source.tuner.pluto.PlutoTunerController;
+import io.github.dsheirer.source.tuner.pluto.PlutoTunerEditor;
 import io.github.dsheirer.source.tuner.manager.DiscoveredTuner;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import io.github.dsheirer.source.tuner.network.NetworkTunerConfiguration;
@@ -322,6 +329,8 @@ public class TunerFactory
                 return new HydraSdrTuner(new HydraSdrTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             case LIMESDR:
                 return new LimeSdrTuner(new LimeSdrTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
+            case PLUTOSDR:
+                return new PlutoTuner(new PlutoTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             case RTL2832:
                 return new RTL2832Tuner(new RTL2832TunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             default:
@@ -363,6 +372,10 @@ public class TunerFactory
                 return new HydraSdrTunerConfiguration(uniqueID);
             case LIMESDR:
                 return new LimeSdrTunerConfiguration(uniqueID);
+            case PLUTOSDR:
+                return new PlutoTunerConfiguration(uniqueID);
+            case PLUTOSDR_RX2:
+                return new PlutoPort2TunerConfiguration(uniqueID);
             case RAFAELMICRO_R820T:
                 return new R820TTunerConfiguration(uniqueID);
             case RAFAELMICRO_R828D:
@@ -414,6 +427,12 @@ public class TunerFactory
                 return new HydraSdrTunerEditor(settings, tunerManager, discoveredTuner);
             case LIMESDR:
                 return new LimeSdrTunerEditor(settings, tunerManager, discoveredTuner);
+            case PLUTOSDR:
+                if(discoveredTuner instanceof DiscoveredPlutoPort2Tuner)
+                {
+                    return new PlutoPort2TunerEditor(settings, tunerManager, discoveredTuner);
+                }
+                return new PlutoTunerEditor(settings, tunerManager, discoveredTuner);
             case RSP:
                 if(discoveredTuner instanceof DiscoveredRspTuner discoveredRspTuner)
                 {

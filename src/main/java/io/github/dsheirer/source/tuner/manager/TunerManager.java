@@ -49,6 +49,9 @@ import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.configuration.TunerConfigurationManager;
 import io.github.dsheirer.source.tuner.network.NetworkTunerConfiguration;
 import io.github.dsheirer.source.tuner.recording.RecordingTunerConfiguration;
+import io.github.dsheirer.source.tuner.pluto.DiscoveredPlutoPort2Tuner;
+import io.github.dsheirer.source.tuner.pluto.PlutoPortMode;
+import io.github.dsheirer.source.tuner.pluto.PlutoTuner;
 import io.github.dsheirer.source.tuner.sdrplay.DiscoveredRspTuner;
 import io.github.dsheirer.source.tuner.sdrplay.rspDuo.DiscoveredRspDuoTuner1;
 import io.github.dsheirer.source.tuner.ui.DiscoveredTunerModel;
@@ -332,6 +335,36 @@ public class TunerManager implements IDiscoveredTunerStatusListener
         }
 
         mDiscoveredTunerModel.addDiscoveredTuner(discoveredTuner);
+        updatePlutoPort2(discoveredTuner);
+    }
+
+    /**
+     * Adds the port 2 tuner of a PlutoSDR that is running with both receive ports, after the PlutoSDR itself, and
+     * removes it when the PlutoSDR stops or uses one port.
+     * @param discoveredTuner whose status changed
+     */
+    private void updatePlutoPort2(DiscoveredTuner discoveredTuner)
+    {
+        if(!(discoveredTuner instanceof DiscoveredUSBTuner port1) || port1.getTunerClass() != TunerClass.PLUTOSDR ||
+           !mDiscoveredTunerModel.hasTuner(port1))
+        {
+            return;
+        }
+
+        DiscoveredTuner port2 = mDiscoveredTunerModel.getDiscoveredTuner(DiscoveredPlutoPort2Tuner.getId(port1));
+        boolean wanted = port1.getTunerStatus() == TunerStatus.ENABLED && port1.getTuner() instanceof PlutoTuner pluto &&
+                pluto.getController().getPortMode() == PlutoPortMode.BOTH;
+
+        if(wanted && port2 == null)
+        {
+            startAndConfigureTuner(new DiscoveredPlutoPort2Tuner(port1,
+                    mSettings.getTunerSettings().getChannelizerType()));
+        }
+        else if(!wanted && port2 != null)
+        {
+            port2.stop();
+            mDiscoveredTunerModel.removeDiscoveredTuner(port2);
+        }
     }
 
     /**
@@ -516,6 +549,9 @@ public class TunerManager implements IDiscoveredTunerStatusListener
             //Notify tuner configuration manager to apply tuner configuration
             mTunerConfigurationManager.tunerStatusUpdated(discoveredTuner, previous, current);
         }
+
+        //A PlutoSDR that uses both receive ports has a second tuner for port 2
+        updatePlutoPort2(discoveredTuner);
     }
 
     /**
