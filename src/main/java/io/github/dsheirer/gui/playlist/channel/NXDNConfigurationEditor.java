@@ -719,6 +719,7 @@ public class NXDNConfigurationEditor extends ChannelConfigurationEditor
             }
 
             updateRanFilterAvailability();
+            getEncodingComboBox().getSelectionModel().select(configNXDN.getEncoding());
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(configNXDN.getTrafficChannelPoolSize());
 
             for(ChannelFrequency channelFrequency: configNXDN.getChannelMap())
@@ -735,6 +736,7 @@ public class NXDNConfigurationEditor extends ChannelConfigurationEditor
         }
         else
         {
+            getEncodingComboBox().getSelectionModel().select(Encoding.UTF8);
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(0);
             getChannelRotationDelaySpinner().getValueFactory().setValue(200);
             getIgnoreDataCallsToggle().setSelected(false);
@@ -763,6 +765,7 @@ public class NXDNConfigurationEditor extends ChannelConfigurationEditor
 
         TransmissionMode selected = (TransmissionMode)getTransmissionModeButton().getToggleGroup().selectedToggleProperty().get().getUserData();
         config.setTransmissionMode(selected);
+        config.setEncoding(getEncodingComboBox().getSelectionModel().getSelectedItem());
 
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         
