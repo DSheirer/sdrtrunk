@@ -207,8 +207,8 @@ def jvmArgsWindows =
          '--enable-preview', //Project Panama Vector API is still in incubator
          '--enable-native-access=ALL-UNNAMED', //Suppress unsafe warnings for FFM API Foreign Memory calls
          '--enable-native-access=javafx.graphics', //JDK24 - suppress restricted java.lang.System calls
-         '--sun-misc-unsafe-memory-access=allow'] //JDK24 - suppress sun.misc.Unsafe::allocateMemory warning
-
+         '--sun-misc-unsafe-memory-access=allow', //JDK24 - suppress sun.misc.Unsafe::allocateMemory warning
+         '-Dprism.maxTextureSize=16384'] //Raise JavaFX's 4096 px texture limit (still clamped to the GPU's limit)
 /**
  * JVM Arguments for running the application on Linux.
  */
@@ -218,7 +218,8 @@ def jvmArgsLinux =
          '--enable-preview', //Project Panama Vector & Foreign Function APIs remain in incubator
          '--sun-misc-unsafe-memory-access=allow', //JDK24 - suppress sun.misc.Unsafe::allocateMemory warning
          '--enable-native-access=javafx.graphics', //JDK24 - suppress restricted java.lang.System calls
-         '--enable-native-access=ALL-UNNAMED'] //Suppress warnings for FFM API native calls (tuner libraries)
+         '--enable-native-access=ALL-UNNAMED', //Suppress warnings for FFM API native calls (tuner libraries)
+         '-Dprism.maxTextureSize=16384'] //Raise JavaFX's 4096 px texture limit (still clamped to the GPU's limit)
 
 /**
  * Startup splash screen image.  The JVM shows it before any application code runs and closes it when the main window
