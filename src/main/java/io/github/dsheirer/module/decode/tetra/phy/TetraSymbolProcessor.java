@@ -22,6 +22,8 @@ package io.github.dsheirer.module.decode.tetra.phy;
 import io.github.dsheirer.dsp.symbol.Dibit;
 import io.github.dsheirer.dsp.symbol.DibitToByteBufferAssembler;
 import io.github.dsheirer.module.decode.FeedbackDecoder;
+import io.github.dsheirer.module.decode.ISymbolSampleListener;
+import io.github.dsheirer.module.decode.SymbolModulation;
 import io.github.dsheirer.sample.Listener;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -67,6 +69,19 @@ public class TetraSymbolProcessor
     private static final int PLL_REPORT_BURSTS = 70;
 
     private final FeedbackDecoder mFeedbackDecoder;
+    //Modulation analysis display only: deviation and complex sample traces across each symbol period of the most
+    //recent burst
+    private static final SymbolModulation SYMBOL_MODULATION = new SymbolModulation(SYMBOL_RATE, 3.0 * SYMBOL_RATE / 8.0,
+            true);
+    private float[][] mTraceDeviation;
+    private float[][] mTraceI;
+    private float[][] mTraceQ;
+    private float[][] mTraceMagnitude;
+    private double mSymbolBurstStart;
+    //Samples removed from the start of the sample buffer since construction, and the absolute sample position of the
+    //last symbol broadcast, so that the display can advance its carrier phase across missing bursts
+    private double mSamplesRemoved = 0;
+    private double mLastSymbolPosition = Double.NaN;
     private final ITetraBurstListener mBurstListener;
     private static final int MAX_RECORDED_GAP_SLOTS = 72;
     private final DibitToByteBufferAssembler mDibitAssembler = new DibitToByteBufferAssembler(300);
@@ -232,6 +247,7 @@ public class TetraSymbolProcessor
 
         mScanPosition = Math.max(mScanPosition - remove, Math.ceil(SYNC_TRAINING_SYMBOL * mSamplesPerSymbol) + 4);
         mBurstStart -= remove;
+        mSamplesRemoved += remove;
     }
 
     private void processBuffer()
@@ -549,9 +565,56 @@ public class TetraSymbolProcessor
      * @param scale to normalize the soft values to approximately unit magnitude
      * @return two soft bits per symbol, where positive represents a one, weighted by the symbol amplitudes
      */
+    /**
+     * Fills the modulation analysis traces for the symbol across the symbol period that ends at the symbol instant:
+     * the complex samples, and the deviation as the phase change over a symbol period (the same integrate and dump
+     * measurement as the P25 differential demodulators), including the carrier offset.
+     * @param symbol index in the burst
+     * @param sample position of the symbol instant
+     */
+    private void trace(int symbol, double sample)
+    {
+        double hertz = SYMBOL_RATE / (2.0 * Math.PI);
+
+        for(int x = 0; x <= ISymbolSampleListener.TRACE_POINTS; x++)
+        {
+            double point = sample - mSamplesPerSymbol + mSamplesPerSymbol * x / ISymbolSampleListener.TRACE_POINTS;
+            float i = interpolateTrace(mI, point);
+            float q = interpolateTrace(mQ, point);
+            float previousI = interpolateTrace(mI, point - mSamplesPerSymbol);
+            float previousQ = interpolateTrace(mQ, point - mSamplesPerSymbol);
+            mTraceI[symbol][x] = i;
+            mTraceQ[symbol][x] = q;
+            mTraceMagnitude[symbol][x] = (float)Math.sqrt(i * i + q * q);
+            mTraceDeviation[symbol][x] = (float)(Math.atan2(q * previousI - i * previousQ, i * previousI + q * previousQ) *
+                    hertz);
+        }
+    }
+
+    /**
+     * Interpolates the samples at the position for the modulation analysis traces.
+     * @return interpolated value, or NaN when the position is outside of the buffer.
+     */
+    private float interpolateTrace(float[] samples, double position)
+    {
+        if(position < 1 || position >= mCount - 2)
+        {
+            return Float.NaN;
+        }
+
+        return interpolate(samples, position);
+    }
+
     private float[] softDecisions(double burstStart, int symbols, double offset, double scale)
     {
         float[] softBits = new float[symbols * 2];
+        boolean samples = mFeedbackDecoder != null && mFeedbackDecoder.hasSymbolSampleListener();
+        int traceLength = ISymbolSampleListener.TRACE_POINTS + 1;
+        mTraceDeviation = samples ? new float[symbols][traceLength] : null;
+        mTraceI = samples ? new float[symbols][traceLength] : null;
+        mTraceQ = samples ? new float[symbols][traceLength] : null;
+        mTraceMagnitude = samples ? new float[symbols][traceLength] : null;
+        mSymbolBurstStart = burstStart;
         double cos = Math.cos(offset);
         double sin = Math.sin(offset);
         double referenceI = interpolate(mI, burstStart - mSamplesPerSymbol);
@@ -562,6 +625,12 @@ public class TetraSymbolProcessor
             double sample = burstStart + k * mSamplesPerSymbol;
             double currentI = interpolate(mI, sample);
             double currentQ = interpolate(mQ, sample);
+
+            if(samples)
+            {
+                trace(k, sample);
+            }
+
             //Advance the reference by one symbol period of the carrier offset
             double rotatedI = referenceI * cos - referenceQ * sin;
             double rotatedQ = referenceQ * cos + referenceI * sin;
@@ -604,6 +673,29 @@ public class TetraSymbolProcessor
      */
     private void broadcast(float[] softBits)
     {
+        if(mFeedbackDecoder != null && mTraceI != null)
+        {
+            //Continuous downlink bursts follow each other, but bursts can be missing: tell the constellation display
+            //how many symbol periods are missing since the last symbol broadcast
+            double position = mSymbolBurstStart + mSamplesRemoved;
+
+            if(Double.isNaN(mLastSymbolPosition))
+            {
+                mFeedbackDecoder.broadcastSymbolGap(Float.NaN);
+            }
+            else
+            {
+                long missing = Math.round((position - mLastSymbolPosition) / mSamplesPerSymbol) - 1;
+
+                if(missing != 0)
+                {
+                    mFeedbackDecoder.broadcastSymbolGap(missing > 0 ? missing : Float.NaN);
+                }
+            }
+
+            mLastSymbolPosition = position + (mTraceI.length - 1) * mSamplesPerSymbol;
+        }
+
         for(int k = 0; k < softBits.length; k += 2)
         {
             float q = -softBits[k];
@@ -611,7 +703,15 @@ public class TetraSymbolProcessor
 
             if(mFeedbackDecoder != null)
             {
-                mFeedbackDecoder.broadcast((float)Math.atan2(q, i));
+                int symbol = k / 2;
+                float phase = (float)Math.atan2(q, i);
+                mFeedbackDecoder.broadcast(phase);
+
+                if(mTraceI != null && symbol < mTraceI.length)
+                {
+                    mFeedbackDecoder.broadcastSymbolSample(SYMBOL_MODULATION, phase, mTraceDeviation[symbol],
+                            mTraceMagnitude[symbol], mTraceI[symbol], mTraceQ[symbol]);
+                }
             }
 
             mDibitAssembler.receive(q >= 0 ? (i >= 0 ? Dibit.D00_PLUS_1 : Dibit.D01_PLUS_3) :

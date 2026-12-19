@@ -128,4 +128,14 @@ public class P25P1SymbolProcessorLSM extends P25P1SymbolProcessorC4FM
     {
         return mSynchronized;
     }
+
+    /**
+     * The demodulated samples are the phase change of differential phase modulation, and the decoder provides the
+     * complex samples for the modulation analysis display.
+     */
+    @Override
+    protected boolean isDifferentialModulation()
+    {
+        return true;
+    }
 }

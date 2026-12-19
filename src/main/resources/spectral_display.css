@@ -254,3 +254,36 @@
 {
     -fx-fill: symbol-text;
 }
+
+/* Channel modulation view colored by the spectral display theme.  ModulationView.setTheme() defines the
+   looked-up colors on the view.  Defaults match the Classic theme. */
+
+.modulation-view
+{
+    modulation-background: #000000;
+    modulation-text: #c0c0c0;
+    -fx-background-color: modulation-background;
+}
+
+.modulation-view .label
+{
+    -fx-text-fill: modulation-text;
+}
+
+/* The dark application theme colors every Text node, which would override the label text fill */
+.modulation-view .label .text
+{
+    -fx-fill: modulation-text;
+}
+
+.modulation-view .modulation-tile
+{
+    -fx-border-color: modulation-text;
+    -fx-border-width: 0.5;
+}
+
+.modulation-view .modulation-quality
+{
+    -fx-font-size: 1.6em;
+    -fx-font-weight: bold;
+}
