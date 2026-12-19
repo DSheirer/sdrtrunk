@@ -366,13 +366,14 @@ public class MutableIdentifierCollection extends IdentifierCollection implements
     }
 
     /**
-     * Removes the call target that a channel user message replaces.  When the incoming identifiers have a USER TO
-     * identifier, removes each USER TO identifier and each radio with role ANY that isn't among them, so that a
-     * previous call's target (eg a talkgroup, or a telephone interconnect call's "TEL:" and its role ANY radio) doesn't
-     * outlive the call on a channel that carries a different call next.  Identifiers that are among the incoming ones
-     * are left alone, so a repeated channel user message doesn't remove and re-add them.
+     * Removes the call target that a channel user message or a call start (eg a P25 Phase 2 MAC_PTT) replaces.  When
+     * the incoming identifiers have a USER TO identifier, removes each USER TO identifier and each radio with role ANY
+     * that isn't among them, so that a previous call's target (eg a talkgroup or supergroup, or a telephone
+     * interconnect call's "TEL:" and its role ANY radio) doesn't outlive the call on a channel that carries a different
+     * call next.  Identifiers that are among the incoming ones are left alone, so a repeated message for the same call
+     * doesn't remove and re-add them.
      *
-     * @param incoming identifiers of the channel user message, to be added to this collection after this call
+     * @param incoming identifiers of the message, to be added to this collection after this call
      */
     public void removeReplacedCallTarget(Collection<Identifier> incoming)
     {
