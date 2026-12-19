@@ -25,7 +25,9 @@ import io.github.dsheirer.module.decode.dmr.bptc.BPTC_196_96;
 import io.github.dsheirer.module.decode.dmr.message.CACH;
 import io.github.dsheirer.module.decode.dmr.message.DMRMessageFactory;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.header.DataHeader;
 import io.github.dsheirer.module.decode.dmr.message.type.DataType;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -37,11 +39,13 @@ import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.addLowRel
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.createBurst;
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.createCSBKPayload;
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.createInterleavedBPTC;
+import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.createPayload;
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.frame;
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.getBPTC;
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.getPayloadDibits;
 import static io.github.dsheirer.module.decode.dmr.DMRBurstTestUtility.toSoftSymbols;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,6 +58,9 @@ public class DMRDataMessageFactoryTest
     private static final int ERROR_COUNT = 12;
     //Soft symbol distance from the +/-3 and +/-1 decision boundary (PI/2) for low reliability symbol errors.
     private static final float LOW_RELIABILITY_MARGIN = 0.05f;
+    //Data header CRC-CCITT mask (ETSI TS 102 361-1 B.3.12)
+    private static final int DATA_HEADER_CRC_MASK = 0xCCCC;
+    private static final int PARITY_ERROR_COUNT = 24;
 
     /**
      * Finds the CSBK message in the list of messages
@@ -156,5 +163,71 @@ public class DMRDataMessageFactoryTest
         }
 
         assertEquals(5, crcFailures, "Expected to find 5 hard decision miscorrections that fail the CRC check");
+    }
+
+    /**
+     * Test: a data header whose BPTC(196,96) block can't be corrected (ERRORS_NOT_CORRECTED) is invalid, even though
+     * the uncorrected payload passes the CRC check.  Bit errors are placed only in the row and column parity bits, so
+     * the 96 payload bits (and the CRC) are intact while the BPTC decoder reports the block as uncorrectable.
+     */
+    @Test
+    void testDataHeaderWithUncorrectableBPTCIsInvalid()
+    {
+        //De-interleaved parity bit indexes: row parity (rows 0-8, columns 11-14) and column parity (rows 9-12)
+        List<Integer> parityIndexes = new ArrayList<>();
+
+        for(int row = 0; row < 13; row++)
+        {
+            for(int column = (row < 9 ? 11 : 0); column < 15; column++)
+            {
+                parityIndexes.add(BPTC_196_96.getIndex(column, row));
+            }
+        }
+
+        DMRMessageFactory factory = new DMRMessageFactory(new DMRCrcMaskManager(false));
+        int uncorrectable = 0;
+
+        for(int trial = 0; trial < 1000 && uncorrectable < 5; trial++)
+        {
+            Random random = new Random(5000 + trial);
+            CorrectedBinaryMessage bptc = createInterleavedBPTC(createPayload(random, DATA_HEADER_CRC_MASK));
+            CorrectedBinaryMessage expected = BPTC_196_96.extract(bptc);
+            Set<Integer> errors = new HashSet<>();
+
+            while(errors.size() < PARITY_ERROR_COUNT)
+            {
+                errors.add(parityIndexes.get(random.nextInt(parityIndexes.size())));
+            }
+
+            for(int error: errors)
+            {
+                bptc.flip(BPTC_196_96.BPTC_DEINTERLEAVE[error]);
+            }
+
+            //Only evaluate trials where the BPTC decoder can't correct the block and leaves the payload unchanged
+            CorrectedBinaryMessage hard = BPTC_196_96.extract(bptc);
+
+            if(hard.getCorrectedBitCount() >= 0)
+            {
+                continue;
+            }
+
+            assertEquals(expected.toString(), hard.toString(), "Trial " + trial);
+            uncorrectable++;
+
+            boolean[] burst = createBurst(bptc, COLOR_CODE, DataType.DATA_HEADER);
+            CorrectedBinaryMessage burstMessage = new CorrectedBinaryMessage(288);
+
+            for(int x = 0; x < 288; x++)
+            {
+                burstMessage.set(x, burst[x]);
+            }
+
+            IMessage message = factory.create(SYNC_PATTERN, burstMessage, null, CACH.getCACH(burstMessage), 0L, 1);
+            assertTrue(message instanceof DataHeader, "Trial " + trial + " " + message);
+            assertFalse(message.isValid(), "Trial " + trial + " " + message);
+        }
+
+        assertEquals(5, uncorrectable, "Expected to find 5 uncorrectable BPTC blocks");
     }
 }

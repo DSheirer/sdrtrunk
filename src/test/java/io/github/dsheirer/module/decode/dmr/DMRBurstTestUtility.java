@@ -207,8 +207,18 @@ public class DMRBurstTestUtility
      */
     public static BinaryMessage createCSBKPayload(Random random)
     {
+        return createPayload(random, CSBK_CRC_MASK);
+    }
+
+    /**
+     * Creates a random 96-bit payload with a valid CRC-CCITT (80 message bits and 16 CRC bits): the inverted
+     * remainder XOR the data type CRC mask.
+     * @param crcMask for the data type (ETSI TS 102 361-1 B.3.12), e.g. 0xCCCC for a data header.
+     */
+    public static BinaryMessage createPayload(Random random, int crcMask)
+    {
         BinaryMessage payload = new BinaryMessage(96);
-        int crc = CSBK_CRC_MASK ^ 0xFFFF;
+        int crc = crcMask ^ 0xFFFF;
 
         for(int x = 0; x < 80; x++)
         {
