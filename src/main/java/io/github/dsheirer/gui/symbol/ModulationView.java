@@ -48,10 +48,12 @@ import javafx.scene.text.TextAlignment;
  * decoder's own symbol instants.  The plots are relative to the carrier: the measured frequency error is removed.
  *
  * - Measurements: modulation fidelity (see ModulationMeasurement), and EVM for differential phase modulation, in large
- * type to follow while pointing an antenna, with the frequency error and symbol deviation.
+ * type to follow while pointing an antenna, with the frequency error, symbol deviation and magnitude error.
  * - Eye diagram: the deviation over two symbol periods, centered on a symbol instant.
- * - Constellation (frequency): the deviation at each symbol instant, with markers at the protocol's nominal deviation
- * for each symbol level.
+ * - Constellation (frequency): the deviation at each symbol instant across, with markers at the protocol's nominal
+ * deviation for each symbol level, and the magnitude error up and down: the signal magnitude at the symbol instant in
+ * dB from the median of the most recent symbols, from +6 dB to -20 dB.  A steady signal is a flat line through the
+ * markers; fades and multipath spread the points up and down.  Points outside the level axis aren't drawn.
  * - Distribution: a histogram of the deviation at the symbol instants, with dotted lines at the nominal deviations.
  *
  * Decoders of differential phase modulation (P25 LSM and Phase 2 H-DQPSK, TETRA) also provide the complex samples,
@@ -84,6 +86,11 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     private static final double MARKER_SIZE = 12.0;
     //Space for the symbol level labels along the bottom of the distribution
     private static final double LABEL_HEIGHT = 16.0;
+    //Level (magnitude error) axis of the frequency constellation, dB from the recent median level.  Two equal signals
+    //(ie simulcast) add to at most +6 dB but can cancel far deeper, so the axis extends further down than up.
+    private static final double LEVEL_TOP = 6.0;
+    private static final double LEVEL_BOTTOM = -20.0;
+    private static final double[] LEVEL_GRID = {6.0, 0.0, -6.0, -12.0, -20.0};
     private static final double[] LEVELS = {-3, -1, 1, 3};
     private static final double QUARTER_PI = Math.PI / 4.0;
 
@@ -94,6 +101,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     private final float[] mQueueSymbol = new float[QUEUE_SIZE];
     private final float[] mQueueGap = new float[QUEUE_SIZE];
     private final float[][] mQueueDeviation = new float[QUEUE_SIZE][TRACE_LENGTH];
+    private final float[] mQueueMagnitude = new float[QUEUE_SIZE];
     private final float[][] mQueueI = new float[QUEUE_SIZE][TRACE_LENGTH];
     private final float[][] mQueueQ = new float[QUEUE_SIZE][TRACE_LENGTH];
     private final SymbolModulation[] mQueueModulation = new SymbolModulation[QUEUE_SIZE];
@@ -109,6 +117,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     private final byte[] mSymbolLevel = new byte[SYMBOL_COUNT];
     private final float[] mSymbolI = new float[SYMBOL_COUNT];
     private final float[] mSymbolQ = new float[SYMBOL_COUNT];
+    private final float[] mSymbolMagnitude = new float[SYMBOL_COUNT];
     private int mSymbolPointer = 0;
     private int mSymbolCount = 0;
     //Trace history: deviation across two symbol periods (eye) and derotated complex samples across a symbol period
@@ -121,6 +130,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     private boolean mHasPrevious = false;
     private ModulationMeasurement.Result mMeasurement;
     private double mEvm = Double.NaN;
+    private double mMagnitudeError = Double.NaN;
 
     private boolean mDirty = false;
     private final AnimationTimer mRedrawTimer = new AnimationTimer()
@@ -290,6 +300,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         mHasPrevious = false;
         mMeasurement = null;
         mEvm = Double.NaN;
+        mMagnitudeError = Double.NaN;
     }
 
     @Override
@@ -312,22 +323,24 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     @Override
     public void modulation(SymbolModulation modulation)
     {
-        enqueue(Float.NaN, Float.NaN, null, null, null, modulation);
+        enqueue(Float.NaN, Float.NaN, null, Float.NaN, null, null, modulation);
     }
 
     @Override
-    public void receive(float symbol, float[] deviation, float[] i, float[] q)
+    public void receive(float symbol, float[] deviation, float[] magnitude, float[] i, float[] q)
     {
         if(isShowing())
         {
-            enqueue(symbol, Float.NaN, deviation, i, q, null);
+            float symbolMagnitude = magnitude != null && magnitude.length == TRACE_LENGTH ? magnitude[TRACE_POINTS] :
+                    Float.NaN;
+            enqueue(symbol, Float.NaN, deviation, symbolMagnitude, i, q, null);
         }
     }
 
     @Override
     public void gap(float symbols)
     {
-        enqueue(Float.NaN, symbols, null, null, null, null);
+        enqueue(Float.NaN, symbols, null, Float.NaN, null, null, null);
     }
 
     private static void copy(float[] source, float[] destination)
@@ -345,10 +358,12 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     /**
      * Adds an entry to the queue and flushes the queue to the JavaFX thread when full.
      */
-    private void enqueue(float symbol, float gap, float[] deviation, float[] i, float[] q, SymbolModulation modulation)
+    private void enqueue(float symbol, float gap, float[] deviation, float magnitude, float[] i, float[] q,
+                         SymbolModulation modulation)
     {
         float[] symbols = null;
         float[] gaps = null;
+        float[] magnitudes = null;
         float[][] deviations = null;
         float[][] samplesI = null;
         float[][] samplesQ = null;
@@ -361,6 +376,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
             mQueueSymbol[mQueuePointer] = symbol;
             mQueueGap[mQueuePointer] = gap;
             copy(deviation, mQueueDeviation[mQueuePointer]);
+            mQueueMagnitude[mQueuePointer] = magnitude;
             copy(i, mQueueI[mQueuePointer]);
             copy(q, mQueueQ[mQueuePointer]);
             mQueueModulation[mQueuePointer] = modulation;
@@ -372,6 +388,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
                 int count = mQueuePointer;
                 symbols = Arrays.copyOf(mQueueSymbol, count);
                 gaps = Arrays.copyOf(mQueueGap, count);
+                magnitudes = Arrays.copyOf(mQueueMagnitude, count);
                 deviations = new float[count][];
                 samplesI = new float[count][];
                 samplesQ = new float[count][];
@@ -391,12 +408,14 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
 
         if(symbols != null)
         {
-            Entries entries = new Entries(symbols, gaps, deviations, samplesI, samplesQ, modulations, generation);
+            Entries entries = new Entries(symbols, gaps, deviations, magnitudes, samplesI, samplesQ, modulations,
+                    generation);
             Platform.runLater(() -> flush(entries));
         }
     }
 
-    private record Entries(float[] symbols, float[] gaps, float[][] deviations, float[][] i, float[][] q,
+    private record Entries(float[] symbols, float[] gaps, float[][] deviations, float[] magnitudes, float[][] i,
+                           float[][] q,
                            SymbolModulation[] modulations, int generation)
     {
     }
@@ -426,7 +445,8 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
             }
             else
             {
-                add(entries.symbols()[x], entries.deviations()[x], entries.i()[x], entries.q()[x]);
+                add(entries.symbols()[x], entries.deviations()[x], entries.magnitudes()[x], entries.i()[x],
+                        entries.q()[x]);
             }
         }
 
@@ -459,8 +479,13 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
 
     /**
      * Adds a symbol to the history.  JavaFX thread only.
+     * @param symbol decided
+     * @param deviation trace
+     * @param magnitude signal magnitude at the symbol instant, or NaN
+     * @param i trace
+     * @param q trace
      */
-    void add(float symbol, float[] deviation, float[] i, float[] q)
+    void add(float symbol, float[] deviation, float magnitude, float[] i, float[] q)
     {
         if(mModulation == null)
         {
@@ -468,6 +493,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         }
 
         mSymbolDeviation[mSymbolPointer] = deviation[TRACE_POINTS];
+        mSymbolMagnitude[mSymbolPointer] = magnitude;
         mSymbolLevel[mSymbolPointer] = ModulationMeasurement.level(symbol);
         mSymbolI[mSymbolPointer] = Float.NaN;
         mSymbolQ[mSymbolPointer] = Float.NaN;
@@ -525,6 +551,15 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         mMeasurement = ModulationMeasurement.measure(mSymbolDeviation, mSymbolLevel, mSymbolCount);
         mEvm = mModulation != null && mModulation.differential() ?
                 ModulationMeasurement.evm(mSymbolI, mSymbolQ, mSymbolCount) : Double.NaN;
+        mMagnitudeError = ModulationMeasurement.magnitudeError(mSymbolMagnitude, mSymbolCount);
+    }
+
+    /**
+     * Current magnitude error percent, or NaN.  JavaFX thread only.
+     */
+    double getMagnitudeError()
+    {
+        return mMagnitudeError;
     }
 
     /**
@@ -576,22 +611,6 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
     }
 
     /**
-     * Clips a point to the radius, keeping its phase, so that points beyond the plot (for example after a level
-     * increase, before the scale follows) land on a circle at the edge rather than on the sides of a box.
-     * @param x coordinate
-     * @param y coordinate
-     * @param radius largest radius
-     * @param clipped receives the clipped x and y coordinates.
-     */
-    static void clip(double x, double y, double radius, double[] clipped)
-    {
-        double magnitude = Math.hypot(x, y);
-        double scale = magnitude > radius ? radius / magnitude : 1.0;
-        clipped[0] = x * scale;
-        clipped[1] = y * scale;
-    }
-
-    /**
      * Median magnitude of the most recent complex points at the symbol instants (SCALE_SYMBOLS), so that the I/Q scale
      * follows a level change (ie aiming an antenna) quickly.  JavaFX thread only.
      * @return median, or NaN when there are no valid points.
@@ -610,6 +629,24 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         }
 
         return getMedianMagnitude(i, q, count);
+    }
+
+    /**
+     * Median of the most recent signal magnitudes at the symbol instants (SCALE_SYMBOLS), the 0 dB reference of the
+     * frequency constellation's level axis.  JavaFX thread only.
+     * @return median, or NaN when there are no valid magnitudes.
+     */
+    private double getRecentMedianLevel()
+    {
+        int count = Math.min(SCALE_SYMBOLS, mSymbolCount);
+        float[] magnitudes = new float[count];
+
+        for(int x = 0; x < count; x++)
+        {
+            magnitudes[x] = mSymbolMagnitude[(mSymbolPointer - count + x + SYMBOL_COUNT) % SYMBOL_COUNT];
+        }
+
+        return getMedianMagnitude(magnitudes, new float[count], count);
     }
 
     /**
@@ -729,7 +766,8 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
                 if(Float.isFinite(eye[x]))
                 {
                     xs[points] = x * xScale;
-                    ys[points] = centerY - Math.clamp(eye[x] - offset, -range, range) * yScale;
+                    //Off scale beyond the canvas, which spans +/- range
+                    ys[points] = centerY - (eye[x] - offset) * yScale;
                     points++;
                 }
                 else if(points > 0)
@@ -758,12 +796,32 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         double range = getDeviationRange();
         double xScale = width / (2.0 * range);
         double centerX = width / 2.0;
-        double centerY = height / 2.0;
-        double marker = Math.min(MARKER_SIZE, height / 4.0);
+        double marker = Math.min(MARKER_SIZE, height / 8.0);
+        //Level axis from LEVEL_TOP (top) to LEVEL_BOTTOM (above the symbol level labels), with the deviation axis at 0 dB
+        double top = marker;
+        double levelScale = (height - LABEL_HEIGHT - top) / (LEVEL_TOP - LEVEL_BOTTOM);
+        double centerY = top + LEVEL_TOP * levelScale;
         drawLevelLabels(gc, width, height);
         gc.setStroke(mGridColor);
         gc.strokeLine(0, centerY, width, centerY);
-        gc.strokeLine(centerX, centerY - marker * 2, centerX, centerY + marker * 2);
+        gc.strokeLine(centerX, top, centerX, top + (LEVEL_TOP - LEVEL_BOTTOM) * levelScale);
+
+        //Level axis: dotted every 6 dB and at the bottom, labeled on the left
+        gc.setFill(mTextColor);
+        gc.setTextAlign(TextAlignment.LEFT);
+        gc.setTextBaseline(VPos.CENTER);
+
+        for(double db : LEVEL_GRID)
+        {
+            double y = centerY - db * levelScale;
+
+            if(db != 0.0)
+            {
+                dotted(gc, 0, y, width, y);
+            }
+
+            gc.fillText(String.format("%+.0f dB", db), 2, y);
+        }
 
         //Bull's-eye markers at the nominal deviation for each symbol level
         gc.setStroke(mTextColor);
@@ -775,8 +833,9 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
             gc.strokeOval(x - marker / 3, centerY - marker / 3, 2 * marker / 3, 2 * marker / 3);
         }
 
-        //Points along the frequency axis, spread vertically by age so that the density is visible
+        //Points: deviation across, magnitude error (dB from the recent median level) up and down
         double offset = getPlotOffset();
+        double reference = getRecentMedianLevel();
         int oldest = (mSymbolPointer - mSymbolCount + SYMBOL_COUNT) % SYMBOL_COUNT;
         gc.setFill(mPointColor);
 
@@ -790,10 +849,15 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
             int index = (oldest + age) % SYMBOL_COUNT;
             float deviation = mSymbolDeviation[index];
 
-            if(Float.isFinite(deviation))
+            float magnitude = mSymbolMagnitude[index];
+            double db = reference > 0.0 && Float.isFinite(magnitude) ? 20.0 * Math.log10(magnitude / reference) : 0.0;
+
+            //Points beyond the level axis or the deviation range are off scale and not drawn
+            if(Float.isFinite(deviation) && Math.abs(deviation - offset) <= range && db <= LEVEL_TOP &&
+                    db >= LEVEL_BOTTOM)
             {
-                double x = centerX + Math.clamp(deviation - offset, -range, range) * xScale;
-                double y = centerY + marker * (((index * 37) % 21) - 10) / 10.0;
+                double x = centerX + (deviation - offset) * xScale;
+                double y = centerY - db * levelScale;
                 gc.fillRect(x - POINT_SIZE / 2, y - POINT_SIZE / 2, POINT_SIZE, POINT_SIZE);
             }
         }
@@ -884,7 +948,6 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         double centerX = width / 2.0;
         double centerY = height / 2.0;
         double limit = Math.min(width, height) * 0.48;
-        double[] point = new double[2];
         gc.setStroke(mPointColor);
         gc.setGlobalAlpha(TRACE_ALPHA);
         double[] xs = new double[TRACE_LENGTH];
@@ -899,12 +962,21 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
                 float i = mTrajectoryI[trace][x];
                 float q = mTrajectoryQ[trace][x];
 
-                if(Float.isFinite(i) && Float.isFinite(q))
+                //Points beyond the plot radius are off scale: the trajectory breaks there
+                if(Float.isFinite(i) && Float.isFinite(q) && Math.hypot(i * scale, q * scale) <= limit)
                 {
-                    clip(i * scale, q * scale, limit, point);
-                    xs[points] = centerX + point[0];
-                    ys[points] = centerY - point[1];
+                    xs[points] = centerX + i * scale;
+                    ys[points] = centerY - q * scale;
                     points++;
+                }
+                else
+                {
+                    if(points > 1)
+                    {
+                        gc.strokePolyline(xs, ys, points);
+                    }
+
+                    points = 0;
                 }
             }
 
@@ -929,7 +1001,6 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         double centerX = width / 2.0;
         double centerY = height / 2.0;
         double limit = Math.min(width, height) * 0.48;
-        double[] point = new double[2];
         int oldest = (mSymbolPointer - mSymbolCount + SYMBOL_COUNT) % SYMBOL_COUNT;
         gc.setFill(mPointColor);
 
@@ -942,11 +1013,13 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
 
             int index = (oldest + age) % SYMBOL_COUNT;
 
-            if(Float.isFinite(mSymbolI[index]) && Float.isFinite(mSymbolQ[index]))
+            double x = mSymbolI[index] * scale;
+            double y = mSymbolQ[index] * scale;
+
+            //Points beyond the plot radius are off scale and not drawn
+            if(Math.hypot(x, y) <= limit)
             {
-                clip(mSymbolI[index] * scale, mSymbolQ[index] * scale, limit, point);
-                gc.fillRect(centerX + point[0] - POINT_SIZE / 2, centerY - point[1] - POINT_SIZE / 2, POINT_SIZE,
-                        POINT_SIZE);
+                gc.fillRect(centerX + x - POINT_SIZE / 2, centerY - y - POINT_SIZE / 2, POINT_SIZE, POINT_SIZE);
             }
         }
 
@@ -1026,6 +1099,7 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
         private final Label mFidelity = new Label();
         private final Label mEvmLabel = new Label();
         private final Label mEvmValue = new Label();
+        private final Label mMagnitudeErrorValue = new Label();
 
         Measurements()
         {
@@ -1041,7 +1115,8 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
             grid.addRow(1, mEvmLabel, mEvmValue);
             grid.addRow(2, new Label("Frequency Error"), mFrequencyError);
             grid.addRow(3, new Label("Symbol Deviation"), mSymbolDeviation);
-            for(Label value : new Label[]{mFidelity, mEvmValue, mFrequencyError, mSymbolDeviation})
+            grid.addRow(4, new Label("Magnitude Error"), mMagnitudeErrorValue);
+            for(Label value : new Label[]{mFidelity, mEvmValue, mFrequencyError, mSymbolDeviation, mMagnitudeErrorValue})
             {
                 value.setMinWidth(Region.USE_PREF_SIZE);
             }
@@ -1070,6 +1145,8 @@ public class ModulationView extends ChannelView implements ISymbolSampleListener
                     mModulation.outerDeviation()) : "-");
             mFidelity.setText(valid ? String.format("%.2f %%", result.fidelity()) : "-");
             mEvmValue.setText(Double.isFinite(mEvm) ? String.format("%.2f %%", mEvm) : "-");
+            mMagnitudeErrorValue.setText(Double.isFinite(mMagnitudeError) ? String.format("%.2f %%", mMagnitudeError) :
+                    "-");
         }
     }
 }

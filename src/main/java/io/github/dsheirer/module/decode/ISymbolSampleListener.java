@@ -43,11 +43,13 @@ public interface ISymbolSampleListener
      * and +/- 3PI/4.
      * @param deviation instantaneous frequency deviation through the decoder's demodulator, in Hertz, including any
      * carrier offset, with TRACE_POINTS + 1 points.  Points are NaN where the decoder doesn't provide them.
+     * @param magnitude signal magnitude ahead of the demodulator (arbitrary units), with TRACE_POINTS + 1 points.
+     * Points are NaN where the decoder doesn't provide them.
      * @param i inphase samples ahead of the demodulator, without carrier recovery, with TRACE_POINTS + 1 points, or
-     * null when the decoder doesn't provide them.
+     * null when the decoder doesn't provide them (frequency modulation).
      * @param q quadrature samples, or null.
      */
-    void receive(float symbol, float[] deviation, float[] i, float[] q);
+    void receive(float symbol, float[] deviation, float[] magnitude, float[] i, float[] q);
 
     /**
      * Notification that the next symbol doesn't immediately follow the previous symbol, for example when bursts are

@@ -90,7 +90,8 @@ public class SymbolSampleBroadcastTest
      * Symbols and their traces (a NaN symbol with null traces for a gap), modulation notifications and messages
      * recorded from a decoder.
      */
-    record Output(float[] symbols, List<Float> sampleSymbols, List<float[]> deviation, List<float[]> i,
+    record Output(float[] symbols, List<Float> sampleSymbols, List<float[]> deviation, List<float[]> magnitude,
+                  List<float[]> i,
                   List<float[]> q, List<Float> gaps, List<SymbolModulation> modulations, List<String> messages) {}
 
     /**
@@ -242,7 +243,7 @@ public class SymbolSampleBroadcastTest
         Decoder decoder = factory.get();
         List<Float> symbols = new ArrayList<>();
         Output output = new Output(null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
         decoder.decoder().setSymbolListener(symbols::add);
         decoder.decoder().setMessageListener(message -> output.messages().add(message.toString()));
         ISymbolSampleListener sampleListener = new ISymbolSampleListener()
@@ -254,11 +255,13 @@ public class SymbolSampleBroadcastTest
             }
 
             @Override
-            public void receive(float symbol, float[] deviation, float[] i, float[] q)
+            public void receive(float symbol, float[] deviation, float[] magnitude, float[] i, float[] q)
             {
                 assertEquals(TRACE_POINTS + 1, deviation.length);
+                assertEquals(TRACE_POINTS + 1, magnitude.length);
                 output.sampleSymbols().add(symbol);
                 output.deviation().add(copy(deviation));
+                output.magnitude().add(copy(magnitude));
                 output.i().add(copy(i));
                 output.q().add(copy(q));
                 output.gaps().add(Float.NaN);
@@ -269,6 +272,7 @@ public class SymbolSampleBroadcastTest
             {
                 output.sampleSymbols().add(Float.NaN);
                 output.deviation().add(null);
+                output.magnitude().add(null);
                 output.i().add(null);
                 output.q().add(null);
                 output.gaps().add(missing);
@@ -320,7 +324,8 @@ public class SymbolSampleBroadcastTest
             symbolArray[x] = symbols.get(x);
         }
 
-        return new Output(symbolArray, output.sampleSymbols(), output.deviation(), output.i(), output.q(),
+        return new Output(symbolArray, output.sampleSymbols(), output.deviation(), output.magnitude(), output.i(),
+                output.q(),
                 output.gaps(), output.modulations(), output.messages());
     }
 
@@ -347,6 +352,11 @@ public class SymbolSampleBroadcastTest
                 {
                     traces++;
                     assertEquals(differential, with.i().get(x) != null, c.label() + ": complex samples");
+
+                    if(x > SETTLE_SYMBOLS)
+                    {
+                        assertTrue(with.magnitude().get(x)[TRACE_POINTS] > 0.0f, c.label() + ": signal magnitude");
+                    }
                 }
             }
 
@@ -474,6 +484,15 @@ public class SymbolSampleBroadcastTest
      */
     private static float[][] p25c4fm(double sampleRate)
     {
+        return p25c4fm(sampleRate, 0.0);
+    }
+
+    /**
+     * P25 C4FM as p25c4fm(double), with amplitude modulation that follows the frequency: magnitude 1 + am * level / 3,
+     * so the magnitude at each symbol instant identifies the symbol.
+     */
+    private static float[][] p25c4fm(double sampleRate, double am)
+    {
         List<Dibit> dibits = P25P1ChannelFilterTest.getDibits(21);
         double[] levels = new double[dibits.size()];
 
@@ -532,8 +551,9 @@ public class SymbolSampleBroadcastTest
             }
 
             phase += 2.0 * Math.PI * frequency * 600.0 / sampleRate;
-            i[n] = (float)Math.cos(phase);
-            q[n] = (float)Math.sin(phase);
+            double magnitude = 1.0 + am * frequency / 3.0;
+            i[n] = (float)(magnitude * Math.cos(phase));
+            q[n] = (float)(magnitude * Math.sin(phase));
         }
 
         return new float[][]{i, q};
@@ -569,6 +589,60 @@ public class SymbolSampleBroadcastTest
             })));
     }
 
+    /**
+     * The signal magnitude from an FM decoder is at the decoder's symbol instants (delayed across the FM demodulator
+     * and receive filter): with amplitude modulation that follows the frequency (about 10% per level), the magnitude at
+     * each decided symbol instant tracks the decided level.  The differential decoders take the magnitude from the
+     * complex samples, which complexSamplesAreAtTheDecoderSymbolInstants() covers.
+     */
+    @TestFactory
+    public Stream<DynamicTest> magnitudeIsAtTheDecoderSymbolInstants()
+    {
+        float[][] signal = p25c4fm(SAMPLE_RATE, 0.3);
+        return Stream.of(
+            new Case("P25 C4FM decoder", SymbolSampleBroadcastTest::c4fm, signal)
+        ).map(c -> DynamicTest.dynamicTest(c.label(), () -> {
+            Output output = run(c, c.signal());
+            double sumLevel = 0, sumMagnitude = 0, sumLevelMagnitude = 0, sumLevel2 = 0, sumMagnitude2 = 0;
+            List<Float> magnitudes = new ArrayList<>();
+            int n = 0;
+
+            for(int x = SETTLE_SYMBOLS; x < output.magnitude().size(); x++)
+            {
+                if(output.magnitude().get(x) != null)
+                {
+                    double level = ModulationMeasurement.level(output.sampleSymbols().get(x));
+                    double magnitude = output.magnitude().get(x)[TRACE_POINTS];
+                    sumLevel += level;
+                    sumMagnitude += magnitude;
+                    sumLevelMagnitude += level * magnitude;
+                    sumLevel2 += level * level;
+                    sumMagnitude2 += magnitude * magnitude;
+                    magnitudes.add((float)magnitude);
+                    n++;
+                }
+            }
+
+            double covariance = sumLevelMagnitude / n - sumLevel / n * sumMagnitude / n;
+            double correlation = covariance / Math.sqrt((sumLevel2 / n - Math.pow(sumLevel / n, 2)) *
+                    (sumMagnitude2 / n - Math.pow(sumMagnitude / n, 2)));
+            float[] magnitudeArray = new float[magnitudes.size()];
+
+            for(int x = 0; x < magnitudeArray.length; x++)
+            {
+                magnitudeArray[x] = magnitudes.get(x);
+            }
+
+            //Levels +/-1 and +/-3 at about 10% per level: RMS about sqrt(5) * 10% = 22.4%
+            double magnitudeError = ModulationMeasurement.magnitudeError(magnitudeArray, magnitudeArray.length);
+            System.out.printf("%s: magnitude to level correlation %.3f, magnitude error %.1f%%, %d symbols%n",
+                    c.label(), correlation, magnitudeError, n);
+            assertTrue(n > 1000, c.label() + ": symbols " + n);
+            assertTrue(correlation > 0.97, c.label() + ": magnitude to level correlation " + correlation);
+            assertEquals(22.4, magnitudeError, 4.0, c.label() + ": magnitude error");
+        }));
+    }
+
     @Test
     public void modulationIsSentBeforeTheFirstSymbolAndOnChange()
     {
@@ -584,7 +658,7 @@ public class SymbolSampleBroadcastTest
             }
 
             @Override
-            public void receive(float symbol, float[] deviation, float[] i, float[] q)
+            public void receive(float symbol, float[] deviation, float[] magnitude, float[] i, float[] q)
             {
                 events.add(symbol);
             }
@@ -594,17 +668,17 @@ public class SymbolSampleBroadcastTest
         float[] trace = new float[TRACE_POINTS + 1];
         assertFalse(decoder.hasSymbolSampleListener());
         decoder.setSymbolListener(symbols::add);
-        decoder.broadcastSymbolSample(p25, 0.5f, trace, null, null);
+        decoder.broadcastSymbolSample(p25, 0.5f, trace, trace, null, null);
         decoder.setSymbolSampleListener(listener);
         assertTrue(decoder.hasSymbolSampleListener());
         decoder.broadcast(1.0f);
-        decoder.broadcastSymbolSample(p25, 1.0f, trace, null, null);
-        decoder.broadcastSymbolSample(p25, 2.0f, trace, trace, trace);
-        decoder.broadcastSymbolSample(p2, 3.0f, trace, trace, trace);
+        decoder.broadcastSymbolSample(p25, 1.0f, trace, trace, null, null);
+        decoder.broadcastSymbolSample(p25, 2.0f, trace, trace, trace, trace);
+        decoder.broadcastSymbolSample(p2, 3.0f, trace, trace, trace, trace);
         decoder.removeSymbolSampleListener();
-        decoder.broadcastSymbolSample(p2, 4.0f, trace, null, null);
+        decoder.broadcastSymbolSample(p2, 4.0f, trace, trace, null, null);
         decoder.setSymbolSampleListener(listener);
-        decoder.broadcastSymbolSample(p2, 5.0f, trace, null, null);
+        decoder.broadcastSymbolSample(p2, 5.0f, trace, trace, null, null);
         assertEquals(List.of(p25, 1.0f, 2.0f, p2, 3.0f, p2, 5.0f), events);
         assertEquals(List.of(1.0f), symbols, "Only broadcast() sends to the symbol listener");
         decoder.removeSymbolSampleListener();

@@ -76,6 +76,7 @@ public class TetraSymbolProcessor
     private float[][] mTraceDeviation;
     private float[][] mTraceI;
     private float[][] mTraceQ;
+    private float[][] mTraceMagnitude;
     private double mSymbolBurstStart;
     //Samples removed from the start of the sample buffer since construction, and the absolute sample position of the
     //last symbol broadcast, so that the display can advance its carrier phase across missing bursts
@@ -584,6 +585,7 @@ public class TetraSymbolProcessor
             float previousQ = interpolateTrace(mQ, point - mSamplesPerSymbol);
             mTraceI[symbol][x] = i;
             mTraceQ[symbol][x] = q;
+            mTraceMagnitude[symbol][x] = (float)Math.sqrt(i * i + q * q);
             mTraceDeviation[symbol][x] = (float)(Math.atan2(q * previousI - i * previousQ, i * previousI + q * previousQ) *
                     hertz);
         }
@@ -611,6 +613,7 @@ public class TetraSymbolProcessor
         mTraceDeviation = samples ? new float[symbols][traceLength] : null;
         mTraceI = samples ? new float[symbols][traceLength] : null;
         mTraceQ = samples ? new float[symbols][traceLength] : null;
+        mTraceMagnitude = samples ? new float[symbols][traceLength] : null;
         mSymbolBurstStart = burstStart;
         double cos = Math.cos(offset);
         double sin = Math.sin(offset);
@@ -707,7 +710,7 @@ public class TetraSymbolProcessor
                 if(mTraceI != null && symbol < mTraceI.length)
                 {
                     mFeedbackDecoder.broadcastSymbolSample(SYMBOL_MODULATION, phase, mTraceDeviation[symbol],
-                            mTraceI[symbol], mTraceQ[symbol]);
+                            mTraceMagnitude[symbol], mTraceI[symbol], mTraceQ[symbol]);
                 }
             }
 

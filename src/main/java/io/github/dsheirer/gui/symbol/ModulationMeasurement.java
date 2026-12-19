@@ -30,6 +30,9 @@ package io.github.dsheirer.gui.symbol;
  * - Modulation fidelity: the RMS difference between each symbol's deviation and the fitted deviation for its level,
  * as a percentage of the symbol deviation.
  *
+ * Magnitude error is the RMS variation of the signal magnitude at the symbol instants, relative to the mean, as a
+ * percentage: zero for a steady constant envelope signal.
+ *
  * EVM (error vector magnitude) applies to the derotated complex samples of differential phase modulation: the RMS
  * distance from the nearest of the eight positions, relative to the RMS magnitude, as a percentage.
  */
@@ -155,6 +158,47 @@ public class ModulationMeasurement
         }
 
         return 100.0 * Math.sqrt(sumErrors / used);
+    }
+
+    /**
+     * Magnitude error: the RMS difference of the signal magnitudes at the symbol instants from their mean, relative to
+     * the mean, as a percentage.
+     * @param magnitudes at the symbol instants, NaN values are skipped
+     * @param count of values to use, from the start of the array.
+     * @return magnitude error percent, or NaN when there aren't enough magnitudes.
+     */
+    public static double magnitudeError(float[] magnitudes, int count)
+    {
+        double sum = 0.0;
+        int used = 0;
+
+        for(int x = 0; x < count; x++)
+        {
+            if(Float.isFinite(magnitudes[x]))
+            {
+                sum += magnitudes[x];
+                used++;
+            }
+        }
+
+        if(used < MIN_SYMBOLS || !(sum > 0.0))
+        {
+            return Double.NaN;
+        }
+
+        double mean = sum / used;
+        double sumSquares = 0.0;
+
+        for(int x = 0; x < count; x++)
+        {
+            if(Float.isFinite(magnitudes[x]))
+            {
+                double error = magnitudes[x] / mean - 1.0;
+                sumSquares += error * error;
+            }
+        }
+
+        return 100.0 * Math.sqrt(sumSquares / used);
     }
 
     /**

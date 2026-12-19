@@ -43,19 +43,6 @@ public class ModulationViewTest
     }
 
     @Test
-    public void pointsAreClippedToTheRadiusKeepingTheirPhase()
-    {
-        double[] clipped = new double[2];
-        //Inside the radius: unchanged
-        ModulationView.clip(3.0, -4.0, 10.0, clipped);
-        assertArrayEquals(new double[]{3.0, -4.0}, clipped, 1e-12);
-        //Beyond the radius on a diagonal: on the circle, not at the corner of a box
-        ModulationView.clip(30.0, -40.0, 10.0, clipped);
-        assertArrayEquals(new double[]{6.0, -8.0}, clipped, 1e-12);
-        assertEquals(10.0, Math.hypot(clipped[0], clipped[1]), 1e-12);
-    }
-
-    @Test
     public void histogramSkipsValuesOutsideTheRange()
     {
         float[] values = {-2700f, -1800f, -600f, -599f, 600f, 1800f, 2699f, 2700f, Float.NaN};

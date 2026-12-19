@@ -127,6 +127,27 @@ public class ModulationMeasurementTest
     }
 
     @Test
+    public void magnitudeError()
+    {
+        float[] magnitudes = new float[1000];
+
+        for(int x = 0; x < magnitudes.length; x++)
+        {
+            //Alternating 10% above and below the mean, at any scale
+            magnitudes[x] = x % 2 == 0 ? 2.2f : 1.8f;
+        }
+
+        assertEquals(10.0, ModulationMeasurement.magnitudeError(magnitudes, magnitudes.length), 1e-3);
+        magnitudes[0] = Float.NaN;
+        magnitudes[1] = Float.NaN;
+        assertEquals(10.0, ModulationMeasurement.magnitudeError(magnitudes, magnitudes.length), 1e-3,
+                "Missing magnitudes skipped");
+        java.util.Arrays.fill(magnitudes, 0.5f);
+        assertEquals(0.0, ModulationMeasurement.magnitudeError(magnitudes, magnitudes.length), 1e-6, "Steady");
+        assertTrue(Double.isNaN(ModulationMeasurement.magnitudeError(magnitudes, 5)), "Too few");
+    }
+
+    @Test
     public void errorVectorMagnitude()
     {
         int count = 800;

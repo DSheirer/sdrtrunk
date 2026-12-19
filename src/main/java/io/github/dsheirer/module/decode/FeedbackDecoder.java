@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode;
 
 import io.github.dsheirer.sample.Listener;
+import java.util.Arrays;
 import io.github.dsheirer.source.ISourceEventProvider;
 import io.github.dsheirer.source.SourceEvent;
 
@@ -37,6 +38,11 @@ public abstract class FeedbackDecoder extends PrimaryDecoder implements ISourceE
     //removed so that a re-registered listener receives the modulation again
     private volatile boolean mModulationSent = false;
     private SymbolModulation mModulation;
+    //Signal magnitude delay for the modulation analysis display (decoder thread only): samples of delay, the magnitude
+    //history carried across sample buffers, and whether the history follows the previous buffer
+    private double mMagnitudeDelay = 0.0;
+    private float[] mMagnitudeHistory = new float[0];
+    private boolean mMagnitudeActive = false;
     private double mSampleRate;
 
     /**
@@ -157,6 +163,69 @@ public abstract class FeedbackDecoder extends PrimaryDecoder implements ISourceE
     }
 
     /**
+     * Sets the delay that aligns the signal magnitude, ahead of an FM demodulator, with the demodulated samples: half
+     * a sample for the demodulator (the phase change between consecutive samples) plus the receive filter's
+     * (taps - 1) / 2, which is taps / 2.  Decoder thread only.
+     * @param receiveFilterTaps number of taps in the receive (pulse shaping) filter after the demodulator.
+     */
+    protected void setSymbolMagnitudeDelay(int receiveFilterTaps)
+    {
+        mMagnitudeDelay = receiveFilterTaps / 2.0;
+        mMagnitudeActive = false;
+    }
+
+    /**
+     * Signal magnitude for the modulation analysis display, aligned with the demodulated samples (see
+     * setSymbolMagnitudeDelay()), provided only while a symbol sample listener is registered.  The magnitude is
+     * delayed rather than the complex samples, since interpolating the complex samples of an FM signal between samples
+     * reduces their magnitude with the phase change.  Display only: it does not affect decoding.  Decoder thread only.
+     * @param i inphase samples ahead of the demodulator
+     * @param q quadrature samples ahead of the demodulator
+     * @return delayed magnitudes, or null when there is no listener.
+     */
+    protected float[] getSymbolMagnitudes(float[] i, float[] q)
+    {
+        if(mSymbolSampleListener == null)
+        {
+            mMagnitudeActive = false;
+            return null;
+        }
+
+        int whole = (int)Math.floor(mMagnitudeDelay);
+        double fraction = mMagnitudeDelay - whole;
+        int historyLength = whole + 1;
+
+        if(!mMagnitudeActive || mMagnitudeHistory.length != historyLength)
+        {
+            //Don't reuse magnitudes from before the listener was (re)registered
+            mMagnitudeHistory = new float[historyLength];
+            Arrays.fill(mMagnitudeHistory, Float.NaN);
+            mMagnitudeActive = true;
+        }
+
+        //Magnitudes of the history followed by this buffer
+        float[] magnitudes = new float[historyLength + i.length];
+        System.arraycopy(mMagnitudeHistory, 0, magnitudes, 0, historyLength);
+
+        for(int x = 0; x < i.length; x++)
+        {
+            magnitudes[historyLength + x] = (float)Math.sqrt(i[x] * i[x] + q[x] * q[x]);
+        }
+
+        //Output n is the magnitude at n - delay: between buffer positions n + historyLength - whole - 1 and the next
+        float[] delayed = new float[i.length];
+
+        for(int x = 0; x < i.length; x++)
+        {
+            int index = x + historyLength - whole - 1;
+            delayed[x] = (float)(magnitudes[index + 1] + (magnitudes[index] - magnitudes[index + 1]) * fraction);
+        }
+
+        System.arraycopy(magnitudes, magnitudes.length - historyLength, mMagnitudeHistory, 0, historyLength);
+        return delayed;
+    }
+
+    /**
      * Broadcasts the demodulated symbol to a symbol listener.
      * @param symbol in range 0 to +/- PI radians
      */
@@ -176,10 +245,12 @@ public abstract class FeedbackDecoder extends PrimaryDecoder implements ISourceE
      * @param modulation parameters of the symbols
      * @param symbol in range 0 to +/- PI radians
      * @param deviation trace in Hertz
+     * @param magnitude trace
      * @param i trace, or null
      * @param q trace, or null
      */
-    public void broadcastSymbolSample(SymbolModulation modulation, float symbol, float[] deviation, float[] i, float[] q)
+    public void broadcastSymbolSample(SymbolModulation modulation, float symbol, float[] deviation, float[] magnitude,
+                                      float[] i, float[] q)
     {
         ISymbolSampleListener sampleListener = mSymbolSampleListener;
 
@@ -192,7 +263,7 @@ public abstract class FeedbackDecoder extends PrimaryDecoder implements ISourceE
                 sampleListener.modulation(modulation);
             }
 
-            sampleListener.receive(symbol, deviation, i, q);
+            sampleListener.receive(symbol, deviation, magnitude, i, q);
         }
     }
 
