@@ -45,7 +45,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Following a call onto another carrier: the control channel's D-SETUP carries a channel allocation to timeslot 3 of
  * another carrier, the traffic channel manager starts a traffic channel for the carrier, and the traffic channel's
- * decoder states identify the call from the usage marker and update the call event of the control channel.
+ * decoder states identify the call from the usage marker and update the call event of the control channel.  The
+ * allocation is followed when it is in the MAC-END of a fragmented D-SETUP too, unless the TM-SDU is encrypted.
  */
 public class TetraTrafficChannelManagerTest
 {
@@ -114,6 +115,85 @@ public class TetraTrafficChannelManagerTest
         }
 
         return modulator;
+    }
+
+    /**
+     * Control channel: a group call D-SETUP on timeslot 2 split across a MAC-RESOURCE in frame 1 and a MAC-END in
+     * frame 2 that carries the channel allocation of timeslot 3 on the traffic carrier
+     * @param encryptionMode of the MAC-RESOURCE
+     * @param sdu TM-SDU: the LLC PDU carrying the D-SETUP
+     */
+    private static TetraModulator fragmentedControlChannel(int encryptionMode, String sdu)
+    {
+        return fragmentedControlChannel(encryptionMode, sdu, false);
+    }
+
+    /**
+     * Control channel with a fragmented group call D-SETUP on timeslot 2
+     * @param encryptionMode of the MAC-RESOURCE
+     * @param sdu TM-SDU: the LLC PDU carrying the D-SETUP
+     * @param failedBlock to send a timeslot 2 block that fails to decode in frame 2, between the MAC-RESOURCE in
+     * frame 1 and the MAC-END in frame 3
+     */
+    private static TetraModulator fragmentedControlChannel(int encryptionMode, String sdu, boolean failedBlock)
+    {
+        String allocation = new TetraBits().add(0, 2).add(0b0010, 4).add(3, 2).add(0, 1).add(0, 1)
+            .add(TRAFFIC_CARRIER, 12).add(0, 1).add(1, 2).toString();
+        String resource = TetraBits.macResourceFragmentStart(GSSI, USAGE_MARKER, encryptionMode, sdu.substring(0, 40),
+            268);
+        String end = TetraBits.macEnd(allocation, sdu.substring(40), 268);
+        TetraModulator modulator = new TetraModulator();
+
+        for(int frame = 1; frame <= 8; frame++)
+        {
+            modulator.synchronizationBurst(sync(frame), sysinfo(), COMMON_CONTROL, SCRAMBLING);
+
+            if(failedBlock && frame == 2)
+            {
+                //Scrambled with another colour code, so neither the access assignment nor the block decodes
+                modulator.normalBurst(resource, COMMON_CONTROL, TetraScrambler.extendedColourCode(302, 168, 27));
+            }
+            else if(frame == 1 || frame == (failedBlock ? 3 : 2))
+            {
+                modulator.normalBurst(frame == 1 ? resource : end, COMMON_CONTROL, SCRAMBLING);
+            }
+            else
+            {
+                modulator.normalBurst(sysinfo(), sysinfo(), COMMON_CONTROL, SCRAMBLING);
+            }
+
+            modulator.normalBurst(sysinfo(), sysinfo(), COMMON_CONTROL, SCRAMBLING);
+            modulator.normalBurst(sysinfo(), sysinfo(), COMMON_CONTROL, SCRAMBLING);
+        }
+
+        return modulator;
+    }
+
+    /**
+     * Layer 3 D-SETUP of a group speech call from the ISSI
+     */
+    private static String setup()
+    {
+        return new TetraBits().add(2, 3).add(7, 5).add(99, 14).add(3, 4).add(0, 2).add(0x04, 8)
+            .add(1, 2).add(0, 1).add(0, 4).add(1, 1).add(0, 2).add(1, 1).add(1, 2).add(ISSI, 24).add(0, 1).toString();
+    }
+
+    /**
+     * BL-UDATA carrying the D-SETUP
+     */
+    private static String basicLink()
+    {
+        return new TetraBits().add(2, 4).add(setup()).toString();
+    }
+
+    /**
+     * BL-UDATA with a frame check sequence carrying the D-SETUP
+     * @param error to invert a bit of the first fragment, as when it's the start of another TM-SDU
+     */
+    private static String basicLinkWithFcs(boolean error)
+    {
+        String sdu = setup() + TetraBits.fcs(setup());
+        return new TetraBits().add(6, 4).add(error ? TetraBits.flip(sdu, 20) : sdu).toString();
     }
 
     /**
@@ -236,6 +316,108 @@ public class TetraTrafficChannelManagerTest
         //The traffic channel opens the audio squelch for the timeslot and never claims to be a control channel
         assertTrue(states.contains(State.CALL), states.toString());
         assertFalse(states.contains(State.CONTROL), states.toString());
+    }
+
+    /**
+     * Runs the control channel signal with a traffic channel manager
+     * @return traffic channel start requests
+     */
+    private static List<ChannelStartProcessingRequest> runControl(TetraModulator modulator,
+                                                                  Set<IDecodeEvent> controlEvents,
+                                                                  Set<IDecodeEvent> managerEvents)
+    {
+        Channel control = new Channel("Control", Channel.ChannelType.STANDARD);
+        control.setDecodeConfiguration(new DecodeConfigTetra());
+        TetraTrafficChannelManager manager = new TetraTrafficChannelManager(control);
+        EventBus eventBus = new EventBus();
+        StartRequestCollector collector = new StartRequestCollector();
+        eventBus.register(collector);
+        manager.setInterModuleEventBus(eventBus);
+        manager.addDecodeEventListener(managerEvents::add);
+        run(modulator, control, manager, controlEvents, new ArrayList<>(), null);
+        return collector.mRequests;
+    }
+
+    @Test
+    void channelAllocationInMacEndIsFollowed()
+    {
+        assertFollowed(fragmentedControlChannel(0, basicLink()));
+    }
+
+    @Test
+    void channelAllocationInMacEndIsFollowedWhenFrameCheckSequencePasses()
+    {
+        assertFollowed(fragmentedControlChannel(0, basicLinkWithFcs(false)));
+    }
+
+    @Test
+    void channelAllocationInMacEndIsNotFollowedWhenFrameCheckSequenceFails()
+    {
+        Set<IDecodeEvent> controlEvents = new LinkedHashSet<>();
+        Set<IDecodeEvent> managerEvents = new LinkedHashSet<>();
+        List<ChannelStartProcessingRequest> requests = runControl(fragmentedControlChannel(0, basicLinkWithFcs(true)),
+            controlEvents, managerEvents);
+
+        assertTrue(requests.isEmpty(), requests.toString());
+        //Neither a call event nor a CHANNEL ALLOCATION event
+        assertTrue(managerEvents.isEmpty(), managerEvents.toString());
+        assertFalse(controlEvents.stream().anyMatch(event -> event.getEventType() == DecodeEventType.CALL_GROUP ||
+            event.getEventType() == DecodeEventType.NOTIFICATION), controlEvents.toString());
+    }
+
+    @Test
+    void channelAllocationInMacEndIsNotFollowedAfterFailedBlock()
+    {
+        Set<IDecodeEvent> controlEvents = new LinkedHashSet<>();
+        Set<IDecodeEvent> managerEvents = new LinkedHashSet<>();
+        List<ChannelStartProcessingRequest> requests = runControl(fragmentedControlChannel(0, basicLink(), true),
+            controlEvents, managerEvents);
+
+        //The partial TM-SDU is discarded, so the MAC-END has no address and the D-SETUP isn't reassembled
+        assertTrue(requests.isEmpty(), requests.toString());
+        assertTrue(managerEvents.isEmpty(), managerEvents.toString());
+        assertFalse(controlEvents.stream().anyMatch(event -> event.getEventType() == DecodeEventType.CALL_GROUP),
+            controlEvents.toString());
+    }
+
+    /**
+     * Asserts that the control channel's channel allocation for the GSSI call from the ISSI is followed
+     */
+    private static void assertFollowed(TetraModulator modulator)
+    {
+        Set<IDecodeEvent> controlEvents = new LinkedHashSet<>();
+        Set<IDecodeEvent> managerEvents = new LinkedHashSet<>();
+        List<ChannelStartProcessingRequest> requests = runControl(modulator, controlEvents, managerEvents);
+
+        assertEquals(1, requests.size(), "traffic channel start requests: " + controlEvents);
+        ChannelStartProcessingRequest request = requests.getFirst();
+        assertTrue(request.getChannel().isTrafficChannel());
+        TetraChannel carrier = (TetraChannel)request.getChannelDescriptor();
+        assertEquals(TRAFFIC_CARRIER, carrier.carrier());
+        assertEquals(TRAFFIC_FREQUENCY, carrier.getDownlinkFrequency());
+        assertEquals(3, request.getIdentifierCollection().getTimeslot());
+        assertFalse(controlEvents.stream().anyMatch(event -> event.getEventType() == DecodeEventType.CALL_GROUP),
+            controlEvents.toString());
+        assertEquals(1, managerEvents.size(), "call event from the channel allocation");
+        DecodeEvent call = (DecodeEvent)managerEvents.iterator().next();
+        assertEquals(DecodeEventType.CALL_GROUP, call.getEventType());
+        List<Identifier> identifiers = call.getIdentifierCollection().getIdentifiers();
+        assertTrue(identifiers.stream().anyMatch(id -> id instanceof TetraTalkgroupIdentifier tg &&
+            tg.getValue() == GSSI), identifiers.toString());
+        assertTrue(identifiers.stream().anyMatch(id -> id instanceof TetraRadioIdentifier radio &&
+            radio.getValue() == ISSI && radio.getRole() == Role.FROM), identifiers.toString());
+    }
+
+    @Test
+    void encryptedChannelAllocationInMacEndIsNotFollowed()
+    {
+        Set<IDecodeEvent> controlEvents = new LinkedHashSet<>();
+        Set<IDecodeEvent> managerEvents = new LinkedHashSet<>();
+        List<ChannelStartProcessingRequest> requests = runControl(fragmentedControlChannel(1, basicLink()),
+            controlEvents, managerEvents);
+
+        assertTrue(requests.isEmpty(), requests.toString());
+        assertTrue(managerEvents.isEmpty(), managerEvents.toString());
     }
 
     @Test
