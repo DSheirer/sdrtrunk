@@ -27,6 +27,10 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRele
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupAddCommand;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupDeleteCommand;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
 import io.github.dsheirer.module.decode.p25.reference.ExtendedFunction;
 import java.util.List;
@@ -38,7 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 /**
  * JUnit tests for MAC structure lengths, which the factory uses to find the second and third structures in a PDU.
  * Lengths per TIA-102.BBAD-A Table 4 (outbound): unit to unit answer request abbreviated 8 and extended 12 octets,
- * telephone interconnect answer request 9 octets.
+ * telephone interconnect answer request 9 octets.  Motorola group regroup add and delete commands are variable
+ * length, set by their length octet to 5 + (number of WGIDs * 2) per 3.92 and 3.93.
  */
 public class MacMessageFactoryTest
 {
@@ -149,5 +154,32 @@ public class MacMessageFactoryTest
             assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
         APCO25Talkgroup supergroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
         assertEquals(300, supergroup.getValue());
+    }
+
+    @Test
+    public void motorolaGroupRegroupAddCommandLengthComesFromItsLengthOctet()
+    {
+        //Opcode 0x81, MFID 0x90, length 9, supergroup 300, WGIDs 1000 and 2000
+        List<MacMessage> messages = decode(new int[]{0x81, 0x90, 0x09, 0x01, 0x2C, 0x03, 0xE8, 0x07, 0xD0});
+        MotorolaGroupRegroupAddCommand command =
+            assertInstanceOf(MotorolaGroupRegroupAddCommand.class, messages.get(0).getMacStructure());
+        assertEquals(300, command.getPatchGroup().getValue().getPatchGroup().getValue());
+        List<Integer> added = command.getPatchGroup().getValue().getPatchedTalkgroupIdentifiers().stream()
+            .map(TalkgroupIdentifier::getValue).toList();
+        assertEquals(List.of(1000, 2000), added);
+        assertReleaseFollows(messages);
+    }
+
+    @Test
+    public void motorolaGroupRegroupDeleteCommandLengthComesFromItsLengthOctet()
+    {
+        //Opcode 0x89, MFID 0x90, length 7, supergroup 300, WGID 1000
+        List<MacMessage> messages = decode(new int[]{0x89, 0x90, 0x07, 0x01, 0x2C, 0x03, 0xE8});
+        MotorolaGroupRegroupDeleteCommand command =
+            assertInstanceOf(MotorolaGroupRegroupDeleteCommand.class, messages.get(0).getMacStructure());
+        assertEquals(300, command.getPatchGroup().getValue().getPatchGroup().getValue());
+        List<Object> deleted = command.getDeletedTalkgroups().stream().map(Identifier::getValue).toList();
+        assertEquals(List.of(1000), deleted);
+        assertReleaseFollows(messages);
     }
 }
