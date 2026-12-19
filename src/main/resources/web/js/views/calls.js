@@ -167,8 +167,9 @@ export function mount(container, toast, me) {
     el('select', {name}, el('option', {value: '', text: 'Any'}),
       ...values.map((value) => el('option', {value, text: value, selected: state.filters[name] === value}))));
   const form = el('form', {class: 'filters'},
-    field('to', 'To', {placeholder: 'talkgroup or radio'}),
-    field('from', 'From', {placeholder: 'radio'}),
+    field('to', 'To', {placeholder: 'ID or alias'}),
+    field('from', 'From', {placeholder: 'radio or alias'}),
+    field('talkerAlias', 'Talker alias'),
     field('system', 'System'),
     choice('protocol', 'Protocol', PROTOCOLS),
     choice('type', 'Type', TYPES),

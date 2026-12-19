@@ -49,6 +49,7 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     private int mTrafficChannelPoolSize = TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT;
     private AnalogDeemphasis mAnalogDeemphasis = ANALOG_DEEMPHASIS_DEFAULT;
     private int mSite = SITE_ANY;
+    private boolean mDigitalVoice;
 
     /**
      * Constructs an instance
@@ -165,6 +166,23 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     }
 
     /**
+     * Indicates if this is the configuration of a traffic channel for a digital voice call, which is P25 Phase 1
+     * (IMBE) voice.  The traffic channel manager sets this from the channel grant.  It is not a setting and is not
+     * saved.
+     */
+    @JsonIgnore
+    public boolean isDigitalVoice()
+    {
+        return mDigitalVoice;
+    }
+
+    @JsonIgnore
+    public void setDigitalVoice(boolean digitalVoice)
+    {
+        mDigitalVoice = digitalVoice;
+    }
+
+    /**
      * Channel specification, without a channel filter (ChannelSpecification.getChannelFilter()), so a source that
      * filters each channel delivers this one unflagged and the decoder applies its own baseband filter.  The decoder's
      * automatic frequency control removes the carrier offset ahead of that filter, tracking up to 7 kHz, so a filter
@@ -174,6 +192,13 @@ public class DecodeConfigMotorolaTypeII extends DecodeConfiguration
     @Override
     public ChannelSpecification getChannelSpecification()
     {
+        if(mDigitalVoice)
+        {
+            //Same rates as a P25 Phase 1 channel.  No channel filter is offered here either, so the P25 decoder
+            //applies its own baseband filter.
+            return new ChannelSpecification(24000.0, 12500, 5750.0, 6500.0);
+        }
+
         return new ChannelSpecification(25000.0, 12500, 6000.0, 7000.0);
     }
 }

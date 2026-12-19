@@ -28,6 +28,7 @@ import io.github.dsheirer.record.RecorderFactory;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
 import io.github.dsheirer.sample.complex.ComplexSamples;
+import io.github.dsheirer.source.wave.IQSampleFormat;
 import io.github.dsheirer.web.playlist.PlaylistJson;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -42,6 +43,7 @@ import javax.sound.sampled.AudioSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -77,13 +79,13 @@ class ComplexSamplesWaveRecorderTest
                     }
 
                     //The 10 ms trigger completes the 100 ms ring. The fourth low block counts toward hang.
-                    assertSamples(files.get(0), rate, samples, 110 * ms, 485 * ms);
-                    assertSamples(files.get(1), rate, samples, 580 * ms, samples.length());
+                    assertSamples(files.get(0), rate, format, samples, 110 * ms, 485 * ms);
+                    assertSamples(files.get(1), rate, format, samples, 580 * ms, samples.length());
                 }
 
                 List<Path> continuous = record(samples, rate, format, true, null);
                 assertEquals(1, continuous.size());
-                assertSamples(continuous.get(0), rate, samples, 0, samples.length());
+                assertSamples(continuous.get(0), rate, format, samples, 0, samples.length());
             }
         }
     }
@@ -97,7 +99,7 @@ class ComplexSamplesWaveRecorderTest
         {
             Path path = format == BasebandRecordFormat.WAVE ?
                 RecorderFactory.getWaveRecordingPath(directory, "20261215_120000", 123000000, "Test") :
-                directory.resolve(paths.size() + ".iq");
+                directory.resolve(paths.size() + format.getExtension());
             paths.add(path);
             return path;
         }, threshold, 12500);
@@ -179,6 +181,12 @@ class ComplexSamplesWaveRecorderTest
 
     private void assertSamples(Path path, int rate, ComplexSamples expected, int start, int end) throws Exception
     {
+        assertSamples(path, rate, BasebandRecordFormat.WAVE, expected, start, end);
+    }
+
+    private void assertSamples(Path path, int rate, BasebandRecordFormat format, ComplexSamples expected, int start,
+                               int end) throws Exception
+    {
         byte[] data;
 
         if(path.toString().endsWith(".wav"))
@@ -195,13 +203,26 @@ class ComplexSamplesWaveRecorderTest
             data = Files.readAllBytes(path);
         }
 
-        assertEquals((end - start) * 4, data.length);
-        ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals((end - start) * format.getSampleFormat().getBytesPerFrame(), data.length);
 
-        for(int x = start; x < end; x++)
+        if(format.getSampleFormat() == IQSampleFormat.INT16)
         {
-            assertEquals((short)(expected.i()[x] * Short.MAX_VALUE), buffer.getShort());
-            assertEquals((short)(expected.q()[x] * Short.MAX_VALUE), buffer.getShort());
+            ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+
+            for(int x = start; x < end; x++)
+            {
+                assertEquals((short)(expected.i()[x] * Short.MAX_VALUE), buffer.getShort());
+                assertEquals((short)(expected.q()[x] * Short.MAX_VALUE), buffer.getShort());
+            }
+        }
+        else
+        {
+            ComplexSamples span = new ComplexSamples(Arrays.copyOfRange(expected.i(), start, end),
+                Arrays.copyOfRange(expected.q(), start, end), 0);
+            ByteBuffer encoded = IQSampleEncoder.encode(format.getSampleFormat(), span);
+            byte[] expectedBytes = new byte[encoded.remaining()];
+            encoded.get(expectedBytes);
+            assertArrayEquals(expectedBytes, data);
         }
     }
 

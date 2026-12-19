@@ -54,7 +54,9 @@ import java.util.List;
  * the best phase has a peak at each FSK level.</li>
  * <li>FSK: clear levels, or a constant envelope, on a bauded signal.</li>
  * <li>PSK: phase coherence at a PSK order, on a signal whose envelope isn't constant or whose levels aren't clear.
- * C4FM has the same phase changes as pi/4 DQPSK but holds clear levels at a constant envelope.</li>
+ * C4FM has the same phase changes as pi/4 DQPSK but holds clear levels at a constant envelope.  Or a single spectral
+ * line in the 2nd, 4th or 8th power of the signal ({@link PowerLineDetector}), which gives the PSK order and the
+ * carrier offset to a fraction of a Hertz.</li>
  * <li>Voice: the audio energy of speech rises and falls with syllables, unlike the steady energy of data, tones or
  * noise.  The spread of 20 ms frame energies (dB) over each second measures it, from the FM audio and from the
  * envelope (AM), and the larger of the two is the voice measure.</li>
@@ -79,6 +81,20 @@ public class SignalHeuristics
      * Least differential phase coherence of a PSK signal
      */
     private static final double PSK_COHERENCE = 0.35;
+    /**
+     * Expected false power lines in each search of a power's spectrum: about 1% of analyses of a signal without lines
+     * show one, across the eight searches (single lines and pairs of four powers)
+     */
+    private static final double EXPECTED_FALSE_LINES = 0.001;
+    /**
+     * Power line strengths (dB) from a marginal line to decisive PSK evidence
+     */
+    private static final double POWER_LINE_LOW_DB = 4.0;
+    private static final double POWER_LINE_HIGH_DB = 8.0;
+    /**
+     * Clarity of the symbol levels from which they're clearly FSK levels
+     */
+    private static final double FSK_LEVEL_CLARITY = 0.6;
     /**
      * Audio spectral centroids (Hz) from normal to inverted voice
      */
@@ -183,6 +199,13 @@ public class SignalHeuristics
     private final SymbolStatistics mSymbols;
     private final BurstTracker mBursts;
 
+    //Spectral lines of the signal raised to powers: PSK order and carrier offset.  Filtered wider than the signal by
+    //the carrier offset that's searched, so that a signal that isn't well centered keeps both of its edges.
+    private final PowerLineDetector mPowerLines;
+    private final float[] mLineTaps;
+    private final float[] mLineBlockI;
+    private final float[] mLineBlockQ;
+
     //Envelope kurtosis E|x|^4 / (E|x|^2)^2 of the on pieces: 1 for a constant envelope, 2 for a Gaussian signal
     private final MedianHistogram mKurtosis = new MedianHistogram(1.0, 5.0, 4000);
 
@@ -270,6 +293,14 @@ public class SignalHeuristics
 
         mSymbols = new SymbolStatistics(sampleRate, mHistogramRange * 1.5);
         mBursts = new BurstTracker(sampleRate, mSnr);
+        mPowerLines = new PowerLineDetector(sampleRate, blockSize, EXPECTED_FALSE_LINES);
+        //The channel's DC, where the analyzer's shift to center the signal put it
+        mPowerLines.setExcluded(-measurement.centerOffset());
+        double lineCutoff = mSignalFound ? Math.min(sampleRate * 0.45, cutoff + PowerLineDetector.MAX_OFFSET_HZ) :
+            sampleRate * 0.45;
+        mLineTaps = FilterFactory.getLowPass(sampleRate, (long)lineCutoff, mTaps.length, WindowType.BLACKMAN);
+        mLineBlockI = new float[blockSize];
+        mLineBlockQ = new float[blockSize];
 
         mRippleSize = blockSize / RIPPLE_SEGMENTS;
         mRippleFFT = ComplexFFTFactory.getComplexFFT(mRippleSize);
@@ -295,12 +326,16 @@ public class SignalHeuristics
             mHistoryQ[mHistoryPointer] = q[x];
             float accumulatorI = 0.0f;
             float accumulatorQ = 0.0f;
+            float lineI = 0.0f;
+            float lineQ = 0.0f;
             int index = mHistoryPointer;
 
             for(int tap = 0; tap < taps; tap++)
             {
                 accumulatorI += mTaps[tap] * mHistoryI[index];
                 accumulatorQ += mTaps[tap] * mHistoryQ[index];
+                lineI += mLineTaps[tap] * mHistoryI[index];
+                lineQ += mLineTaps[tap] * mHistoryQ[index];
 
                 if(--index < 0)
                 {
@@ -311,6 +346,8 @@ public class SignalHeuristics
             mHistoryPointer = (mHistoryPointer + 1) % taps;
             mBlockI[mBlockPointer] = accumulatorI;
             mBlockQ[mBlockPointer] = accumulatorQ;
+            mLineBlockI[mBlockPointer] = lineI;
+            mLineBlockQ[mBlockPointer] = lineQ;
             mBlockPointer++;
 
             if(mBlockPointer == mBlockSize)
@@ -434,6 +471,7 @@ public class SignalHeuristics
         }
 
         measureShape();
+        mPowerLines.process(mLineBlockI, mLineBlockQ);
 
         //Spectral line of the squared magnitude, normalized to the block power
         for(int x = 0; x < size; x++)
@@ -1041,7 +1079,8 @@ public class SignalHeuristics
         //Modulation from the symbol statistics
         SymbolStatistics.Levels levels = mSymbols.hasMeasurements() ? mSymbols.getLevels() :
             SymbolStatistics.Levels.NONE;
-        Modulation modulation = classify(bauded, constantEnvelope, levels);
+        PowerLineDetector.Classification powerLines = getPowerLines(bauded, levels);
+        Modulation modulation = classify(bauded, constantEnvelope, levels, powerLines);
         results.add(new HeuristicResult(Heuristic.FSK, modulation.fsk(), modulation.fskValue()));
         results.add(new HeuristicResult(Heuristic.PSK, modulation.psk(), modulation.pskValue() + " \u00B7 envelope " +
             "variation " + DB_FORMAT.format(Math.max(0.0, envelopeVariation) * 100.0) + "%"));
@@ -1068,7 +1107,7 @@ public class SignalHeuristics
             activityResult(activity, kind));
         results.add(burstResult(burst));
         results.add(simulcastResult(modulation, levels, snrLinear, bauded, tdma));
-        results.add(frequencyResult(context, modulation, levels));
+        results.add(frequencyResult(context, modulation, levels, powerLines));
         return results;
     }
 
@@ -1092,6 +1131,54 @@ public class SignalHeuristics
     }
 
     /**
+     * Classification of the power lines, once there are enough blocks.
+     *
+     * Each line of a pair (pi/4 QPSK, MSK, FSK tones) also stands alone, and pairs are searched at the baud rate, so a
+     * single line is trusted only when the baud rate is clear, or when the next power up confirms it with a line at
+     * twice its position.  Otherwise, a wrong baud rate would turn one line of a pair into a single line.
+     *
+     * A single line isn't trusted on a signal with 2 or 4 clear FSK levels either: a control channel that repeats the
+     * same frames has a line spectrum, so it has lines in every power, and an FSK level held through a run of symbols
+     * is a tone with lines at multiples of it.
+     *
+     * @param bauded score of the baud rate
+     * @param levels of the symbols
+     */
+    private PowerLineDetector.Classification getPowerLines(double bauded, SymbolStatistics.Levels levels)
+    {
+        if(mPowerLines.getBlocks() < MIN_BAUD_BLOCKS)
+        {
+            return PowerLineDetector.Classification.NONE;
+        }
+
+        //The discriminator's mean offset decides a reading that the lines leave ambiguous
+        double prior = mFrequencyCount > 0 ? mFrequencySum / mFrequencyCount : Double.NaN;
+        PowerLineDetector.Classification classification = mPowerLines.detect(mBaudRate).classify(prior);
+        PowerLineDetector.Line line = classification.line();
+
+        if(line != null && !line.pair() && ((!classification.confirmed() && bauded < 0.5) ||
+            ((levels.count() == 2 || levels.count() == 4) && levels.clarity() >= FSK_LEVEL_CLARITY)))
+        {
+            return PowerLineDetector.Classification.NONE;
+        }
+
+        return classification;
+    }
+
+    /**
+     * Ordinal name of a power: 2nd, 4th or 8th
+     */
+    private static String ordinal(int power)
+    {
+        return switch(power)
+        {
+            case 1 -> "1st";
+            case 2 -> "2nd";
+            default -> power + "th";
+        };
+    }
+
+    /**
      * Modulation classification
      * @param fsk score
      * @param psk score
@@ -1110,8 +1197,13 @@ public class SignalHeuristics
      * phase changes as pi/4 DQPSK), and multipath and simulcast vary the envelope of an FSK signal.  So the PSK measure
      * needs strong coherence with a varying envelope, and the FSK measure needs clear symbol levels (the frequency held
      * through the symbol) or a constant envelope, less the PSK measure.
+     *
+     * A single spectral line in the 2nd, 4th or 8th power of the signal is PSK evidence on its own, and gives the
+     * order: an FSK signal's powers have lines at multiples of its levels, not at its center.  The pair of 4th power
+     * lines of pi/4 QPSK gives the order but not the modulation, because C4FM makes it too.
      */
-    private Modulation classify(double bauded, double constantEnvelope, SymbolStatistics.Levels levels)
+    private Modulation classify(double bauded, double constantEnvelope, SymbolStatistics.Levels levels,
+                                PowerLineDetector.Classification powerLines)
     {
         double coherence2 = mSymbols.getCoherence2();
         double coherence4 = mSymbols.getCoherence4();
@@ -1143,12 +1235,52 @@ public class SignalHeuristics
             default -> "No phase coherence";
         };
 
+        //Power lines: the constellation, from the lowest power with a line
+        PowerLineDetector.Pattern pattern = powerLines.pattern();
+        double lineScore = 0.0;
+        String lineValue = "";
+
+        if(pattern.getPskOrder() > 0)
+        {
+            int coherenceOrder = order;
+            order = pattern.getPskOrder();
+            coherence = switch(order)
+            {
+                case 2 -> coherence2;
+                case 4 -> coherence4;
+                default -> coherence8;
+            };
+            PowerLineDetector.Line line = powerLines.line();
+
+            //An ambiguous reading leaves the label to the symbols
+            if(powerLines.ambiguous())
+            {
+                pskLabel = coherenceOrder == order ? pskLabel : pattern.getLabel();
+                lineValue = " \u00B7 " + ordinal(line.power()) + " power lines " + DB_FORMAT.format(line.strengthDb()) +
+                    " dB, single or pair";
+            }
+            else
+            {
+                pskLabel = pattern == PowerLineDetector.Pattern.PI4_QPSK ? "\u03C0/4 DQPSK" : pattern.getLabel();
+                lineValue = " \u00B7 " + ordinal(line.power()) + " power line" + (line.pair() ? " pair " : " ") +
+                    DB_FORMAT.format(line.strengthDb()) + " dB";
+            }
+
+            //C4FM makes the same pair of lines as pi/4 QPSK, and the pair is also a QPSK line with its sidebands when
+            //the reading is ambiguous
+            if(pattern != PowerLineDetector.Pattern.PI4_QPSK && !powerLines.ambiguous())
+            {
+                lineScore = ramp(line.strengthDb(), POWER_LINE_LOW_DB, POWER_LINE_HIGH_DB);
+            }
+        }
+
         //PSK evidence beyond the envelope: strong coherence without clear levels of the same order.  An FSK signal
         //with PSK-like phase changes holds its levels through the symbol, so they're clear.
         //Before the level histogram has enough symbols, it's half the evidence
-        double unclearLevels = levels.count() > 0 ? 1.0 - ramp(levels.clarity(), 0.3, 0.6) : 0.5;
-        double psk = bauded * ramp(coherence, PSK_COHERENCE, PSK_COHERENCE + 0.25) *
-            Math.max(1.0 - constantEnvelope, unclearLevels);
+        double unclearLevels = levels.count() > 0 ? 1.0 - ramp(levels.clarity(), 0.3, FSK_LEVEL_CLARITY) : 0.5;
+        //A single power line is PSK evidence even without a baud line: OQPSK's envelope barely varies
+        double psk = Math.max(lineScore, bauded * ramp(coherence, PSK_COHERENCE, PSK_COHERENCE + 0.25) *
+            Math.max(1.0 - constantEnvelope, unclearLevels));
         double levelScore = levels.count() == 2 || levels.count() == 4 ? ramp(levels.clarity(), 0.2, 0.6) :
             (levels.count() > 0 ? 0.5 * ramp(levels.clarity(), 0.2, 0.6) : 0.0);
         double fsk = bauded * Math.max(levelScore, constantEnvelope * (levels.count() > 0 ? 1.0 : 0.5)) *
@@ -1157,7 +1289,16 @@ public class SignalHeuristics
         String fskValue = levels.count() > 0 && psk < 0.5 && bauded >= 0.5 ? levels.count() + " levels \u00B7 \u00B1" +
             RATE_FORMAT.format(levels.deviation()) + " Hz \u00B7 clarity " +
             DB_FORMAT.format(levels.clarity() * 100.0) + "%" : null;
-        String pskValue = pskLabel + (order > 0 ? " \u00B7 coherence " + DB_FORMAT.format(coherence * 100.0) + "%" : "");
+
+        if(fskValue != null && (pattern == PowerLineDetector.Pattern.MSK ||
+            pattern == PowerLineDetector.Pattern.FSK_TONES))
+        {
+            fskValue += " \u00B7 " + pattern.getLabel() + ": " + ordinal(powerLines.line().power()) +
+                " power line pair";
+        }
+
+        String pskValue = pskLabel + (order > 0 ? " \u00B7 coherence " + DB_FORMAT.format(coherence * 100.0) + "%" :
+            "") + lineValue;
         return new Modulation(fsk, psk, psk >= 0.5 ? order : 0, fskValue, pskValue);
     }
 
@@ -1343,11 +1484,12 @@ public class SignalHeuristics
     }
 
     /**
-     * Carrier frequency: the analyzer's center offset plus the residual offset of the centered signal, from the
-     * midpoint of the FSK levels or the mean of the discriminator.  When the analyzed frequency is known, the error is
-     * from the nearest channel of the raster: 2.5 kHz below 300 MHz, 6.25 kHz above.
+     * Carrier frequency: the analyzer's center offset plus the residual offset of the centered signal, from a power
+     * line, the midpoint of the FSK levels or the mean of the discriminator.  When the analyzed frequency is known, the
+     * error is from the nearest channel of the raster: 2.5 kHz below 300 MHz, 6.25 kHz above.
      */
-    private HeuristicResult frequencyResult(Context context, Modulation modulation, SymbolStatistics.Levels levels)
+    private HeuristicResult frequencyResult(Context context, Modulation modulation, SymbolStatistics.Levels levels,
+                                            PowerLineDetector.Classification powerLines)
     {
         if(!mSignalFound || mFrequencyCount == 0)
         {
@@ -1355,8 +1497,22 @@ public class SignalHeuristics
             return new HeuristicResult(Heuristic.FREQUENCY_ERROR, Double.NaN, null);
         }
 
-        double residual = modulation.fsk() >= 0.5 && levels.count() >= 2 ? levels.center() :
-            mFrequencySum / mFrequencyCount;
+        double mean = mFrequencySum / mFrequencyCount;
+        double residual = modulation.fsk() >= 0.5 && levels.count() >= 2 ? levels.center() : mean;
+
+        //A PSK power line is the most precise: a fraction of a Hertz.  The other lines of an FSK signal can be tones at
+        //its levels or lines of its repeated data, but C4FM's pi/4 QPSK pair holds when the 8th power confirms it.  An
+        //ambiguous reading is the one nearest the mean of the discriminator, so when it's far from the mean, neither
+        //reading is trusted.
+        boolean pskLine = modulation.psk() >= 0.5 && powerLines.pattern().getPskOrder() > 0;
+        boolean c4fmPair = powerLines.pattern() == PowerLineDetector.Pattern.PI4_QPSK && powerLines.confirmed();
+
+        if((pskLine || c4fmPair) && (!powerLines.ambiguous() ||
+            Math.abs(powerLines.carrierOffset() - mean) <= mBaudRate / 16.0))
+        {
+            residual = powerLines.carrierOffset();
+        }
+
         double offset = context.centerOffset() + residual;
         mCarrierOffset = offset;
 

@@ -24,8 +24,11 @@ import io.github.dsheirer.properties.SystemProperties;
 import io.github.dsheirer.source.tuner.configuration.TunerConfigurationManager;
 import io.github.dsheirer.source.tuner.manager.DiscoveredRecordingTuner;
 import io.github.dsheirer.source.tuner.ui.DiscoveredTunerModel;
-import io.github.dsheirer.source.wave.SDRSharpIQRecording;
+import io.github.dsheirer.source.wave.IQRecording;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javafx.geometry.Insets;
@@ -83,7 +86,7 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
 
         initOwner(owner);
         setTitle("Add Recording Tuner");
-        setHeaderText("Replay a baseband recording (.wav or SDR# .iq) as a tuner");
+        setHeaderText("Replay a baseband recording (.wav or raw I/Q .iq, .cs16, .cu8, .cs8, .cf32) as a tuner");
 
         Button selectFileButton = new Button("Select ...");
         selectFileButton.setOnAction(e -> selectFile());
@@ -130,11 +133,14 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
             fileChooser.setInitialDirectory(browseDirectory);
         }
 
-        FileChooser.ExtensionFilter basebandFilter = new FileChooser.ExtensionFilter("Baseband Recordings (*.wav, *.iq)",
-                "*.wav", "*." + SDRSharpIQRecording.FILE_EXTENSION);
+        List<String> basebandGlobs = new ArrayList<>();
+        basebandGlobs.add("*.wav");
+        basebandGlobs.addAll(Arrays.asList(IQRecording.getExtensionGlobs()));
+        FileChooser.ExtensionFilter basebandFilter = new FileChooser.ExtensionFilter(
+                "Baseband Recordings (*.wav, *.iq, *.cs16, *.cu8, *.cs8, *.cf32)", basebandGlobs);
         fileChooser.getExtensionFilters().addAll(basebandFilter,
                 new FileChooser.ExtensionFilter("Wave Recordings (*.wav)", "*.wav"),
-                new FileChooser.ExtensionFilter("SDRSharp I/Q Recordings (*.iq)", "*." + SDRSharpIQRecording.FILE_EXTENSION));
+                new FileChooser.ExtensionFilter("Raw I/Q Recordings (*.iq, *.cs16, *.cu8, *.cs8, *.cf32)", IQRecording.getExtensionGlobs()));
         fileChooser.setSelectedExtensionFilter(basebandFilter);
 
         File selected = fileChooser.showOpenDialog(getDialogPane().getScene().getWindow());
@@ -151,15 +157,15 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
 
         mSelectedRecording = selected;
 
-        if(SDRSharpIQRecording.hasIQExtension(selected))
+        if(IQRecording.hasIQExtension(selected))
         {
-            SDRSharpIQRecording iqRecording = SDRSharpIQRecording.parse(selected);
+            IQRecording iqRecording = IQRecording.parse(selected);
 
             if(iqRecording == null)
             {
                 Alert alert = new Alert(Alert.AlertType.ERROR, "Unable to determine the sample rate and center " +
                         "frequency from the I/Q recording file name.\n\nExpected format: " +
-                        "yyyyMMdd-HHmmss_label_TUNER_123456789Hz_10MSps.iq");
+                        "yyyyMMdd-HHmmss_label_TUNER_123456789Hz_10MSps.iq (or .cs16, .cu8, .cs8, .cf32)");
                 alert.initOwner(getDialogPane().getScene().getWindow());
                 alert.setTitle("Unsupported I/Q Recording");
                 alert.setHeaderText(null);

@@ -21,7 +21,6 @@ package io.github.dsheirer.record.wave;
 import io.github.dsheirer.dsp.squelch.AdaptiveSquelch;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.record.BasebandRecordFormat;
-import io.github.dsheirer.sample.ConversionUtils;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
@@ -318,7 +317,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
             mWriter = IBasebandRecordingWriter.create(mRecordFormat, mAudioFormat, mFile);
         }
 
-        mWriter.writeData(ConversionUtils.convertToSigned16BitSamples(samples));
+        mWriter.writeData(IQSampleEncoder.encode(mRecordFormat.getSampleFormat(), samples));
     }
 
     @Override

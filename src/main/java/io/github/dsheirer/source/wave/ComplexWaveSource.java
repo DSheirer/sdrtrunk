@@ -20,7 +20,6 @@ package io.github.dsheirer.source.wave;
 
 import io.github.dsheirer.buffer.FloatNativeBuffer;
 import io.github.dsheirer.buffer.INativeBuffer;
-import io.github.dsheirer.sample.ConversionUtils;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.SampleType;
 import io.github.dsheirer.source.IControllableFileSource;
@@ -32,7 +31,6 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.math3.util.FastMath;
@@ -51,6 +49,7 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     private IFrameLocationListener mFrameLocationListener;
     private int mBufferSampleCount = 65536; //Complex samples per buffer
     private int mBytesPerFrame;
+    private IQSampleFormat mSampleFormat;
     private long mFrameCounter = 0; //Bytes read - long to support recordings larger than 2 GB
     private long mFrequency = 0;
     private Listener<INativeBuffer> mListener;
@@ -241,13 +240,15 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
             AudioFormat format = mInputStream.getFormat();
 
             mBytesPerFrame = format.getFrameSize();
+            mSampleFormat = IQSampleFormat.fromAudioFormat(format);
 
-            if(format.getChannels() != 2 || format.getSampleSizeInBits() != 16)
+            if(mSampleFormat == null)
             {
-                throw new IOException("Unsupported Wave Format - EXPECTED: 2 " +
-                        "channels 16-bit samples FOUND: " +
-                        mInputStream.getFormat().getChannels() + " channels " +
-                        mInputStream.getFormat().getSampleSizeInBits() + "-bit samples");
+                AudioInputStream stream = mInputStream;
+                mInputStream = null;
+                stream.close();
+                throw new IOException("Unsupported Wave Format - EXPECTED: 2 channels 8-bit, 16-bit or 32-bit " +
+                    "float samples FOUND: " + format);
             }
 
             /* Broadcast that we're at frame location 0 */
@@ -287,12 +288,7 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
                     throw new IOException("End of file reached");
                 }
 
-                if(samplesRead < buffer.length)
-                {
-                    buffer = Arrays.copyOf(buffer, samplesRead);
-                }
-
-                float[] samples = ConversionUtils.convertFromSigned16BitSamples(buffer);
+                float[] samples = IQSampleDecoder.decode(mSampleFormat, buffer, samplesRead);
                 mListener.receive(new FloatNativeBuffer(samples, System.currentTimeMillis(),
                         mInputStream.getFormat().getSampleRate() / 1000.0f));
             }
@@ -351,12 +347,7 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     {
         try(AudioInputStream ais = getAudioInputStream(file))
         {
-            AudioFormat format = ais.getFormat();
-
-            if(format.getChannels() == 2 && format.getSampleSizeInBits() == 16)
-            {
-                return true;
-            }
+            return IQSampleFormat.fromAudioFormat(ais.getFormat()) != null;
         }
         catch(Exception e)
         {
@@ -367,31 +358,30 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     }
 
     /**
-     * Creates an audio input stream for the file.  Wave files are opened via the Java audio system.  SDRSharp raw
-     * I/Q (.iq) recordings are opened as headerless signed 16-bit little-endian stereo PCM, using the sample rate
-     * parsed from the file name.
+     * Creates an audio input stream for the file.  Wave files are opened via the Java audio system.  Raw I/Q
+     * recordings (.iq, .cs16, .cu8, .cs8, .cf32) are opened as headerless 2-channel streams in the recording's own
+     * sample format (see IQSampleFormat.getAudioFormat()), using the sample rate parsed from the file name.  Use
+     * IQSampleFormat.fromAudioFormat() and IQSampleDecoder to convert the stream's bytes to float samples.
      * @param file to open
      * @return audio input stream
-     * @throws IOException if the file can't be opened or (.iq) the file name can't be parsed
+     * @throws IOException if the file can't be opened or (raw I/Q) the file name can't be parsed
      * @throws UnsupportedAudioFileException if the file is not a supported audio file
      */
     public static AudioInputStream getAudioInputStream(File file) throws IOException, UnsupportedAudioFileException
     {
-        if(SDRSharpIQRecording.hasIQExtension(file))
+        if(IQRecording.hasIQExtension(file))
         {
-            SDRSharpIQRecording recording = SDRSharpIQRecording.parse(file);
+            IQRecording recording = IQRecording.parse(file);
 
             if(recording == null)
             {
-                throw new IOException("Unable to parse sample rate from SDRSharp I/Q recording file name: " +
+                throw new IOException("Unable to parse sample rate from raw I/Q recording file name: " +
                     file.getName());
             }
 
-            float sampleRate = (float)recording.getSampleRate();
-            AudioFormat format = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, sampleRate,
-                SDRSharpIQRecording.BITS_PER_SAMPLE, SDRSharpIQRecording.CHANNELS, SDRSharpIQRecording.BYTES_PER_FRAME,
-                sampleRate, false);
-            long frameLength = file.length() / SDRSharpIQRecording.BYTES_PER_FRAME;
+            IQSampleFormat sampleFormat = recording.getSampleFormat();
+            AudioFormat format = sampleFormat.getAudioFormat((float)recording.getSampleRate());
+            long frameLength = file.length() / sampleFormat.getBytesPerFrame();
             return new AudioInputStream(new BufferedInputStream(new FileInputStream(file)), format, frameLength);
         }
 

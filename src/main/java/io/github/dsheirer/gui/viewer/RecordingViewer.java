@@ -78,7 +78,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Base message recording viewer panel for a protocol.  Loads a demodulated bitstream (.bits) recording or a channel
- * baseband (.wav, .iq) recording, demodulating the baseband recording with the protocol's decoder, and shows the
+ * baseband (.wav, raw I/Q) recording, demodulating the baseband recording with the protocol's decoder, and shows the
  * decoded messages with the events that each message produced.
  *
  * Provides: file selection, drag and drop, reload, load progress with cancel, load errors, export of the messages
@@ -852,7 +852,7 @@ public abstract class RecordingViewer extends VBox
             mSelectFileButton.setOnAction(event -> {
                 FileChooser fileChooser = new FileChooser();
                 RecordingReader.addExtensionFilters(fileChooser);
-                fileChooser.setTitle("Select " + mProtocol + " Bitstream (.bits) or Baseband (.wav, .iq) Recording");
+                fileChooser.setTitle("Select " + mProtocol + " Bitstream (.bits) or Baseband (.wav, raw I/Q) Recording");
                 String lastDirectory = mLastDirectorySetting != null ? mLastDirectorySetting.get(null) : null;
 
                 if(lastDirectory != null)
@@ -986,7 +986,7 @@ public abstract class RecordingViewer extends VBox
         if(mUseDecoderMessagesCheckBox == null)
         {
             mUseDecoderMessagesCheckBox = new CheckBox("Baseband: Show Live Decoder Messages");
-            mUseDecoderMessagesCheckBox.setTooltip(new Tooltip("For a baseband (.wav, .iq) recording, show the " +
+            mUseDecoderMessagesCheckBox.setTooltip(new Tooltip("For a baseband (.wav, raw I/Q) recording, show the " +
                 "messages decoded by the decoder that demodulates the recording, as the application decodes them, " +
                 "instead of framing the demodulated bitstream (the same as a .bits recording).  Not used for a " +
                 ".bits recording."));

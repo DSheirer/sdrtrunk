@@ -217,7 +217,7 @@ public class MessageRecordingViewer extends VBox
             public void start(Stage primaryStage) throws Exception
             {
                 Scene scene = new Scene(new MessageRecordingViewer(), 1100, 800);
-                primaryStage.setTitle("Message Recording Viewer (.bits, .wav, .iq)");
+                primaryStage.setTitle("Message Recording Viewer (.bits, .wav, raw I/Q)");
                 primaryStage.setScene(scene);
                 primaryStage.show();
             }

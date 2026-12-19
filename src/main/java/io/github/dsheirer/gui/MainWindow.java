@@ -802,7 +802,7 @@ public class MainWindow
         playlistEditor.setOnAction(event -> showPlaylistEditor());
         MenuItem iconManager = new MenuItem("Icon Manager", icon(FontAwesome.PICTURE_O));
         iconManager.setOnAction(event -> MyEventBus.getGlobalEventBus().post(new ViewIconManagerRequest()));
-        MenuItem recordingViewer = new MenuItem("Message Recording Viewer (.bits, .wav, .iq)", icon(FontAwesome.BRAILLE));
+        MenuItem recordingViewer = new MenuItem("Message Recording Viewer (.bits, .wav, raw I/Q)", icon(FontAwesome.BRAILLE));
         recordingViewer.setOnAction(event -> MyEventBus.getGlobalEventBus().post(new ViewRecordingViewerRequest()));
 
         MenuItem processingReport = new MenuItem("Processing Diagnostic Report");
