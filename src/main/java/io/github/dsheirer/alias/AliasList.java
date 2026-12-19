@@ -337,6 +337,7 @@ public class AliasList
         mUnitStatusMap.values().removeAll(collection);
         mUserStatusMap.values().removeAll(collection);
         mToneSequenceMap.values().removeAll(collection);
+        mDCSCodeAliasMap.values().removeAll(collection);
 
         validate();
     }
@@ -560,7 +561,24 @@ public class AliasList
 
                         if(dcsCode != null)
                         {
-                            return toList(mDCSCodeAliasMap.get(dcsCode));
+                            Alias alias = mDCSCodeAliasMap.get(dcsCode);
+
+                            //A DCS code is received as any code that shares its stream (e.g. 023 inverted is
+                            //received as 047 normal), so an alias for an equivalent code also matches.
+                            if(alias == null)
+                            {
+                                for(DCSCode equivalent: dcsCode.getEquivalentCodes())
+                                {
+                                    alias = mDCSCodeAliasMap.get(equivalent);
+
+                                    if(alias != null)
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+
+                            return toList(alias);
                         }
                     }
                     break;
