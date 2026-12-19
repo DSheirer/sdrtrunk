@@ -19,6 +19,7 @@
 package io.github.dsheirer.module.decode.nxdn;
 
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelInformation;
 import io.github.dsheirer.module.decode.nxdn.layer2.SACCHAssembler;
@@ -49,6 +50,11 @@ import org.slf4j.LoggerFactory;
 public class NXDNMessageProcessor implements Listener<IMessage>
 {
     private final static Logger LOGGER = LoggerFactory.getLogger(NXDNMessageProcessor.class);
+    /**
+     * Half of a 384-bit (192 symbol) frame.  A sync loss of more than this is a lost frame.  A late sync detection (a
+     * timing slip) is a few symbols.
+     */
+    private static final int HALF_FRAME_BITS = 192;
     private ChannelAccessInformation mChannelAccessInformation;
     private final Map<Integer, ChannelFrequency> mChannelFrequencyMap = new HashMap<>();
     private final PacketSequenceAssembler mPacketSequenceAssembler = new PacketSequenceAssembler();
@@ -105,6 +111,17 @@ public class NXDNMessageProcessor implements Listener<IMessage>
     public void receive(IMessage message)
     {
         List<NXDNMessage> additionalMessagesToDispatch = null;
+
+        //A failed SACCH fragment or a sync loss that lost a frame breaks the SACCH superframe sequence.  Discard the
+        //fragments held so far.  A late sync detection (timing slip of a few symbols) loses no frame.
+        if(message instanceof SACCHFragment fragment && !fragment.isValid())
+        {
+            mSACCHAssembler.process(fragment);
+        }
+        else if(message instanceof SyncLossMessage syncLoss && syncLoss.getBitsProcessed() > HALF_FRAME_BITS)
+        {
+            mSACCHAssembler.reset();
+        }
 
         if(message != null && message.isValid())
         {
