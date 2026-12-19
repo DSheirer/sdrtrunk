@@ -254,3 +254,36 @@
 {
     -fx-fill: symbol-text;
 }
+
+/* Analog channel modulation view colored by the spectral display theme.  AnalogModulationView.setTheme() defines the
+   looked-up colors on the view.  Defaults match the Classic theme. */
+
+.analog-view
+{
+    analog-background: #000000;
+    analog-text: #c0c0c0;
+    -fx-background-color: analog-background;
+}
+
+.analog-view .label
+{
+    -fx-text-fill: analog-text;
+}
+
+/* The dark application theme colors every Text node, which would override the label text fill */
+.analog-view .label .text
+{
+    -fx-fill: analog-text;
+}
+
+.analog-view .analog-tile
+{
+    -fx-border-color: analog-text;
+    -fx-border-width: 0.5;
+}
+
+.analog-view .analog-quality
+{
+    -fx-font-size: 1.6em;
+    -fx-font-weight: bold;
+}
