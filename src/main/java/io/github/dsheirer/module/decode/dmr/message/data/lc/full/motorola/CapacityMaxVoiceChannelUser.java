@@ -63,9 +63,9 @@ public class CapacityMaxVoiceChannelUser extends CapacityPlusVoiceChannelUser
         {
             sb.append("[CRC-ERROR] ");
         }
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append(" *ENCRYPTED*");
+            sb.append(" *PROTECT-FLAG*");
         }
         if(isReservedBitSet())
         {
