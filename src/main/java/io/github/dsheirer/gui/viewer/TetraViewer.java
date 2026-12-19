@@ -39,7 +39,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 
 /**
- * TETRA viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings, with a filter for
+ * TETRA viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings, with a filter for
  * each of the four timeslots
  */
 public class TetraViewer extends RecordingViewer

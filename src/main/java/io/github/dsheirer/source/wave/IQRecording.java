@@ -27,25 +27,36 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Metadata for an SDRSharp raw I/Q baseband recording (.iq file extension).
+ * Metadata for a headerless raw I/Q baseband recording.  The file extension identifies the sample type:
  *
- * These recordings contain headerless, interleaved, signed 16-bit little-endian I/Q samples.  The recording metadata
- * is encoded in the file name using the format:
+ *   .iq, .cs16 - signed 16-bit little-endian (SDRSharp)
+ *   .cu8       - unsigned 8-bit (e.g. RTL-SDR)
+ *   .cs8       - signed 8-bit (e.g. HackRF)
+ *   .cf32      - 32-bit float little-endian (e.g. GNU Radio)
+ *
+ * The I/Q samples are interleaved.  The recording metadata is encoded in the file name using the format:
  *
  *   yyyyMMdd-HHmmss_[label_]TUNER_[frequency][Hz|kHz|MHz|GHz]_[rate][Sps|kSps|MSps]
  *
  * Example: 20261102-071525_toronto_AIRSPY_424461724Hz_10MSps.iq
  */
-public class SDRSharpIQRecording
+public class IQRecording
 {
     public static final String FILE_EXTENSION = "iq";
-    public static final int BYTES_PER_FRAME = 4; //16-bit I + 16-bit Q
-    public static final int BITS_PER_SAMPLE = 16;
-    public static final int CHANNELS = 2;
+    public static final String CS16_FILE_EXTENSION = "cs16";
+    public static final String CU8_FILE_EXTENSION = "cu8";
+    public static final String CS8_FILE_EXTENSION = "cs8";
+    public static final String CF32_FILE_EXTENSION = "cf32";
+    /**
+     * All supported raw I/Q file extensions (without the leading period).
+     */
+    public static final String[] FILE_EXTENSIONS = {FILE_EXTENSION, CS16_FILE_EXTENSION, CU8_FILE_EXTENSION,
+        CS8_FILE_EXTENSION, CF32_FILE_EXTENSION};
 
     private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final Pattern FILE_NAME_PATTERN = Pattern.compile(
-        "^(\\d{8}-\\d{6})_(?:(.*)_)?([^_]+)_(\\d+(?:\\.\\d+)?)([kKMG]?)Hz_(\\d+(?:\\.\\d+)?)([kKMG]?)(?:S(?:ps|PS)|sps)?\\.iq$",
+        "^(\\d{8}-\\d{6})_(?:(.*)_)?([^_]+)_(\\d+(?:\\.\\d+)?)([kKMG]?)Hz_(\\d+(?:\\.\\d+)?)([kKMG]?)(?:S(?:ps|PS)|sps)?\\.(?:" +
+            String.join("|", FILE_EXTENSIONS) + ")$",
         Pattern.CASE_INSENSITIVE);
 
     private final File mFile;
@@ -55,7 +66,7 @@ public class SDRSharpIQRecording
     private final long mCenterFrequency;
     private final double mSampleRate;
 
-    private SDRSharpIQRecording(File file, LocalDateTime startTime, String label, String tunerType,
+    private IQRecording(File file, LocalDateTime startTime, String label, String tunerType,
                                 long centerFrequency, double sampleRate)
     {
         mFile = file;
@@ -67,19 +78,72 @@ public class SDRSharpIQRecording
     }
 
     /**
-     * Indicates if the file has the SDRSharp .iq file extension.
+     * Indicates if the file has a raw I/Q file extension (.iq, .cs16, .cu8, .cs8 or .cf32).
      */
     public static boolean hasIQExtension(File file)
     {
-        return file != null && file.getName().toLowerCase().endsWith("." + FILE_EXTENSION);
+        return getSampleFormat(file) != null;
+    }
+
+    /**
+     * Sample type of a raw I/Q recording, from the file extension.
+     * @param file to inspect
+     * @return sample format, or null if the file doesn't have a raw I/Q file extension
+     */
+    public static IQSampleFormat getSampleFormat(File file)
+    {
+        if(file == null)
+        {
+            return null;
+        }
+
+        String name = file.getName().toLowerCase();
+        int dot = name.lastIndexOf('.');
+
+        if(dot < 0)
+        {
+            return null;
+        }
+
+        return switch(name.substring(dot + 1))
+        {
+            case FILE_EXTENSION, CS16_FILE_EXTENSION -> IQSampleFormat.INT16;
+            case CU8_FILE_EXTENSION -> IQSampleFormat.UINT8;
+            case CS8_FILE_EXTENSION -> IQSampleFormat.INT8;
+            case CF32_FILE_EXTENSION -> IQSampleFormat.FLOAT32;
+            default -> null;
+        };
+    }
+
+    /**
+     * Sample type of this recording, from the file extension.
+     */
+    public IQSampleFormat getSampleFormat()
+    {
+        return getSampleFormat(mFile);
+    }
+
+    /**
+     * File chooser glob patterns for all supported raw I/Q extensions (e.g. *.iq, *.cs16, *.cf32).
+     */
+    public static String[] getExtensionGlobs()
+    {
+        String[] globs = new String[FILE_EXTENSIONS.length];
+
+        for(int x = 0; x < FILE_EXTENSIONS.length; x++)
+        {
+            globs[x] = "*." + FILE_EXTENSIONS[x];
+        }
+
+        return globs;
     }
 
     /**
      * Parses the recording metadata from the file name.
      * @param file to parse
-     * @return parsed recording or null if the file name does not match the SDRSharp .iq file naming format.
+     * @return parsed recording or null if the file name does not match the raw I/Q file naming format.
      */
-    public static SDRSharpIQRecording parse(File file)
+    public static IQRecording parse(File file)
     {
         if(file == null)
         {
@@ -106,7 +170,7 @@ public class SDRSharpIQRecording
                 return null;
             }
 
-            return new SDRSharpIQRecording(file, startTime, label, tunerType, frequency, sampleRate);
+            return new IQRecording(file, startTime, label, tunerType, frequency, sampleRate);
         }
         catch(DateTimeParseException | NumberFormatException | ArithmeticException e)
         {
@@ -127,6 +191,24 @@ public class SDRSharpIQRecording
     public static String createFileName(LocalDateTime startTime, String label, String tunerType, long frequency,
                                         double sampleRate)
     {
+        return createFileName(startTime, label, tunerType, frequency, sampleRate, FILE_EXTENSION);
+    }
+
+    /**
+     * Creates an SDRSharp compatible recording file name with the specified extension.
+     * @param startTime of the recording
+     * @param label optional (nullable) label (e.g. channel name)
+     * @param tunerType tuner type (e.g. AIRSPY)
+     * @param frequency center frequency in Hertz
+     * @param sampleRate in samples per second
+     * @param extension file extension, with or without the leading period (e.g. iq or .cs16)
+     * @return file name, including the extension
+     */
+    public static String createFileName(LocalDateTime startTime, String label, String tunerType, long frequency,
+                                        double sampleRate, String extension)
+    {
+        String ext = (extension == null || extension.isBlank()) ? FILE_EXTENSION :
+            (extension.startsWith(".") ? extension.substring(1) : extension);
         StringBuilder sb = new StringBuilder();
         sb.append(TIMESTAMP_FORMATTER.format(startTime)).append("_");
 
@@ -138,7 +220,7 @@ public class SDRSharpIQRecording
         String tuner = (tunerType == null || tunerType.isBlank()) ? "UNKNOWN" : tunerType.trim();
         sb.append(tuner.replace("_", "-")).append("_");
         sb.append(frequency).append("Hz_");
-        sb.append(formatSampleRate(sampleRate)).append(".").append(FILE_EXTENSION);
+        sb.append(formatSampleRate(sampleRate)).append(".").append(ext);
         return sb.toString();
     }
 
@@ -231,7 +313,7 @@ public class SDRSharpIQRecording
     @Override
     public String toString()
     {
-        return "SDRSharp I/Q Recording - Tuner:" + mTunerType + " Start:" + mStartTime + " Frequency:" +
+        return "Raw I/Q Recording - Tuner:" + mTunerType + " Start:" + mStartTime + " Frequency:" +
             mCenterFrequency + " Sample Rate:" + mSampleRate + (mLabel != null ? " Label:" + mLabel : "");
     }
 }

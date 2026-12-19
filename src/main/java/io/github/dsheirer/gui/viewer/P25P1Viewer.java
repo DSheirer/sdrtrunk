@@ -48,7 +48,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 
 /**
- * APCO25 Phase 1 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings
+ * APCO25 Phase 1 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings
  */
 public class P25P1Viewer extends RecordingViewer
 {
@@ -83,7 +83,7 @@ public class P25P1Viewer extends RecordingViewer
             mModulationComboBox.getItems().addAll(Modulation.C4FM, Modulation.CQPSK);
             mModulationComboBox.setValue(Modulation.C4FM);
             mModulationComboBox.setTooltip(new Tooltip("Modulation used to demodulate a channel baseband " +
-                "(.wav, .iq) recording.  Not used for a .bits recording."));
+                "(.wav, raw I/Q) recording.  Not used for a .bits recording."));
         }
 
         return mModulationComboBox;

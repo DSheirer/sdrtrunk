@@ -37,7 +37,7 @@ import io.github.dsheirer.record.wave.IRecordingStatusListener;
 import io.github.dsheirer.record.wave.NativeBufferWaveRecorder;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
-import io.github.dsheirer.source.wave.SDRSharpIQRecording;
+import io.github.dsheirer.source.wave.IQRecording;
 import io.github.dsheirer.util.StringUtils;
 import io.github.dsheirer.util.TimeStamp;
 import java.io.File;
@@ -239,10 +239,11 @@ public class RecorderFactory
         Path directory = getRecordingBasePath(settings);
         String label = StringUtils.replaceIllegalCharacters(channelName);
 
-        if(format == BasebandRecordFormat.SDRSHARP_IQ)
+        if(format.isRawIQ())
         {
             return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
-                sampleRate -> getIQRecordingPath(directory, label, CHANNEL_TUNER_TYPE, frequency, sampleRate));
+                sampleRate -> getIQRecordingPath(directory, label, CHANNEL_TUNER_TYPE, frequency, sampleRate,
+                    format.getExtension()));
         }
 
         StringBuilder sb = new StringBuilder();
@@ -272,10 +273,11 @@ public class RecorderFactory
         Path directory = getRecordingBasePath(settings);
         String tuner = StringUtils.replaceIllegalCharacters(tunerName);
 
-        if(format == BasebandRecordFormat.SDRSHARP_IQ)
+        if(format.isRawIQ())
         {
             return new NativeBufferWaveRecorder(BASEBAND_SAMPLE_RATE, format,
-                sampleRate -> getIQRecordingPath(directory, null, tuner, frequency, sampleRate), statusListener);
+                sampleRate -> getIQRecordingPath(directory, null, tuner, frequency, sampleRate,
+                    format.getExtension()), statusListener);
         }
 
         StringBuilder sb = new StringBuilder();
@@ -285,21 +287,24 @@ public class RecorderFactory
     }
 
     /**
-     * Creates a unique SDRSharp compatible (.iq) recording file path, time stamped with the current time.  If the
+     * Creates a unique raw I/Q (.iq, .cs16, .cu8, .cs8, .cf32) recording file path, time stamped with the current time.  If the
      * file already exists, a version suffix is appended to the label to keep the file name parseable.
      * @param directory for the recording
      * @param label optional label (e.g. channel name)
      * @param tunerType for the file name
      * @param frequency center frequency
      * @param sampleRate of the recording
+     * @param extension for the file (e.g. .iq or .cf32)
      * @return unique path
      * @throws IOException if a unique path can't be created
      */
-    static Path getIQRecordingPath(Path directory, String label, String tunerType, long frequency, double sampleRate)
+    static Path getIQRecordingPath(Path directory, String label, String tunerType, long frequency, double sampleRate,
+                                   String extension)
         throws IOException
     {
         LocalDateTime now = LocalDateTime.now();
-        Path path = directory.resolve(SDRSharpIQRecording.createFileName(now, label, tunerType, frequency, sampleRate));
+        Path path = directory.resolve(IQRecording.createFileName(now, label, tunerType, frequency, sampleRate,
+            extension));
 
         for(int version = 2; Files.exists(path); version++)
         {
@@ -309,8 +314,8 @@ public class RecorderFactory
             }
 
             String versionedLabel = (label == null || label.isBlank()) ? "v" + version : label + "-v" + version;
-            path = directory.resolve(SDRSharpIQRecording.createFileName(now, versionedLabel, tunerType, frequency,
-                sampleRate));
+            path = directory.resolve(IQRecording.createFileName(now, versionedLabel, tunerType, frequency,
+                sampleRate, extension));
         }
 
         return path;
