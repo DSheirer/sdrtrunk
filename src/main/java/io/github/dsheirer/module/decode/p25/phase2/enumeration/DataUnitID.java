@@ -109,6 +109,22 @@ public enum DataUnitID
      */
     public static DataUnitID fromEncodedValue(int value)
     {
+        return fromEncodedValue(value, null);
+    }
+
+    /**
+     * Lookup the Data Unit ID from an encoded 8-bit integer value that contains the 4-bit duid value and an appended
+     * 4-bit parity value.
+     *
+     * The (8,4,4) code corrects one bit error.  A value with two bit errors is the same distance from four codewords,
+     * so it is decoded only when the bit reliabilities make one of the four the closest (the soft decode/inclusive
+     * search in TIA-102.BBAC-A 5.4.2).  Otherwise it is UNKNOWN.
+     *
+     * @param value encoded 8-bit value
+     * @param bitReliabilities for the 8 bits, most significant bit first, or null
+     */
+    public static DataUnitID fromEncodedValue(int value, float[] bitReliabilities)
+    {
         switch(value)
         {
             case 0x00:
@@ -150,8 +166,7 @@ public enum DataUnitID
 
         for(DataUnitID duid: VALID_VALUES)
         {
-            int mask = value ^ duid.getValueWithParity();
-            int maskErrorCount = Integer.bitCount(mask);
+            int maskErrorCount = Integer.bitCount(value ^ duid.getValueWithParity());
 
             if(maskErrorCount < errorCount)
             {
@@ -160,10 +175,50 @@ public enum DataUnitID
             }
         }
 
-        //The encoding (8,4,4) should be able to detect up to 2 bit errors.  Anything more is ambiguous.
-        if(errorCount <= 2)
+        if(errorCount <= 1)
         {
             return closest;
+        }
+
+        if(errorCount == 2 && bitReliabilities != null)
+        {
+            DataUnitID best = UNKNOWN;
+            float bestCost = Float.MAX_VALUE;
+            boolean tie = false;
+
+            for(DataUnitID duid: VALID_VALUES)
+            {
+                int mask = value ^ duid.getValueWithParity();
+
+                if(Integer.bitCount(mask) == 2)
+                {
+                    float cost = 0;
+
+                    for(int bit = 0; bit < 8; bit++)
+                    {
+                        if((mask & (0x80 >> bit)) != 0)
+                        {
+                            cost += bitReliabilities[bit];
+                        }
+                    }
+
+                    if(cost < bestCost)
+                    {
+                        best = duid;
+                        bestCost = cost;
+                        tie = false;
+                    }
+                    else if(cost == bestCost)
+                    {
+                        tie = true;
+                    }
+                }
+            }
+
+            if(!tie)
+            {
+                return best;
+            }
         }
 
         return UNKNOWN;
