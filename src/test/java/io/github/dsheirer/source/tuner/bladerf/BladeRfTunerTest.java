@@ -22,12 +22,15 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.dsheirer.bladerf.GainMode;
 import io.github.dsheirer.bladerf.RxFir;
+import io.github.dsheirer.bladerf.SampleFormat;
 import io.github.dsheirer.bladerf.Version;
 import io.github.dsheirer.buffer.SignedByteNativeBuffer;
 import io.github.dsheirer.dsp.filter.channelizer.ComplexPolyphaseChannelizerM2;
@@ -131,6 +134,36 @@ class BladeRfTunerTest
     }
 
     @Test
+    void formatGpioIsSetForTheStreamFormat()
+    {
+        long other = 0x57;
+        long stale = other | BladeRfTunerController.GPIO_8BIT_MODE | BladeRfTunerController.GPIO_TIMESTAMP |
+                BladeRfTunerController.GPIO_PACKET | BladeRfTunerController.GPIO_HIGHLY_PACKED_MODE;
+
+        assertEquals(other, BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC16_Q11, true));
+        assertEquals(other | BladeRfTunerController.GPIO_8BIT_MODE,
+                BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC8_Q7, true));
+        assertEquals(other | BladeRfTunerController.GPIO_8BIT_MODE,
+                BladeRfTunerController.getFormatGpio(other, SampleFormat.SC8_Q7, true));
+        assertEquals(other | BladeRfTunerController.GPIO_HIGHLY_PACKED_MODE,
+                BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC16_Q11_PACKED, true));
+        assertEquals(other | BladeRfTunerController.GPIO_TIMESTAMP,
+                BladeRfTunerController.getFormatGpio(other, SampleFormat.SC16_Q11_META, true));
+    }
+
+    @Test
+    void formatGpioOnlyChangesTheTimestampAndPacketBitsOfTheBladeRf1()
+    {
+        long other = 0x57 | BladeRfTunerController.GPIO_8BIT_MODE | BladeRfTunerController.GPIO_HIGHLY_PACKED_MODE;
+        long stale = other | BladeRfTunerController.GPIO_TIMESTAMP | BladeRfTunerController.GPIO_TIMESTAMP_DIV2 |
+                BladeRfTunerController.GPIO_PACKET;
+
+        assertEquals(other, BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC16_Q11, false));
+        assertEquals(other | BladeRfTunerController.GPIO_TIMESTAMP | BladeRfTunerController.GPIO_TIMESTAMP_DIV2,
+                BladeRfTunerController.getFormatGpio(other, SampleFormat.SC16_Q11_META, false));
+    }
+
+    @Test
     void streamBufferFitsTheEightBitNativeBuffer()
     {
         int sampleCount = 65536;
@@ -170,6 +203,7 @@ class BladeRfTunerTest
         configuration.setGainMode(GainMode.SLOW_ATTACK_AGC);
         configuration.setGain(12);
         configuration.setBiasT(true);
+        configuration.setSampleFormat(BladeRfSampleFormat.SC8);
 
         ObjectMapper mapper = new ObjectMapper();
         mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -182,7 +216,53 @@ class BladeRfTunerTest
         assertEquals(GainMode.SLOW_ATTACK_AGC, bladeRf.getGainMode());
         assertEquals(12, bladeRf.getGain());
         assertEquals(true, bladeRf.isBiasT());
+        assertEquals(BladeRfSampleFormat.SC8, bladeRf.getSampleFormat());
         assertEquals("test", bladeRf.getUniqueID());
+    }
+
+    @Test
+    void savedConfigurationWithoutSampleFormatIsAutomatic() throws Exception
+    {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        ObjectNode json = mapper.valueToTree(new BladeRfTunerConfiguration("test"));
+        json.remove("sampleFormat");
+
+        BladeRfTunerConfiguration restored = assertInstanceOf(BladeRfTunerConfiguration.class,
+                mapper.treeToValue(json, TunerConfiguration.class));
+        assertEquals(BladeRfSampleFormat.AUTO, restored.getSampleFormat());
+    }
+
+    @Test
+    void sampleFormatsAreLimitedByTheDeviceAndTheSampleRate()
+    {
+        for(boolean oversampled : new boolean[]{false, true})
+        {
+            assertTrue(BladeRfSampleFormat.AUTO.isAllowed(false, oversampled));
+            assertTrue(BladeRfSampleFormat.AUTO.isAllowed(true, oversampled));
+            assertFalse(BladeRfSampleFormat.SC8.isAllowed(false, oversampled));
+            assertTrue(BladeRfSampleFormat.SC8.isAllowed(true, oversampled));
+        }
+
+        assertTrue(BladeRfSampleFormat.SC16.isAllowed(false, false));
+        assertTrue(BladeRfSampleFormat.SC16.isAllowed(true, false));
+        assertFalse(BladeRfSampleFormat.SC16.isAllowed(true, true));
+        assertNull(BladeRfSampleFormat.SC16.getRestriction(true, false));
+        assertTrue(BladeRfSampleFormat.SC16.getRestriction(true, true).contains("61.44 MHz"));
+        assertTrue(BladeRfSampleFormat.SC8.getRestriction(false, false).contains("FPGA version 0.15.0"));
+    }
+
+    @Test
+    void sampleFormatResolvesToTheStreamFormat()
+    {
+        assertEquals(BladeRfSampleFormat.SC16, BladeRfSampleFormat.AUTO.resolve(false));
+        assertEquals(BladeRfSampleFormat.SC8, BladeRfSampleFormat.AUTO.resolve(true));
+        assertEquals(BladeRfSampleFormat.SC16, BladeRfSampleFormat.SC16.resolve(false));
+        assertEquals(BladeRfSampleFormat.SC8, BladeRfSampleFormat.SC8.resolve(false));
+        assertEquals(BladeRfSampleFormat.SC8, BladeRfSampleFormat.SC8.resolve(true));
+        assertEquals(SampleFormat.SC16_Q11, BladeRfSampleFormat.SC16.getSampleFormat());
+        assertEquals(SampleFormat.SC8_Q7, BladeRfSampleFormat.SC8.getSampleFormat());
+        assertNull(BladeRfSampleFormat.AUTO.getSampleFormat());
     }
 
     /**
