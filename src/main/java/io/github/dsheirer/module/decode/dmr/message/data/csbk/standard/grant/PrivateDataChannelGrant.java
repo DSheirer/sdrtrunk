@@ -36,7 +36,7 @@ import java.util.List;
 public class PrivateDataChannelGrant extends ChannelGrant
 {
     private static final int EMERGENCY_FLAG = 30;
-    private static final int HI_RATE_PACKET_CHANNEL_FLAG = 31;
+    private static final int HI_RATE_PACKET_CHANNEL_FLAG = 29;
 
     private List<Identifier> mIdentifiers;
     private RadioIdentifier mSourceRadio;
