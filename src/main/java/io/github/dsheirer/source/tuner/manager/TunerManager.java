@@ -19,7 +19,11 @@
 
 package io.github.dsheirer.source.tuner.manager;
 
+import com.google.common.eventbus.Subscribe;
+import io.github.dsheirer.controller.channel.Channel.ChannelType;
+import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.gui.settings.tuner.RspDuoSelectionMode;
+import io.github.dsheirer.settings.SettingsType;
 import io.github.dsheirer.libusb.LibUsb;
 import io.github.dsheirer.libusb.UsbContext;
 import io.github.dsheirer.libusb.UsbDeviceInfo;
@@ -29,6 +33,7 @@ import io.github.dsheirer.libusb.UsbHotplugListener;
 import io.github.dsheirer.libusb.UsbLogLevel;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.source.ChannelizerType;
+import io.github.dsheirer.settings.source.TunerStrategy;
 import io.github.dsheirer.sdrplay.DeviceInfo;
 import io.github.dsheirer.sdrplay.SDRplay;
 import io.github.dsheirer.sdrplay.SDRplayException;
@@ -49,6 +54,7 @@ import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.configuration.TunerConfigurationManager;
 import io.github.dsheirer.source.tuner.network.NetworkTunerConfiguration;
 import io.github.dsheirer.source.tuner.recording.RecordingTunerConfiguration;
+import io.github.dsheirer.source.tuner.rtl.r8x.R8xTunerConfiguration;
 import io.github.dsheirer.source.tuner.sdrplay.DiscoveredRspTuner;
 import io.github.dsheirer.source.tuner.sdrplay.rspDuo.DiscoveredRspDuoTuner1;
 import io.github.dsheirer.source.tuner.ui.DiscoveredTunerModel;
@@ -72,6 +78,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener
     private final Settings mSettings;
     private final DiscoveredTunerModel mDiscoveredTunerModel;
     private final TunerConfigurationManager mTunerConfigurationManager;
+    private final TunerPlanner mTunerPlanner;
+    private final DecodeQualityReporter mDecodeQualityReporter;
     /**
      * libusb error code for an unspecified error (LIBUSB_ERROR_OTHER)
      */
@@ -89,6 +97,9 @@ public class TunerManager implements IDiscoveredTunerStatusListener
         mSettings = settings;
         mTunerConfigurationManager = new TunerConfigurationManager(settings);
         mDiscoveredTunerModel = new DiscoveredTunerModel(mTunerConfigurationManager);
+        mTunerPlanner = new TunerPlanner(mDiscoveredTunerModel, settings);
+        mDecodeQualityReporter = new DecodeQualityReporter(mDiscoveredTunerModel, settings.getTunerSettings());
+        R8xTunerConfiguration.setUsableBandwidthPercent(settings.getTunerSettings().getR8xUsableBandwidth().getPercent());
     }
 
     /**
@@ -139,6 +150,33 @@ public class TunerManager implements IDiscoveredTunerStatusListener
 
         discoverRecordingTuners();
         discoverNetworkTuners();
+        MyEventBus.getGlobalEventBus().register(this);
+        mTunerPlanner.start();
+        if(mSettings.getTunerSettings().isDecodeQualityLogging())
+        {
+            mDecodeQualityReporter.start();
+        }
+    }
+
+    /**
+     * Starts decode quality logging only while that setting is on.
+     */
+    @Subscribe
+    public void settingsUpdated(SettingsType settingsType)
+    {
+        if(settingsType != SettingsType.TUNER)
+        {
+            return;
+        }
+
+        if(mSettings.getTunerSettings().isDecodeQualityLogging())
+        {
+            mDecodeQualityReporter.start();
+        }
+        else
+        {
+            mDecodeQualityReporter.stop();
+        }
     }
 
     /**
@@ -148,6 +186,9 @@ public class TunerManager implements IDiscoveredTunerStatusListener
     {
         //Stop hotplug detection first so that no tuner is added or removed while the tuners are released
         mHotplugEventSupport.stop();
+        MyEventBus.getGlobalEventBus().unregister(this);
+        mDecodeQualityReporter.stop();
+        mTunerPlanner.stop();
 
         //Stop all tuners
         mDiscoveredTunerModel.releaseDiscoveredTuners();
@@ -583,6 +624,22 @@ public class TunerManager implements IDiscoveredTunerStatusListener
     public Source getSource(SourceConfiguration config, ChannelSpecification channelSpecification,
                             String threadName) throws SourceException
     {
+        return getSource(config, channelSpecification, threadName, ChannelType.TRAFFIC, null);
+    }
+
+    /**
+     * Obtain a channel (sample stream) source from one of the tuners.
+     * @param config for the source
+     * @param channelSpecification required by the decoder
+     * @param thread name to apply for the channel's scheduled executor
+     * @param channelType standard for a configured control or conventional channel, traffic otherwise
+     * @param owner playlist channel the source belongs to (the control channel for a traffic channel), or null
+     * @return a configured source or null if there aren't any tuners that can provide the source.
+     * @throws SourceException if there is an issue.
+     */
+    public Source getSource(SourceConfiguration config, ChannelSpecification channelSpecification,
+                            String threadName, ChannelType channelType, String owner) throws SourceException
+    {
         Source retVal = null;
 
         switch(config.getSourceType())
@@ -595,6 +652,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener
                 {
                     SourceConfigTuner sourceConfigTuner = (SourceConfigTuner)config;
                     TunerChannel tunerChannel = sourceConfigTuner.getTunerChannel(channelSpecification.getBandwidth());
+                    tunerChannel.setChannelType(channelType);
+                    tunerChannel.setOwner(owner);
                     String preferredTuner = sourceConfigTuner.getPreferredTuner();
                     retVal = getSource(tunerChannel, channelSpecification, preferredTuner, threadName +
                             " " + tunerChannel.getFrequency());
@@ -605,6 +664,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener
                 {
                     SourceConfigTunerMultipleFrequency sourceConfigTuner = (SourceConfigTunerMultipleFrequency)config;
                     TunerChannel tunerChannel = sourceConfigTuner.getTunerChannel(channelSpecification.getBandwidth());
+                    tunerChannel.setChannelType(channelType);
+                    tunerChannel.setOwner(owner);
                     String preferredTuner = sourceConfigTuner.getPreferredTuner();
 
                     Source source = getSource(tunerChannel, channelSpecification, preferredTuner, threadName);
@@ -637,6 +698,12 @@ public class TunerManager implements IDiscoveredTunerStatusListener
                             String threadName)
     {
         TunerChannelSource source = null;
+
+        if(tunerChannel != null && channelSpecification != null &&
+            mSettings.getTunerSettings().getTunerStrategy() == TunerStrategy.DECODE_STABILITY)
+        {
+            return getStableSource(tunerChannel, channelSpecification, preferredTuner, threadName);
+        }
 
         if(tunerChannel != null && channelSpecification != null)
         {
@@ -704,6 +771,144 @@ public class TunerManager implements IDiscoveredTunerStatusListener
         }
 
         return source;
+    }
+
+    /**
+     * Decode Stability strategy: sources a channel while avoiding center frequency changes, since a retune briefly
+     * interrupts every channel on that tuner.  The preferred tuner, when set, is tried first.  Then tuners are tried in
+     * this order: a tuner that already covers the frequency, an idle tuner, a tuner carrying only traffic channels,
+     * and finally a tuner carrying a control or conventional channel.
+     */
+    private Source getStableSource(TunerChannel tunerChannel, ChannelSpecification channelSpecification,
+                                   String preferredTuner, String threadName)
+    {
+        if(tunerChannel.isTrafficChannel())
+        {
+            mTunerPlanner.record(tunerChannel);
+        }
+
+        if(preferredTuner != null)
+        {
+            DiscoveredTuner preferred = getDiscoveredTuner(preferredTuner);
+
+            if(preferred != null && preferred.hasTuner())
+            {
+                Source source = getSource(preferred, tunerChannel, channelSpecification, threadName);
+
+                if(source != null)
+                {
+                    return source;
+                }
+            }
+
+            mLog.info("Unable to source channel [" + tunerChannel.getFrequency() + "] from preferred tuner [" +
+                    preferredTuner + "] - searching for another tuner");
+        }
+
+        List<DiscoveredTuner> tuners = new ArrayList<>();
+
+        for(DiscoveredTuner discoveredTuner: mDiscoveredTunerModel.getAvailableTuners())
+        {
+            if(discoveredTuner.hasTuner())
+            {
+                tuners.add(discoveredTuner);
+            }
+        }
+
+        for(DiscoveredTuner discoveredTuner: tuners)
+        {
+            if(discoveredTuner.getTuner().getChannelSourceManager().canSourceWithoutRetune(tunerChannel))
+            {
+                Source source = getSource(discoveredTuner, tunerChannel, channelSpecification, threadName);
+
+                if(source != null)
+                {
+                    return source;
+                }
+            }
+        }
+
+        for(DiscoveredTuner discoveredTuner: tuners)
+        {
+            if(discoveredTuner.getTuner().getChannelSourceManager().getTunerChannelCount() == 0)
+            {
+                Source source = getSource(discoveredTuner, tunerChannel, channelSpecification, threadName);
+
+                if(source != null)
+                {
+                    return source;
+                }
+            }
+        }
+
+        for(DiscoveredTuner discoveredTuner: tuners)
+        {
+            if(!discoveredTuner.getTuner().getChannelSourceManager().hasStandardChannel())
+            {
+                Source source = getSource(discoveredTuner, tunerChannel, channelSpecification, threadName);
+
+                if(source != null)
+                {
+                    return source;
+                }
+            }
+        }
+
+        for(DiscoveredTuner discoveredTuner: tuners)
+        {
+            if(discoveredTuner.getTuner().getChannelSourceManager().hasStandardChannel())
+            {
+                Source source = getSource(discoveredTuner, tunerChannel, channelSpecification, threadName);
+
+                if(source != null)
+                {
+                    return source;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Sources the channel from the tuner and logs it when that moved the center frequency of a tuner that was
+     * already carrying channels.
+     */
+    private Source getSource(DiscoveredTuner discoveredTuner, TunerChannel tunerChannel,
+                             ChannelSpecification channelSpecification, String threadName)
+    {
+        try
+        {
+            ChannelSourceManager manager = discoveredTuner.getTuner().getChannelSourceManager();
+            int channels = manager.getTunerChannelCount();
+            boolean standard = manager.hasStandardChannel();
+            long center = discoveredTuner.getTuner().getTunerController().getFrequency();
+
+            TunerChannelSource source = manager.getSource(tunerChannel, channelSpecification, threadName);
+
+            if(source != null)
+            {
+                source.setTunerName(discoveredTuner.getTuner().getPreferredName());
+                source.setNoiseFloorEstimator(discoveredTuner.getTuner().getTunerController().getNoiseFloorEstimator());
+
+                long retuned = discoveredTuner.getTuner().getTunerController().getFrequency();
+
+                if(channels > 0 && retuned != center && mSettings.getTunerSettings().isTunerPlanningLogging())
+                {
+                    mLog.info("Retuned tuner [" + discoveredTuner.getTuner().getPreferredName() + "] carrying " +
+                        channels + (standard ? " channels including a control or conventional channel" :
+                        " traffic channels") + " from " + center + " to " + retuned + " to fit " +
+                        (tunerChannel.isStandardChannel() ? "channel [" : "traffic channel [") + tunerChannel.getFrequency() + "]");
+                }
+            }
+
+            return source;
+        }
+        catch(Exception e)
+        {
+            mLog.error("Error obtaining channel from tuner [" + discoveredTuner.getTuner().getPreferredName() + "]", e);
+            return null;
+        }
     }
 
     /**
