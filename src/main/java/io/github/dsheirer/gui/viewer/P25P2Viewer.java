@@ -48,7 +48,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 
 /**
- * APCO25 Phase 2 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings, with
+ * APCO25 Phase 2 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings, with
  * the scrambling parameters (WACN, SYSTEM and NAC) entered or auto-detected from the recording.
  */
 public class P25P2Viewer extends RecordingViewer

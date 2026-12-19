@@ -33,7 +33,7 @@ import java.io.File;
 import java.nio.ByteBuffer;
 
 /**
- * dPMR viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings
+ * dPMR viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings
  */
 public class DPMRViewer extends RecordingViewer
 {

@@ -39,7 +39,7 @@ import java.nio.ByteBuffer;
 import javafx.scene.control.CheckBox;
 
 /**
- * DMR viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings
+ * DMR viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings
  */
 public class DmrViewer extends RecordingViewer
 {

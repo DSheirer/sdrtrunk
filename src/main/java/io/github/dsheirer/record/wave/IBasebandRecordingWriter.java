@@ -32,7 +32,7 @@ public interface IBasebandRecordingWriter extends AutoCloseable
 {
     /**
      * Writes the buffer contents to the recording.  Assumes the buffer is full, with the first byte at position 0
-     * and samples are interleaved, signed 16-bit little-endian I/Q.
+     * and samples are interleaved I/Q in the sample format of the recording (see BasebandRecordFormat.getSampleFormat()).
      */
     void writeData(ByteBuffer buffer) throws IOException;
 
@@ -45,7 +45,7 @@ public interface IBasebandRecordingWriter extends AutoCloseable
     /**
      * Creates a writer for the specified format.
      * @param format of the recording file
-     * @param audioFormat describing the sample rate and sample size (2-channel, 16-bit)
+     * @param audioFormat describing the sample rate and sample size (2-channel, 16-bit), used for a wave recording
      * @param path for the recording file
      * @return opened writer
      * @throws IOException if the file can't be created
@@ -55,7 +55,7 @@ public interface IBasebandRecordingWriter extends AutoCloseable
     {
         return switch(format)
         {
-            case SDRSHARP_IQ -> new IQWriter(path);
+            case SDRSHARP_IQ, CS16, CU8, CS8, CF32 -> new IQWriter(path);
             case WAVE -> new WaveWriter(audioFormat, path);
         };
     }

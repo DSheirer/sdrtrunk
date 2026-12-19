@@ -21,7 +21,6 @@ package io.github.dsheirer.record.wave;
 import io.github.dsheirer.buffer.INativeBuffer;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.record.BasebandRecordFormat;
-import io.github.dsheirer.sample.ConversionUtils;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.InterleavedComplexSamples;
 import io.github.dsheirer.source.ISourceEventListener;
@@ -263,7 +262,7 @@ public class NativeBufferWaveRecorder extends Module implements Listener<INative
             {
                 try
                 {
-                    ByteBuffer data = ConversionUtils.convertToSigned16BitSamples(iterator.next());
+                    ByteBuffer data = IQSampleEncoder.encode(mRecordFormat.getSampleFormat(), iterator.next());
 
                     if((mCurrentSize + data.array().length) > MAX_RECORDING_SIZE)
                     {
