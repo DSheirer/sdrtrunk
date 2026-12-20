@@ -975,10 +975,16 @@ public class SignalHeuristics
      * @param centerOffset of the signal from the analyzed frequency, by which the analyzer shifted it, in Hertz
      * @param frequency analyzed in Hertz, or 0 when it isn't known
      * @param wideband survey result of the spectrum around the frequency, or null
+     * @param protocol highest scoring protocol after candidate scoring, or null
      */
-    public record Context(double centerOffset, long frequency, WidebandSurvey.Result wideband)
+    public record Context(double centerOffset, long frequency, WidebandSurvey.Result wideband, CandidateResult protocol)
     {
         public static final Context NONE = new Context(0.0, 0, null);
+
+        public Context(double centerOffset, long frequency, WidebandSurvey.Result wideband)
+        {
+            this(centerOffset, frequency, wideband, null);
+        }
     }
 
     /**
@@ -1055,13 +1061,18 @@ public class SignalHeuristics
         double constantEnvelope = 1.0 - ramp(envelopeVariation, 0.02, 0.08);
         double gaussian = getGaussianity(snrLinear);
 
+        //The RF symbol detector cannot see the audio modem clock. Keying the modem on and off can
+        //look like AM speech. Prefer a confirmed audio clock without feeding it to the RF classifiers.
+        CandidateResult protocol = context.protocol();
+        boolean modem = protocol != null && AFSKMode.isModem(protocol.name()) && protocol.score() >= 0.8;
+
         //Voice: the larger of the FM audio and AM envelope syllabic spreads
         double fmSpread = mFMVoiceWindows > 0 ? mFMVoiceSpreadSum / mFMVoiceWindows : 0.0;
         double amSpread = mAMVoiceWindows > 0 ? mAMVoiceSpreadSum / mAMVoiceWindows : 0.0;
         boolean am = amSpread > fmSpread;
         double spread = Math.max(amSpread, fmSpread);
-        double voice = ramp(spread, 7.0, 13.0) * (1.0 - bauded) * (narrow ? 0.0 : 1.0);
-        results.add(new HeuristicResult(Heuristic.VOICE, voice, (am ? "AM" : "FM") + " \u00B7 " +
+        double voice = ramp(spread, 7.0, 13.0) * (1.0 - bauded) * (narrow || modem ? 0.0 : 1.0);
+        results.add(new HeuristicResult(Heuristic.VOICE, voice, modem ? null : (am ? "AM" : "FM") + " \u00B7 " +
             DB_FORMAT.format(spread) + " dB syllabic spread"));
 
         //Inverted voice: FM voice with its audio spectrum turned upside down
@@ -1074,7 +1085,8 @@ public class SignalHeuristics
         String baudValue = mBaudRate > 0 ? RATE_FORMAT.format(mBaudRate) + " baud \u00B7 line " +
             DB_FORMAT.format(baudStrengthDb) + " dB" : (mToneRate > 0 ? "Tone at " + RATE_FORMAT.format(mToneRate) +
             " Hz, not symbols" : null);
-        results.add(new HeuristicResult(Heuristic.BAUDED, bauded, baudValue));
+        results.add(modem ? new HeuristicResult(Heuristic.BAUDED, protocol.score(), protocol.details()) :
+            new HeuristicResult(Heuristic.BAUDED, bauded, baudValue));
 
         //Modulation from the symbol statistics
         SymbolStatistics.Levels levels = mSymbols.hasMeasurements() ? mSymbols.getLevels() :
