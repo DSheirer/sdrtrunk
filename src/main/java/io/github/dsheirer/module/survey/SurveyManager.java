@@ -61,6 +61,9 @@ public class SurveyManager
     private Tuner mLiveTuner;
     private Path mRecording;
     private volatile boolean mRecordingsStopped;
+    //Set when a survey starts and cleared as it ends, in step with the running notifications.  The survey threads
+    //are not alive yet when a survey starts and still alive when it notifies its end, so their state can't be used.
+    private boolean mRunning;
     private final SurveySignalTools mSignalTools;
 
     /**
@@ -235,7 +238,20 @@ public class SurveyManager
      */
     public synchronized boolean isRunning()
     {
-        return (mEngine != null && mEngine.isRunning()) || (mRecordingThread != null && mRecordingThread.isAlive());
+        return mRunning;
+    }
+
+    /**
+     * Clears the running state and notifies the listeners that the survey ended
+     */
+    private void ended()
+    {
+        synchronized(this)
+        {
+            mRunning = false;
+        }
+
+        notifyRunning(false);
     }
 
     /**
@@ -283,7 +299,8 @@ public class SurveyManager
             mEngine.setBeforeRetune(() -> mSignalTools.tunerMoving(liveTuner));
             mLiveTuner = discoveredTuner.getTuner();
             mRecording = null;
-            mEngine.addCompletionListener(engine -> notifyRunning(false));
+            mEngine.addCompletionListener(engine -> ended());
+            mRunning = true;
         }
 
         notifyModel(model);
@@ -364,6 +381,7 @@ public class SurveyManager
             mRecordingsStopped = false;
             mRecordingThread = new Thread(() -> runRecordings(copy, recordings), "sdrtrunk survey recordings");
             mRecordingThread.setDaemon(true);
+            mRunning = true;
         }
 
         notifyRunning(true);
@@ -398,7 +416,7 @@ public class SurveyManager
                 mEngine = null;
             }
 
-            notifyRunning(false);
+            ended();
         }
     }
 
