@@ -44,6 +44,7 @@ import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
 import io.github.dsheirer.module.decode.mpt1327.DecodeConfigMPT1327;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327Decoder;
 import io.github.dsheirer.module.decode.mpt1327.Sync;
+import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.NXDNDecoder;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
@@ -126,6 +127,12 @@ public final class CandidateFactory
         candidates.add(new AudioCandidate("Passport", CandidateGroup.PROTOCOL, 20,
             () -> new PassportDecoder(new DecodeConfigPassport()), null, null));
 
+        //Waveform identification when a protocol decoder cannot identify the payload
+        for(AFSKMode mode: AFSKMode.values())
+        {
+            candidates.add(new AFSKCandidate(mode));
+        }
+
         //Squelch and in-band signaling on the FM demodulated audio
         candidates.add(new CTCSSCandidate(30));
         candidates.add(new AudioCandidate("DCS", CandidateGroup.SIGNALING, 10, DCSDecoder::new,
@@ -164,6 +171,11 @@ public final class CandidateFactory
         if(candidateName == null)
         {
             return null;
+        }
+
+        if(AFSKMode.isModem(candidateName))
+        {
+            return new DecodeConfigNBFM();
         }
 
         return switch(candidateName)

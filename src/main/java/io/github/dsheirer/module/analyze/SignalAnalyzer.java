@@ -418,31 +418,51 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
      */
     private List<CandidateResult> scoreAgainstEachOther()
     {
+        //Modem evidence counts time windows, not decoded messages. Compare like counts and give
+        //a confirmed protocol (e.g. MPT-1327 on 1200 baud FFSK) priority over its waveform.
         int mostValid = 0;
+        int mostWindows = 0;
 
         for(ProtocolCandidate candidate: mCandidates)
         {
             if(candidate.getGroup() == CandidateGroup.PROTOCOL)
             {
-                mostValid = Math.max(mostValid, candidate.getResult().validMessages());
+                int count = candidate.getResult().validMessages();
+
+                if(candidate instanceof AFSKCandidate)
+                {
+                    mostWindows = Math.max(mostWindows, count);
+                }
+                else
+                {
+                    mostValid = Math.max(mostValid, count);
+                }
             }
         }
 
         List<CandidateResult> results = new ArrayList<>();
         CandidateResult bestBaseband = null;
+        double protocolScore = 0;
 
         for(ProtocolCandidate candidate: mCandidates)
         {
             CandidateResult result = candidate.getResult();
 
-            if(candidate.getGroup() == CandidateGroup.PROTOCOL && mostValid > 0)
+            int maximum = candidate instanceof AFSKCandidate ? mostWindows : mostValid;
+
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL && maximum > 0)
             {
-                double share = (double)result.validMessages() / mostValid;
+                double share = (double)result.validMessages() / maximum;
 
                 if(share < RELATIVE_SHARE)
                 {
                     result = withScore(result, result.score() * share / RELATIVE_SHARE, result.details());
                 }
+            }
+
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL && !(candidate instanceof AFSKCandidate))
+            {
+                protocolScore = Math.max(protocolScore, result.score());
             }
 
             if(candidate.isBaseband() && (bestBaseband == null || result.score() > bestBaseband.score()))
@@ -455,11 +475,17 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
 
         preferModulation(results);
 
-        if(bestBaseband != null && bestBaseband.score() >= DIGITAL_RULE_OUT_SCORE)
+        if(protocolScore >= DIGITAL_RULE_OUT_SCORE)
         {
             for(int x = 0; x < results.size(); x++)
             {
-                if(!mCandidates.get(x).isBaseband() && results.get(x).score() > 0)
+                if(mCandidates.get(x) instanceof AFSKCandidate && results.get(x).score() > 0)
+                {
+                    CandidateResult result = results.get(x);
+                    results.set(x, withScore(result, result.score() * (1.0 - protocolScore), result.details()));
+                }
+                else if(bestBaseband != null && bestBaseband.score() >= DIGITAL_RULE_OUT_SCORE &&
+                    !mCandidates.get(x).isBaseband() && results.get(x).score() > 0)
                 {
                     CandidateResult result = results.get(x);
                     results.set(x, withScore(result, result.score() * (1.0 - bestBaseband.score()),
@@ -572,8 +598,10 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         //Highest score first, keeping the factory order for equal scores
         results.sort(Comparator.comparingDouble(CandidateResult::score).reversed());
 
+        CandidateResult protocol = results.stream().filter(result -> result.group() == CandidateGroup.PROTOCOL)
+            .findFirst().orElse(null);
         List<HeuristicResult> heuristics = mHeuristics != null ? mHeuristics.getResults(
-            new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband)) : Collections.emptyList();
+            new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband, protocol)) : Collections.emptyList();
         SignalCenterer.Measurement measurement = mState == AnalysisState.ACQUIRING ? mCenterer.measure() :
             mMeasurement;
         return new AnalysisSnapshot(mState, getElapsedMillis(), mCenterOffset,
