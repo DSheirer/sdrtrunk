@@ -62,6 +62,13 @@ import org.slf4j.LoggerFactory;
  * The channels need a continuous signal, such as a trunked system's control channel.  A signal that comes and goes
  * during the sweep gives ratios that depend on when each step was measured, so the run fails when the plateau ratio is
  * below {@link #MINIMUM_RATIO_DB}.  It can't detect a strong signal that keys up only part of the time.
+ *
+ * When the tuner has no active channels, the optimizer searches the tuner's spectrum, at the current gain, for the
+ * strongest narrowband ({@link #SIGNAL_BANDWIDTH} Hz) signal and measures that instead.  Each candidate's ratio is its
+ * lowest over a few noise floor estimates, so a signal that stays on the air, such as a control channel, wins over a
+ * stronger one that keys up only part of the time.  A candidate counts as narrowband only when the spectrum
+ * {@link #NARROWBAND_OFFSET} Hz to each side of it is at least {@link #NARROWBAND_DROP_DB} lower, which rules out
+ * wideband signals such as broadcast FM or cellular carriers.
  */
 public class GainOptimizer
 {
@@ -87,6 +94,15 @@ public class GainOptimizer
     private static final int ESTIMATES_PER_STEP = 2;
     private static final long STEP_TIMEOUT_MS = 8000;
     private static final long POLL_MS = 100;
+    //Bandwidth of the narrowband signal that the optimizer measures when the tuner has no active channels
+    public static final int SIGNAL_BANDWIDTH = 12500;
+    //Offset to each side of a candidate signal where the spectrum must be lower for the signal to be narrowband
+    public static final long NARROWBAND_OFFSET = 50000;
+    //Least drop of the spectrum at the narrowband offset to each side of a candidate signal
+    public static final double NARROWBAND_DROP_DB = 6.0;
+    //Noise floor estimates (one per second) that the spectrum search uses
+    private static final int SEARCH_ESTIMATES = 3;
+    private static final long SEARCH_TIMEOUT_MS = 10000;
 
     /**
      * Outcome of an optimization run.
@@ -150,6 +166,8 @@ public class GainOptimizer
     private final Supplier<SortedSet<TunerChannel>> mChannelSupplier;
     private final Consumer<String> mProgressListener;
     private volatile boolean mCancelled;
+    //True when measuring a signal found in the spectrum, rather than the tuner's channels
+    private boolean mSpectrumSignal;
 
     /**
      * Constructs an instance
@@ -191,9 +209,34 @@ public class GainOptimizer
 
         if(channels.isEmpty())
         {
-            return new Result(Status.FAILED, mGainLadder.getStep(), mGainLadder.getStep(), Double.NaN,
-                "No channels are active on this tuner.  Start a channel, such as a control channel, and try again.",
-                List.of());
+            mProgressListener.accept("No active channels - searching the spectrum for the strongest narrowband " +
+                "signal ...");
+            SignalCandidate candidate;
+
+            try
+            {
+                candidate = findStrongestSignal();
+            }
+            catch(CancelledException ce)
+            {
+                return new Result(Status.CANCELLED, mGainLadder.getStep(), mGainLadder.getStep(), Double.NaN,
+                    "Cancelled.", List.of());
+            }
+
+            if(candidate == null || candidate.ratio() < MINIMUM_RATIO_DB)
+            {
+                String found = candidate == null ? "no narrowband signal was found" : String.format(
+                    "the strongest narrowband signal, at %.4f MHz, is only %.1f dB above the noise",
+                    candidate.frequency() / 1E6, candidate.ratio());
+                return new Result(Status.FAILED, mGainLadder.getStep(), mGainLadder.getStep(), Double.NaN,
+                    "No channels are active on this tuner and " + found + ".  Start a channel, such as a control " +
+                    "channel, or tune to a band with a continuous signal, and try again.", List.of());
+            }
+
+            channels.add(new TunerChannel(candidate.frequency(), SIGNAL_BANDWIDTH));
+            mSpectrumSignal = true;
+            mProgressListener.accept(String.format("Strongest narrowband signal: %.4f MHz, %.1f dB above the noise",
+                candidate.frequency() / 1E6, candidate.ratio()));
         }
 
         mProgressListener.accept("Measuring " + describe(channels) + " ...");
@@ -539,6 +582,131 @@ public class GainOptimizer
     }
 
     /**
+     * A narrowband signal found in the tuner's spectrum.
+     * @param frequency of the signal
+     * @param ratio (S+N)/N in dB, the lowest over the search's estimates
+     */
+    record SignalCandidate(long frequency, double ratio) {}
+
+    /**
+     * Searches the tuner's spectrum, at the current gain, for the strongest narrowband signal that stays on the air
+     * over a few noise floor estimates.
+     * @return strongest signal, or null when no estimate arrived or no bin held a narrowband signal in every estimate
+     */
+    private SignalCandidate findStrongestSignal() throws CancelledException
+    {
+        mEstimator.restart();
+        long estimateCount = mEstimator.getEstimateCount();
+        Map<Long,Double> lowest = new HashMap<>();
+        int estimates = 0;
+        long deadline = System.currentTimeMillis() + SEARCH_TIMEOUT_MS;
+
+        while(estimates < SEARCH_ESTIMATES && System.currentTimeMillis() < deadline)
+        {
+            long count = mEstimator.getEstimateCount();
+            long[] frequencies = mEstimator.getUsableBinFrequencies();
+
+            if(frequencies != null && count != estimateCount)
+            {
+                estimateCount = count;
+                Map<Long,Double> ratios = new HashMap<>();
+
+                for(long frequency: frequencies)
+                {
+                    double ratio = getNarrowbandRatio(frequency);
+
+                    if(Double.isFinite(ratio))
+                    {
+                        ratios.put(frequency, ratio);
+                    }
+                }
+
+                lowest = estimates == 0 ? ratios : merge(lowest, ratios);
+                estimates++;
+            }
+
+            sleep(POLL_MS);
+        }
+
+        return estimates > 0 ? strongest(lowest) : null;
+    }
+
+    /**
+     * (S+N)/N in dB of a narrowband signal centered on the frequency, or NaN when there's no estimate or the spectrum
+     * to either side isn't at least {@link #NARROWBAND_DROP_DB} lower, i.e. the signal isn't narrowband.
+     */
+    private double getNarrowbandRatio(long frequency)
+    {
+        TunerNoiseFloorEstimator.ChannelDensity density = mEstimator.getChannelDensity(frequency, SIGNAL_BANDWIDTH);
+
+        if(density == null || !(density.noiseDensity() > 0) || !(density.channelDensity() > 0))
+        {
+            return Double.NaN;
+        }
+
+        for(long offset: new long[]{-NARROWBAND_OFFSET, NARROWBAND_OFFSET})
+        {
+            //Outside the usable bandwidth doesn't count against the signal
+            TunerNoiseFloorEstimator.ChannelDensity side = mEstimator.getChannelDensity(frequency + offset,
+                SIGNAL_BANDWIDTH);
+
+            if(side != null && !isNarrowband(density.channelDensity(), side.channelDensity()))
+            {
+                return Double.NaN;
+            }
+        }
+
+        return density.getSignalPlusNoiseToNoise();
+    }
+
+    /**
+     * Indicates if the density beside a candidate signal is at least {@link #NARROWBAND_DROP_DB} below the signal's.
+     */
+    static boolean isNarrowband(double signalDensity, double sideDensity)
+    {
+        return !(sideDensity > 0) || 10.0 * Math.log10(signalDensity / sideDensity) >= NARROWBAND_DROP_DB;
+    }
+
+    /**
+     * Lowest ratio of each frequency that is in both maps.  A frequency missing from either wasn't a narrowband signal
+     * in every estimate.
+     */
+    static Map<Long,Double> merge(Map<Long,Double> lowest, Map<Long,Double> ratios)
+    {
+        Map<Long,Double> merged = new HashMap<>();
+
+        for(Map.Entry<Long,Double> entry: lowest.entrySet())
+        {
+            Double ratio = ratios.get(entry.getKey());
+
+            if(ratio != null)
+            {
+                merged.put(entry.getKey(), Math.min(entry.getValue(), ratio));
+            }
+        }
+
+        return merged;
+    }
+
+    /**
+     * Frequency with the highest ratio, or null when there are none.
+     */
+    static SignalCandidate strongest(Map<Long,Double> ratios)
+    {
+        SignalCandidate best = null;
+
+        for(Map.Entry<Long,Double> entry: ratios.entrySet())
+        {
+            if(best == null || entry.getValue() > best.ratio())
+            {
+                best = new SignalCandidate(entry.getKey(), entry.getValue());
+            }
+        }
+
+        return best;
+    }
+
+    /**
      * Applies the step to the tuner and averages the channel ratios and the peak over a few noise floor estimates.
      */
     private StepMeasurement measure(int step, Collection<TunerChannel> channels) throws Exception
@@ -564,7 +732,9 @@ public class GainOptimizer
             if(count != estimateCount)
             {
                 estimateCount = count;
-                SortedSet<TunerChannel> active = new TreeSet<>(mChannelSupplier.get());
+                //A signal found in the spectrum isn't a tuner channel, and stays measured throughout
+                SortedSet<TunerChannel> active = mSpectrumSignal ? new TreeSet<>(channels) :
+                    new TreeSet<>(mChannelSupplier.get());
                 Map<TunerChannel,Double> estimateRatios = new HashMap<>();
                 boolean valid = true;
 

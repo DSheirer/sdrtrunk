@@ -30,6 +30,8 @@ import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -107,6 +109,15 @@ public class SignalAnalysisPanel extends VBox
     private Runnable mStopAction;
     private Runnable mRestartAction;
     private Runnable mPlayAction;
+    //Optional action on a completed analysis's result, e.g. adding the signal to a survey
+    private final Button mResultButton = new Button();
+    private final Tooltip mResultTooltip = new Tooltip();
+    private final HBox mResultRow = new HBox(mResultButton);
+    private String mResultText;
+    private String mResultDoneText;
+    private Function<AnalysisSnapshot,String> mResultDescription;
+    private Predicate<AnalysisSnapshot> mResultAction;
+    private boolean mResultDone;
 
     /**
      * Constructs an instance
@@ -205,10 +216,26 @@ public class SignalAnalysisPanel extends VBox
             }
         });
 
+        mResultButton.setFocusTraversable(false);
+        mResultButton.setTooltip(mResultTooltip);
+        mResultButton.setOnAction(e -> {
+            AnalysisSnapshot snapshot = mSnapshot;
+            Predicate<AnalysisSnapshot> action = mResultAction;
+
+            if(snapshot != null && action != null && action.test(snapshot))
+            {
+                mResultDone = true;
+                updateHeader();
+            }
+        });
+        mResultRow.setAlignment(Pos.CENTER_RIGHT);
+        mResultRow.setVisible(false);
+        mResultRow.setManaged(false);
+
         mThemedLabels.addAll(List.of(mTitle, mSignalLine, mStatusLine, mBestDetails, durationLabel));
 
         getChildren().addAll(titleRow, mSignalLine, mStatusLine, timer, controls, mBestLine, mBestDetails,
-            mScrollPane, mShowAllCheck);
+            mResultRow, mScrollPane, mShowAllCheck);
     }
 
     /**
@@ -242,6 +269,45 @@ public class SignalAnalysisPanel extends VBox
         mPlayAction = play;
         mCloseButton.setOnAction(e -> run(close));
         mPlayButton.setOnAction(e -> run(mPlayAction));
+    }
+
+    /**
+     * Sets an action on a completed analysis's result, shown as a button below the result, e.g. adding the signal to
+     * a survey.  The button is shown once the analysis completes, while the description gives a tooltip for the result.
+     * @param text of the button
+     * @param doneText of the disabled button once the action succeeded for the analysis
+     * @param description of what the action does with the result, the button's tooltip, or null when the action
+     * doesn't apply to the result, which hides the button
+     * @param action on the result, returning true when it succeeded
+     */
+    public void setResultAction(String text, String doneText, Function<AnalysisSnapshot,String> description,
+                                Predicate<AnalysisSnapshot> action)
+    {
+        mResultText = text;
+        mResultDoneText = doneText;
+        mResultDescription = description;
+        mResultAction = action;
+        mResultButton.setText(text);
+        updateHeader();
+    }
+
+    /**
+     * Updates the result action's button
+     */
+    private void updateResultAction(AnalysisSnapshot snapshot)
+    {
+        String description = mResultAction != null && snapshot != null && snapshot.state() == AnalysisState.COMPLETE &&
+            mResultDescription != null ? mResultDescription.apply(snapshot) : null;
+        boolean shown = description != null;
+        mResultRow.setVisible(shown);
+        mResultRow.setManaged(shown);
+
+        if(shown)
+        {
+            mResultButton.setText(mResultDone ? mResultDoneText : mResultText);
+            mResultButton.setDisable(mResultDone);
+            mResultTooltip.setText(description);
+        }
     }
 
     /**
@@ -283,6 +349,7 @@ public class SignalAnalysisPanel extends VBox
         mFrequency = frequency;
         mDurationMillis = durationMillis;
         mSnapshot = null;
+        mResultDone = false;
         updateHeader();
         rebuildRows();
     }
@@ -343,6 +410,7 @@ public class SignalAnalysisPanel extends VBox
         mTimerFill.setWidth(mTimerTrack.getWidth() * (state == AnalysisState.COMPLETE ? 1.0 : fraction));
         mStopRestartButton.setText(isRunning(state) ? "Stop" : "Restart");
 
+        updateResultAction(snapshot);
         CandidateResult best = snapshot != null ? snapshot.getBestProtocol() : null;
         boolean playable = mPlayAction != null && AnalysisChannel.isPlayable(snapshot);
         mPlayButton.setVisible(playable);

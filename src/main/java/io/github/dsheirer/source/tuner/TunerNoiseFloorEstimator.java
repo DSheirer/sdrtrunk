@@ -292,6 +292,45 @@ public class TunerNoiseFloorEstimator
     }
 
     /**
+     * Center frequencies of the usable bins of the latest estimate, lowest first, for a search of the spectrum for
+     * signals.  Turns on the measurement.  Thread safe.
+     * @return frequencies, or null when there isn't an estimate yet or the tuner frequency or sample rate changed since
+     * the estimate.
+     */
+    public long[] getUsableBinFrequencies()
+    {
+        mLastRequestTimestamp = System.currentTimeMillis();
+
+        if(!mActive)
+        {
+            start();
+        }
+
+        Estimate estimate = mEstimate;
+
+        if(estimate == null || estimate.frequency() != mFrequency.getAsLong() ||
+            estimate.sampleRate() != mSampleRate.getAsDouble())
+        {
+            return null;
+        }
+
+        int size = estimate.density().length;
+        double binWidth = estimate.sampleRate() / size;
+        long[] frequencies = new long[size];
+        int count = 0;
+
+        for(int offset = -size / 2 + 1; offset < size / 2; offset++)
+        {
+            if(estimate.usable()[offset < 0 ? offset + size : offset])
+            {
+                frequencies[count++] = estimate.frequency() + Math.round(offset * binWidth);
+            }
+        }
+
+        return Arrays.copyOf(frequencies, count);
+    }
+
+    /**
      * Peak sample component magnitude, max(|I|, |Q|), of the buffers measured for the latest estimate, where 1.0 is
      * full scale.  Turns on the measurement and, while requested, peak tracking over every sample of each measured
      * buffer instead of only the FFT blocks.  Thread safe.

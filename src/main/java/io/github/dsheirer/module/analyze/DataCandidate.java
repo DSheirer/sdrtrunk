@@ -50,6 +50,14 @@ public class DataCandidate extends ProtocolCandidate
             description = modulation + " " + (baud == (int)baud ? Integer.toString((int)baud) : "520.83") + " baud";
         }
 
+        /**
+         * Candidate name of the mode
+         */
+        public String getLabel()
+        {
+            return label;
+        }
+
         static boolean matches(String name)
         {
             for(Mode mode: values())
@@ -64,7 +72,10 @@ public class DataCandidate extends ProtocolCandidate
         }
     }
 
-    static final String APRS = "APRS (AX.25)";
+    /**
+     * Candidate name of an AX.25 signal that carries APRS
+     */
+    public static final String APRS = "APRS (AX.25)";
     private final Mode mMode;
     private final DataFramer[] mPhases = new DataFramer[8];
     private double mRate;
