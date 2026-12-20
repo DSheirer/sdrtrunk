@@ -38,6 +38,7 @@ public class SyntheticSignal
         PI4_DQPSK,
         OQPSK,
         MSK,
+        GMSK,
         FSK2,
         C4FM,
         NOISE
@@ -72,7 +73,7 @@ public class SyntheticSignal
         switch(type)
         {
             case BPSK, QPSK, PSK8, PI4_DQPSK, OQPSK -> linear(type, random, i, q, samplesPerSymbol, symbols);
-            case MSK, FSK2, C4FM -> frequency(type, random, i, q, sampleRate, baudRate, symbols);
+            case MSK, GMSK, FSK2, C4FM -> frequency(type, random, i, q, sampleRate, baudRate, symbols);
             case NOISE -> {}
         }
 
@@ -147,15 +148,16 @@ public class SyntheticSignal
     }
 
     /**
-     * Continuous phase frequency modulation: MSK (h = 0.5, rectangular), 2FSK (h = 1, raised cosine shaped) and C4FM
-     * (levels of +/- 600 and 1800 Hz at 4800 baud, raised cosine shaped)
+     * Continuous phase frequency modulation: MSK (h = 0.5, rectangular), GMSK (h = 0.5, Gaussian filtered with
+     * BT = 0.25, as TETRAPOL), 2FSK (h = 1, raised cosine shaped) and C4FM (levels of +/- 600 and 1800 Hz at 4800 baud,
+     * raised cosine shaped)
      */
     private static void frequency(Type type, Random random, double[] i, double[] q, double sampleRate,
                                   double baudRate, int symbols)
     {
         double[] levels = switch(type)
         {
-            case MSK -> new double[]{-baudRate / 4.0, baudRate / 4.0};
+            case MSK, GMSK -> new double[]{-baudRate / 4.0, baudRate / 4.0};
             case FSK2 -> new double[]{-baudRate / 2.0, baudRate / 2.0};
             default -> new double[]{-1800.0 * baudRate / 4800.0, -600.0 * baudRate / 4800.0,
                 600.0 * baudRate / 4800.0, 1800.0 * baudRate / 4800.0};
@@ -170,6 +172,9 @@ public class SyntheticSignal
 
         double samplesPerSymbol = sampleRate / baudRate;
         double phase = 0.0;
+        //Gaussian filter standard deviation in samples for BT = 0.25
+        double sigma = Math.sqrt(Math.log(2.0)) / (2.0 * Math.PI * 0.25) * samplesPerSymbol;
+        int span = (int)Math.ceil(3.0 * sigma);
 
         for(int x = 0; x < i.length; x++)
         {
@@ -177,7 +182,22 @@ public class SyntheticSignal
             int k = (int)Math.floor(t);
             double frequency = symbolFrequency[k];
 
-            if(type != Type.MSK)
+            if(type == Type.GMSK)
+            {
+                double sum = 0.0;
+                double weight = 0.0;
+
+                for(int y = -span; y <= span; y++)
+                {
+                    int symbol = Math.clamp((long)Math.floor((x + y) / samplesPerSymbol), 0, symbols - 1);
+                    double g = Math.exp(-0.5 * y * y / (sigma * sigma));
+                    sum += g * symbolFrequency[symbol];
+                    weight += g;
+                }
+
+                frequency = sum / weight;
+            }
+            else if(type != Type.MSK)
             {
                 //Raised cosine transition over the first half of the symbol
                 double fraction = t - k;

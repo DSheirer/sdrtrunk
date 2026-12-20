@@ -52,7 +52,8 @@ import java.util.List;
  * <li>Symbols: once the baud rate is known, {@link SymbolStatistics} samples the symbols at each timing phase.  The
  * differential phase across one symbol tells the PSK order (2, 4 or 8), and the histogram of the FM discriminator at
  * the best phase has a peak at each FSK level.</li>
- * <li>FSK: clear levels, or a constant envelope, on a bauded signal.</li>
+ * <li>FSK: clear levels, or a constant envelope, on a bauded signal.  MSK and GMSK have DQPSK's phase changes, and
+ * GMSK's levels aren't clear, but the pair of lines in the 2nd power with a constant envelope makes them FSK.</li>
  * <li>PSK: phase coherence at a PSK order, on a signal whose envelope isn't constant or whose levels aren't clear.
  * C4FM has the same phase changes as pi/4 DQPSK but holds clear levels at a constant envelope.  Or a single spectral
  * line in the 2nd, 4th or 8th power of the signal ({@link PowerLineDetector}), which gives the PSK order and the
@@ -1109,7 +1110,7 @@ public class SignalHeuristics
         BurstTracker.Burst burst = activity.burst();
         boolean tdma = burst != null && tdmaScore(burst) >= 0.5;
         List<ProtocolFingerprint.Match> matches = ProtocolFingerprint.match(new ProtocolFingerprint.Measurements(
-            mBaudRate, bauded, modulation.fsk(), modulation.psk(), modulation.pskOrder(), levels.count(),
+            mBaudRate, bauded, modulation.fsk(), modulation.psk(), modulation.pskOrder(), modulation.levelCount(levels),
             levels.deviation(), tdma ? burst.period() : 0.0));
         results.add(fingerprintResult(matches, bauded));
 
@@ -1198,9 +1199,17 @@ public class SignalHeuristics
      * @param pskOrder phase changes of a PSK signal, or 0
      * @param fskValue description
      * @param pskValue description
+     * @param msk indicates MSK or GMSK: binary FSK whose symbol level histogram doesn't show its two levels
      */
-    private record Modulation(double fsk, double psk, int pskOrder, String fskValue, String pskValue)
+    private record Modulation(double fsk, double psk, int pskOrder, String fskValue, String pskValue, boolean msk)
     {
+        /**
+         * FSK levels for the fingerprints
+         */
+        int levelCount(SymbolStatistics.Levels levels)
+        {
+            return msk ? 2 : levels.count();
+        }
     }
 
     /**
@@ -1287,10 +1296,17 @@ public class SignalHeuristics
             }
         }
 
+        //MSK and GMSK (e.g. TETRAPOL, AIS) are binary continuous phase FSK with a modulation index of 1/2: the phase
+        //moves a quarter turn each symbol, so d^4 is coherent as for DQPSK, and GMSK's Gaussian filter smears the
+        //symbol levels so they're never clear.  The pair of 2nd power lines and the constant envelope identify it:
+        //offset QPSK, which makes a similar pair, has a varying envelope.
+        boolean msk = pattern == PowerLineDetector.Pattern.MSK && !powerLines.ambiguous() && constantEnvelope >= 0.5;
+
         //PSK evidence beyond the envelope: strong coherence without clear levels of the same order.  An FSK signal
         //with PSK-like phase changes holds its levels through the symbol, so they're clear.
         //Before the level histogram has enough symbols, it's half the evidence
-        double unclearLevels = levels.count() > 0 ? 1.0 - ramp(levels.clarity(), 0.3, FSK_LEVEL_CLARITY) : 0.5;
+        double unclearLevels = msk ? 0.0 : levels.count() > 0 ? 1.0 - ramp(levels.clarity(), 0.3, FSK_LEVEL_CLARITY) :
+            0.5;
         //A single power line is PSK evidence even without a baud line: OQPSK's envelope barely varies
         double psk = Math.max(lineScore, bauded * ramp(coherence, PSK_COHERENCE, PSK_COHERENCE + 0.25) *
             Math.max(1.0 - constantEnvelope, unclearLevels));
@@ -1303,7 +1319,14 @@ public class SignalHeuristics
             RATE_FORMAT.format(levels.deviation()) + " Hz \u00B7 clarity " +
             DB_FORMAT.format(levels.clarity() * 100.0) + "%" : null;
 
-        if(fskValue != null && (pattern == PowerLineDetector.Pattern.MSK ||
+        if(msk && psk < 0.5 && bauded >= 0.5)
+        {
+            //Two levels, whatever the smeared histogram shows
+            fskValue = "MSK / GMSK \u00B7 2 levels" + (levels.count() >= 2 ? " \u00B7 \u00B1" +
+                RATE_FORMAT.format(levels.deviation()) + " Hz" : "") + " \u00B7 " + ordinal(powerLines.line().power()) +
+                " power line pair";
+        }
+        else if(fskValue != null && (pattern == PowerLineDetector.Pattern.MSK ||
             pattern == PowerLineDetector.Pattern.FSK_TONES))
         {
             fskValue += " \u00B7 " + pattern.getLabel() + ": " + ordinal(powerLines.line().power()) +
@@ -1312,7 +1335,7 @@ public class SignalHeuristics
 
         String pskValue = pskLabel + (order > 0 ? " \u00B7 coherence " + DB_FORMAT.format(coherence * 100.0) + "%" :
             "") + lineValue;
-        return new Modulation(fsk, psk, psk >= 0.5 ? order : 0, fskValue, pskValue);
+        return new Modulation(fsk, psk, psk >= 0.5 ? order : 0, fskValue, pskValue, msk && fsk >= 0.5);
     }
 
     /**
@@ -1478,7 +1501,8 @@ public class SignalHeuristics
             value.append("Phase coherence ").append(DB_FORMAT.format(coherence * 100.0)).append("% of ")
                 .append(DB_FORMAT.format(expected * 100.0)).append("% expected");
         }
-        else if(modulation.fsk() >= 0.5 && levels.count() >= 2)
+        //GMSK's Gaussian filter closes the eye by design
+        else if(modulation.fsk() >= 0.5 && levels.count() >= 2 && !modulation.msk())
         {
             score = ramp(-levels.eyeOpening(), -0.45, -0.25) * ramp(mSnr, 15.0, 20.0);
             value.append("Eye opening ").append(DB_FORMAT.format(levels.eyeOpening() * 100.0)).append("%");
@@ -1512,6 +1536,12 @@ public class SignalHeuristics
 
         double mean = mFrequencySum / mFrequencyCount;
         double residual = modulation.fsk() >= 0.5 && levels.count() >= 2 ? levels.center() : mean;
+
+        //The MSK line pair is centered on the carrier.  The midpoint of GMSK's smeared levels isn't.
+        if(modulation.msk())
+        {
+            residual = powerLines.carrierOffset();
+        }
 
         //A PSK power line is the most precise: a fraction of a Hertz.  The other lines of an FSK signal can be tones at
         //its levels or lines of its repeated data, but C4FM's pi/4 QPSK pair holds when the 8th power confirms it.  An

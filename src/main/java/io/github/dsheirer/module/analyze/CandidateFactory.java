@@ -173,6 +173,8 @@ public final class CandidateFactory
         candidates.add(edacs("EDACS ESK", true));
         candidates.add(new BasebandCandidate("Motorola Type II", 30,
             () -> new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII()), CandidateFactory::extractMotorolaTypeII));
+        //No decoder: identified by its frame synchronization
+        candidates.add(new TetrapolCandidate());
 
         //Primary protocols that decode the FM demodulated audio
         candidates.add(new AudioCandidate("MPT-1327", CandidateGroup.PROTOCOL, 10,
@@ -251,6 +253,14 @@ public final class CandidateFactory
         if(AFSKMode.isModem(candidateName) || DataCandidate.Mode.matches(candidateName))
         {
             return new DecodeConfigNBFM();
+        }
+
+        //No TETRAPOL decoder: monitor the 12.5 kHz channel's GMSK as FM
+        if(TetrapolCandidate.NAME.equals(candidateName))
+        {
+            DecodeConfigNBFM fm = new DecodeConfigNBFM();
+            fm.setBandwidth(Bandwidth.BW_12_5);
+            return fm;
         }
 
         return switch(candidateName)

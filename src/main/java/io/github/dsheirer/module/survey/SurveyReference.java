@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.module.analyze.DataCandidate;
+import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
 import io.github.dsheirer.service.radioreference.SiteRecord;
@@ -317,9 +318,14 @@ public final class SurveyReference
             return mode.contains("edacs") ? Agreement.FULL : Agreement.NONE;
         }
 
+        if(protocol.equals(TetrapolCandidate.NAME))
+        {
+            return mode.contains("tetrapol") ? Agreement.FULL : Agreement.NONE;
+        }
+
         if(protocol.startsWith("TETRA"))
         {
-            return mode.contains("tetra") ? Agreement.FULL : Agreement.NONE;
+            return mode.contains("tetra") && !mode.contains("tetrapol") ? Agreement.FULL : Agreement.NONE;
         }
 
         if(protocol.equals("YSF"))

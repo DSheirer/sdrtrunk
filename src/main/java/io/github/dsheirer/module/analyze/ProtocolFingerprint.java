@@ -114,7 +114,7 @@ public class ProtocolFingerprint
         new Fingerprint("POCSAG 1200", 1200, Modulation.FSK2, 4500, 0),
         new Fingerprint("POCSAG 2400", 2400, Modulation.FSK2, 4500, 0),
         new Fingerprint("TETRA", 18000, Modulation.DQPSK, 0, 0.0567), //measured
-        new Fingerprint("Tetrapol", 8000, Modulation.FSK2, 1700, 0),
+        new Fingerprint("Tetrapol", 8000, Modulation.FSK2, 1550, 0), //measured
         new Fingerprint("VDL Mode 2", 10500, Modulation.D8PSK, 0, 0),
         new Fingerprint("YSF", 4800, Modulation.FSK4, 2900, 0) //measured
     );
