@@ -46,9 +46,14 @@ public class SignalHeuristicsPowerLineTest
 
     private static Analysis analyze(Type type, double snr)
     {
+        return analyze(type, snr, 4800.0);
+    }
+
+    private static Analysis analyze(Type type, double snr, double baudRate)
+    {
         int samples = (int)(SAMPLE_RATE * 3.0);
-        float[][] signal = SyntheticSignal.generate(type, SAMPLE_RATE, 4800.0, OFFSET, snr, samples, 1);
-        double bandwidth = type == Type.C4FM || type == Type.FSK2 ? 9000.0 : 4800.0 * 1.35;
+        float[][] signal = SyntheticSignal.generate(type, SAMPLE_RATE, baudRate, OFFSET, snr, samples, 1);
+        double bandwidth = type == Type.C4FM || type == Type.FSK2 ? 9000.0 : baudRate * 1.35;
         SignalHeuristics heuristics = new SignalHeuristics(SAMPLE_RATE,
             new SignalCenterer.Measurement(true, 0.0, bandwidth, snr - 1.3, SAMPLE_RATE));
 
@@ -100,7 +105,7 @@ public class SignalHeuristicsPowerLineTest
     @Test
     public void fskIsNotPsk()
     {
-        for(Type type: new Type[]{Type.C4FM, Type.MSK, Type.FSK2})
+        for(Type type: new Type[]{Type.C4FM, Type.MSK, Type.GMSK, Type.FSK2})
         {
             Analysis analysis = analyze(type, 20.0);
             assertTrue(analysis.get(Heuristic.FSK).score() >= 0.5, type + " FSK");
@@ -108,6 +113,21 @@ public class SignalHeuristicsPowerLineTest
             assertTrue(Math.abs(analysis.carrierOffset() - OFFSET) <= 60.0, type + " carrier " +
                 analysis.carrierOffset());
         }
+    }
+
+    /**
+     * GMSK has DQPSK's phase changes and unclear levels, but its constant envelope and 2nd power line pair make it FSK,
+     * and at 8000 baud it fingerprints as TETRAPOL
+     */
+    @Test
+    public void gmskFingerprintsAsTetrapol()
+    {
+        Analysis analysis = analyze(Type.GMSK, 20.0, 8000.0);
+        assertTrue(analysis.get(Heuristic.FSK).score() >= 0.5, "FSK " + analysis.get(Heuristic.FSK));
+        assertTrue(analysis.get(Heuristic.PSK).score() < 0.5, "PSK " + analysis.get(Heuristic.PSK));
+        HeuristicResult fingerprint = analysis.get(Heuristic.FINGERPRINT);
+        assertTrue(fingerprint.value() != null && fingerprint.value().contains("Tetrapol"), fingerprint.toString());
+        assertTrue(Math.abs(analysis.carrierOffset() - OFFSET) <= 5.0, "carrier " + analysis.carrierOffset());
     }
 
     @Test

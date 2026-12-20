@@ -27,6 +27,7 @@ import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
 import io.github.dsheirer.module.analyze.ProtocolDetails;
+import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -441,7 +442,8 @@ public final class SurveyFingerprint
 
         return switch(protocol)
         {
-            case "P25 Phase 1 C4FM", "P25 Phase 1 LSM", "P25 Phase 2", "DMR", "NXDN96", "NXDN Type-D", "YSF" ->
+            case "P25 Phase 1 C4FM", "P25 Phase 1 LSM", "P25 Phase 2", "DMR", "NXDN96", "NXDN Type-D", "YSF",
+                 TetrapolCandidate.NAME ->
                 12_500.0;
             case "NXDN48", "dPMR" -> 6_250.0;
             default -> Double.NaN;
