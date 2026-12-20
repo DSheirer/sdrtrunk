@@ -21,6 +21,8 @@ package io.github.dsheirer.module.analyze;
 
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.MessageDirection;
+import io.github.dsheirer.module.decode.am.DecodeConfigAM;
+import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog.Bandwidth;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.cw.CWDecoder;
 import io.github.dsheirer.module.decode.dmr.DMRDecoder;
@@ -127,6 +129,11 @@ public final class CandidateFactory
         candidates.add(new AudioCandidate("Passport", CandidateGroup.PROTOCOL, 20,
             () -> new PassportDecoder(new DecodeConfigPassport()), null, null));
 
+        for(DataCandidate.Mode mode: DataCandidate.Mode.values())
+        {
+            candidates.add(new DataCandidate(mode));
+        }
+
         //Waveform identification when a protocol decoder cannot identify the payload
         for(AFSKMode mode: AFSKMode.values())
         {
@@ -173,7 +180,20 @@ public final class CandidateFactory
             return null;
         }
 
-        if(AFSKMode.isModem(candidateName))
+        //Playback monitors the appropriate modulation. The framers only identify data during analysis.
+        if(DataCandidate.Mode.ACARS.label.equals(candidateName))
+        {
+            return new DecodeConfigAM();
+        }
+
+        if(DataCandidate.Mode.AIS.label.equals(candidateName))
+        {
+            DecodeConfigNBFM fm = new DecodeConfigNBFM();
+            fm.setBandwidth(Bandwidth.BW_25_0);
+            return fm;
+        }
+
+        if(AFSKMode.isModem(candidateName) || DataCandidate.Mode.matches(candidateName))
         {
             return new DecodeConfigNBFM();
         }
