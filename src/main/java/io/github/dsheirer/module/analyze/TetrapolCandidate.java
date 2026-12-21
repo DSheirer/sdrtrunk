@@ -19,18 +19,32 @@
 
 package io.github.dsheirer.module.analyze;
 
+import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.tetrapol.DecodeConfigTetrapol;
+import io.github.dsheirer.module.decode.tetrapol.TetrapolDecoder;
+import io.github.dsheirer.module.decode.tetrapol.message.PagingMessage;
+import io.github.dsheirer.module.decode.tetrapol.message.TetrapolLogicalChannel;
+import io.github.dsheirer.module.decode.tetrapol.message.TetrapolMessage;
+import io.github.dsheirer.module.decode.tetrapol.message.link.CircuitDataSignalling;
+import io.github.dsheirer.module.decode.tetrapol.message.link.VoiceChannelSignalling;
+import io.github.dsheirer.module.decode.tetrapol.message.tsdu.SystemInfo;
+import io.github.dsheirer.module.decode.tetrapol.message.tsdu.Tsdu;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 
 /**
  * Identifies TETRAPOL (PAS 0001-2): GMSK at 8000 bit/s in 160-bit, 20 ms frames.  Each frame starts with an 8-bit
  * header whose bits 1 to 7 are the frame synchronization sequence 1010011 in the transmitted (not yet differentially
- * decoded) bit stream, and the rest of the frame is scrambled.  sdrtrunk has no TETRAPOL decoder, so the candidate
- * looks for the sequence at the frame period: a run of consecutive frames whose synchronization sequences nearly all
+ * decoded) bit stream, and the rest of the frame is scrambled.  The candidate's evidence is the sequence at the frame
+ * period: a run of consecutive frames whose synchronization sequences nearly all
  * match.  A single 7-bit sequence is too short to be evidence; a run of them, 160 bits apart, isn't found by chance or
  * in another protocol.
  *
  * Both signal polarities are tested, since the sequence is in the transmitted bits and a receiver may invert the
  * spectrum.  Each of eight symbol clock phases has its own bit stream, as in the data candidate.
+ *
+ * The TETRAPOL decoder runs alongside the detector to report the details: the channel type (control or traffic), the
+ * network identity of a control channel's system information (country code, network, location area and site) and
+ * the scrambling code.  The decoder's messages provide the details only: the score is the detector's.
  */
 public class TetrapolCandidate extends ProtocolCandidate
 {
@@ -60,6 +74,13 @@ public class TetrapolCandidate extends ProtocolCandidate
      * Channel filter cutoff in Hertz: GMSK at 8000 bit/s spans about +/-3.7 kHz (99% power)
      */
     private static final double CUTOFF = 5000;
+    /**
+     * Detail labels and channel types
+     */
+    public static final String COUNTRY_CODE = "Country Code";
+    public static final String SCRAMBLING_CODE = "Scrambling Code";
+    public static final String CONTROL = "Control";
+    public static final String TRAFFIC = "Traffic";
     private final SyncTracker[] mPhases = new SyncTracker[PHASES];
     private double mRate;
     private double mClock;
@@ -75,6 +96,7 @@ public class TetrapolCandidate extends ProtocolCandidate
     private double mPreviousQ;
     private double mOffset;
     private double mOffsetGain;
+    private TetrapolDecoder mDetailDecoder;
 
     public TetrapolCandidate()
     {
@@ -115,12 +137,95 @@ public class TetrapolCandidate extends ProtocolCandidate
         {
             mPhases[x] = new SyncTracker();
         }
+
+        startDetailDecoder(sampleRate);
+    }
+
+    /**
+     * Starts the TETRAPOL decoder that collects the details, when it accepts the sample rate.
+     */
+    private void startDetailDecoder(double sampleRate)
+    {
+        stopDetailDecoder();
+
+        try
+        {
+            TetrapolDecoder decoder = new TetrapolDecoder(new DecodeConfigTetrapol());
+            decoder.setMessageListener(this::receiveDetails);
+            decoder.setSampleRate(sampleRate);
+            decoder.start();
+            mDetailDecoder = decoder;
+        }
+        catch(IllegalArgumentException e)
+        {
+            //The decoder needs more samples per symbol than the detector: the details aren't available
+            mDetailDecoder = null;
+        }
+    }
+
+    private void stopDetailDecoder()
+    {
+        if(mDetailDecoder != null)
+        {
+            mDetailDecoder.stop();
+            mDetailDecoder.removeMessageListener();
+            mDetailDecoder = null;
+        }
+    }
+
+    /**
+     * Collects the details of a valid message from the TETRAPOL decoder.  Only messages with a frame check sequence
+     * (HDLC FCS) identify the channel type: a voice frame's 3-bit CRC passes too often by chance.
+     */
+    private void receiveDetails(IMessage message)
+    {
+        if(!(message instanceof TetrapolMessage) || !message.isValid())
+        {
+            return;
+        }
+
+        ProtocolDetails details = getDetails();
+
+        switch(message)
+        {
+            case SystemInfo systemInfo ->
+            {
+                details.addDecisive(ProtocolDetails.CHANNEL_TYPE, CONTROL);
+
+                if(systemInfo.isNormalMode())
+                {
+                    details.add(COUNTRY_CODE, String.valueOf(systemInfo.getCountryCode()));
+                    details.add("Network", String.valueOf(systemInfo.getNetwork()));
+                    details.add("Area", String.valueOf(systemInfo.getLocationArea()));
+                }
+
+                details.add("Site", "BN:" + systemInfo.getBnId() + " RSW:" + systemInfo.getRswId() + " BS:" +
+                    systemInfo.getBsId());
+            }
+            case PagingMessage paging -> details.add(ProtocolDetails.CHANNEL_TYPE, CONTROL);
+            case VoiceChannelSignalling vch -> details.add(ProtocolDetails.CHANNEL_TYPE, TRAFFIC);
+            case CircuitDataSignalling cd -> details.add(ProtocolDetails.CHANNEL_TYPE, TRAFFIC);
+            case Tsdu tsdu when tsdu.getChannel() == TetrapolLogicalChannel.SCH ||
+                tsdu.getChannel() == TetrapolLogicalChannel.SCH_TI -> details.add(ProtocolDetails.CHANNEL_TYPE, TRAFFIC);
+            default ->
+            {
+                //No details
+            }
+        }
+
+        int scramblingCode = mDetailDecoder != null ? mDetailDecoder.getMessageFramer().getScramblingCode() : -1;
+
+        if(scramblingCode >= 0)
+        {
+            details.add(SCRAMBLING_CODE, String.valueOf(scramblingCode));
+        }
     }
 
     @Override
     public void stop()
     {
         //Only complete runs count.
+        stopDetailDecoder();
     }
 
     @Override
@@ -155,6 +260,11 @@ public class TetrapolCandidate extends ProtocolCandidate
             mPreviousQ = q;
             mOffset += (angle - mOffset) * mOffsetGain;
             sample(angle - mOffset);
+        }
+
+        if(mDetailDecoder != null)
+        {
+            mDetailDecoder.receive(samples);
         }
     }
 

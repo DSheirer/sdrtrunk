@@ -306,6 +306,10 @@ public class TalkgroupRangeEditor extends IdentifierEditor<TalkgroupRange>
                 new IntegerFormatter(1,16777215), "Format: 1 - 16777215"));
         details.add(new TalkgroupDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
                 new HexFormatter(1, 0xFFFFFF), "Format: 1 - FFFFFF"));
+        details.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.DECIMAL, new IntegerFormatter(0,4095),
+                new IntegerFormatter(0,4095), "Format: 0 - 4095"));
+        details.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFF),
+                new HexFormatter(0, 0xFFF), "Format: 0 - FFF"));
         details.add(new TalkgroupDetail(Protocol.DMR, IntegerFormat.DECIMAL, new IntegerFormatter(1,16777215),
                 new IntegerFormatter(1,16777215), "Format: 1 - 16777215"));
         details.add(new TalkgroupDetail(Protocol.DMR, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0XFFFFFF),

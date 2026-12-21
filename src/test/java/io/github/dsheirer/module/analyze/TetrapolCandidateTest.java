@@ -94,6 +94,47 @@ class TetrapolCandidateTest
     }
 
     /**
+     * The TETRAPOL decoder that runs alongside the detector reports the channel type and scrambling code of the
+     * recording of a traffic channel
+     */
+    @Test
+    void reportsTrafficChannelDetails() throws Exception
+    {
+        java.io.File recording = new java.io.File("D:/Recordings/TETRAPOL/20240117_164007_393440000_extract_baseband.wav");
+        org.junit.jupiter.api.Assumptions.assumeTrue(recording.exists());
+        TetrapolCandidate candidate = new TetrapolCandidate();
+
+        try(io.github.dsheirer.source.wave.ComplexWaveSource source =
+                new io.github.dsheirer.source.wave.ComplexWaveSource(recording, false))
+        {
+            source.setListener(buffer -> {
+                java.util.Iterator<ComplexSamples> it = buffer.iterator();
+
+                while(it.hasNext())
+                {
+                    candidate.receive(it.next());
+                }
+            });
+            source.start();
+            candidate.start(source.getSampleRate());
+
+            while(true)
+            {
+                source.next(2048, true);
+            }
+        }
+        catch(java.io.IOException ioe)
+        {
+            //End of recording
+        }
+
+        CandidateResult result = candidate.getResult();
+        candidate.stop();
+        assertEquals(TetrapolCandidate.TRAFFIC, result.detailValues().get(ProtocolDetails.CHANNEL_TYPE), result.toString());
+        assertEquals("104", result.detailValues().get(TetrapolCandidate.SCRAMBLING_CODE), result.toString());
+    }
+
+    /**
      * Frames of scrambled (random) bits with the frame synchronization sequence in header bits 1 to 7
      */
     private static boolean[] frames(int frameLength, boolean sync)

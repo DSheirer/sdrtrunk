@@ -34,6 +34,7 @@ import io.github.dsheirer.dsp.filter.iir.DeemphasisFilter;
 import io.github.dsheirer.filter.AllPassFilter;
 import io.github.dsheirer.filter.FilterSet;
 import io.github.dsheirer.filter.IFilter;
+import io.github.dsheirer.filter.SyncLossMessageFilter;
 import io.github.dsheirer.identifier.patch.PatchGroupManager;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.MessageDirection;
@@ -161,6 +162,11 @@ import io.github.dsheirer.module.decode.tetra.TetraTrafficChannelManager;
 import io.github.dsheirer.module.decode.tetra.audio.TetraAudioModule;
 import io.github.dsheirer.module.decode.tetra.message.filter.TetraMessageFilterSet;
 import io.github.dsheirer.module.decode.tetra.phy.TetraMode;
+import io.github.dsheirer.module.decode.tetrapol.DecodeConfigTetrapol;
+import io.github.dsheirer.module.decode.tetrapol.TetrapolDecoder;
+import io.github.dsheirer.module.decode.tetrapol.TetrapolDecoderState;
+import io.github.dsheirer.module.decode.tetrapol.TetrapolMessageFilter;
+import io.github.dsheirer.module.decode.tetrapol.TetrapolTrafficChannelManager;
 import io.github.dsheirer.module.decode.ysf.DecodeConfigYSF;
 import io.github.dsheirer.module.decode.ysf.YSFDecoder;
 import io.github.dsheirer.module.decode.ysf.YSFDecoderState;
@@ -236,6 +242,10 @@ public class DecoderFactory
             case DMR:
                 processDMR(channel, settings, modules, aliasList, (DecodeConfigDMR)decodeConfig,
                     trafficChannelManager, channelDescriptor);
+                break;
+            case TETRAPOL:
+                processTetrapol(channel, modules, (DecodeConfigTetrapol)decodeConfig, trafficChannelManager,
+                    channelDescriptor);
                 break;
             case EDACS:
                 processEDACS(settings, channel, modules, aliasList, decodeConfig, trafficChannelManager,
@@ -829,6 +839,43 @@ public class DecoderFactory
     }
 
     /**
+     * Creates the TETRAPOL decoder modules.  A standard (control) channel has a traffic channel manager that follows
+     * the traffic channels it assigns, and a traffic channel's decoder state tears the traffic channel down when its
+     * call ends.
+     */
+    private static void processTetrapol(Channel channel, List<Module> modules, DecodeConfigTetrapol config,
+                                        TrafficChannelManager trafficChannelManager,
+                                        IChannelDescriptor channelDescriptor)
+    {
+        //Add a channel rotation monitor when we have multiple control channel frequencies specified
+        if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency sctmf &&
+            sctmf.hasMultipleFrequencies())
+        {
+            List<State> activeStates = new ArrayList<>();
+            activeStates.add(State.CONTROL);
+            modules.add(new ChannelRotationMonitor(activeStates, sctmf.getFrequencyRotationDelay()));
+        }
+
+        modules.add(new TetrapolDecoder(config));
+
+        if(channel.getChannelType() == ChannelType.STANDARD)
+        {
+            TetrapolTrafficChannelManager tetrapolTCM = new TetrapolTrafficChannelManager(channel);
+            modules.add(tetrapolTCM);
+            modules.add(new TetrapolDecoderState(tetrapolTCM, false));
+        }
+        else
+        {
+            //A traffic channel reports its calls to the traffic channel manager of the control channel that started it
+            TetrapolDecoderState decoderState = new TetrapolDecoderState(
+                trafficChannelManager instanceof TetrapolTrafficChannelManager parent ? parent : null, true);
+            decoderState.setDataChannel(config.isDataChannel());
+            decoderState.setCurrentChannel(channelDescriptor);
+            modules.add(decoderState);
+        }
+    }
+
+    /**
      * Creates decoder modules for the NXDN decoder.
      * @param channel configuration with center frequency
      * @param modules to receive the decoder modules
@@ -1176,6 +1223,10 @@ public class DecoderFactory
             case TETRA:
                 filters.add(new TetraMessageFilterSet());
                 break;
+            case TETRAPOL:
+                filters.add(new TetrapolMessageFilter());
+                filters.add(new SyncLossMessageFilter());
+                break;
             case YSF:
                 filters.add(new YSFMessageFilter());
                 break;
@@ -1227,6 +1278,8 @@ public class DecoderFactory
                 return new DecodeConfigP25Phase2();
             case TETRA:
                 return new DecodeConfigTetra();
+            case TETRAPOL:
+                return new DecodeConfigTetrapol();
             case YSF:
                 return new DecodeConfigYSF();
             case DPMR:
@@ -1334,6 +1387,18 @@ public class DecoderFactory
                     copyTetra.setIgnoreDataCalls(((DecodeConfigTetra)config).isIgnoreDataCalls());
                     copyTetra.setIgnoreEncryptedCalls(((DecodeConfigTetra)config).isIgnoreEncryptedCalls());
                     return copyTetra;
+                case TETRAPOL:
+                    DecodeConfigTetrapol copyTetrapol = new DecodeConfigTetrapol();
+                    copyTetrapol.setBand(((DecodeConfigTetrapol)config).getBand());
+                    copyTetrapol.setScramblingCode(((DecodeConfigTetrapol)config).getScramblingCode());
+                    copyTetrapol.setTrafficChannelPoolSize(((DecodeConfigTetrapol)config).getTrafficChannelPoolSize());
+                    copyTetrapol.setIgnoreDataCalls(((DecodeConfigTetrapol)config).isIgnoreDataCalls());
+                    copyTetrapol.setChannelMap(new ArrayList<>(((DecodeConfigTetrapol)config).getChannelMap()));
+                    copyTetrapol.setPolarity(((DecodeConfigTetrapol)config).getPolarity());
+                    copyTetrapol.setChannelSpacing(((DecodeConfigTetrapol)config).getChannelSpacing());
+                    copyTetrapol.setReferenceChannelId(((DecodeConfigTetrapol)config).getReferenceChannelId());
+                    copyTetrapol.setReferenceFrequency(((DecodeConfigTetrapol)config).getReferenceFrequency());
+                    return copyTetrapol;
                 case YSF:
                     DecodeConfigYSF copyYSF = new DecodeConfigYSF();
                     transferJMBESettings((DecodeConfigYSF)config, copyYSF);

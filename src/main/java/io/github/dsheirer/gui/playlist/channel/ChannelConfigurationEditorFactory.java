@@ -83,6 +83,8 @@ public class ChannelConfigurationEditorFactory
                 return new DPMRConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case DSTAR:
                 return new DSTARConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case TETRAPOL:
+                return new TetrapolConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             default:
                 if(decoderType != null && !mLoggedUnrecognizedTypes.contains(decoderType))
                 {
