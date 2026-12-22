@@ -261,54 +261,63 @@ public class OverlapSaveChannelManager implements ISourceEventProcessor
 
     private void startChannelSource(OverlapSaveChannelSource source)
     {
-        synchronized(mLock)
+        mTunerController.getLock().lock();
+
+        try
         {
-            OverlapSaveChannelizer channelizer;
+            synchronized(mLock)
+            {
+                OverlapSaveChannelizer channelizer;
 
-            try
-            {
-                channelizer = getChannelizer();
-            }
-            catch(IllegalArgumentException | IllegalStateException e)
-            {
-                failChannelSource(source, e.getMessage());
-                return;
-            }
-
-            //The source's channel was designed for the channelizer that existed when the source was created.  If the
-            //tuner sample rate changed since, the source can't use this channelizer.
-            if(Math.abs(channelizer.getSampleRate() - source.getTunerSampleRate()) > 0.5)
-            {
-                failChannelSource(source, "Tuner sample rate changed from [" + source.getTunerSampleRate() +
-                    "] to [" + channelizer.getSampleRate() + "] before the channel started");
-                return;
-            }
-
-            if(channelizer.getChannelCount() == 0)
-            {
-                //A restart of the sample stream, or the first start
-                synchronized(mProcessLock)
+                try
                 {
-                    channelizer.reset();
+                    channelizer = getChannelizer();
+                }
+                catch(IllegalArgumentException | IllegalStateException e)
+                {
+                    failChannelSource(source, e.getMessage());
+                    return;
+                }
+
+                //The source's channel was designed for the channelizer that existed when the source was created.  If the
+                //tuner sample rate changed since, the source can't use this channelizer.
+                if(Math.abs(channelizer.getSampleRate() - source.getTunerSampleRate()) > 0.5)
+                {
+                    failChannelSource(source, "Tuner sample rate changed from [" + source.getTunerSampleRate() +
+                        "] to [" + channelizer.getSampleRate() + "] before the channel started");
+                    return;
+                }
+
+                if(channelizer.getChannelCount() == 0)
+                {
+                    //A restart of the sample stream, or the first start
+                    synchronized(mProcessLock)
+                    {
+                        channelizer.reset();
+                    }
+                }
+
+                //Bring the channel up to date with any frequency change that's still pending, which can fail the source
+                source.updateTunerFrequency(mCenterFrequency);
+
+                if(source.isFailed())
+                {
+                    return;
+                }
+
+                channelizer.addChannel(source);
+                mSourceEventBroadcaster.broadcast(SourceEvent.channelCountChange(getTunerChannelCount()));
+
+                if(channelizer.getChannelCount() == 1)
+                {
+                    mBufferDispatcher.start();
+                    mTunerController.addBufferListener(mBufferDispatcher);
                 }
             }
-
-            //Bring the channel up to date with any frequency change that's still pending, which can fail the source
-            source.updateTunerFrequency(mCenterFrequency);
-
-            if(source.isFailed())
-            {
-                return;
-            }
-
-            channelizer.addChannel(source);
-            mSourceEventBroadcaster.broadcast(SourceEvent.channelCountChange(getTunerChannelCount()));
-
-            if(channelizer.getChannelCount() == 1)
-            {
-                mBufferDispatcher.start();
-                mTunerController.addBufferListener(mBufferDispatcher);
-            }
+        }
+        finally
+        {
+            mTunerController.getLock().unlock();
         }
     }
 
@@ -322,23 +331,32 @@ public class OverlapSaveChannelManager implements ISourceEventProcessor
 
     private void stopChannelSource(OverlapSaveChannelSource source)
     {
-        synchronized(mLock)
+        mTunerController.getLock().lock();
+
+        try
         {
-            mChannelSources.remove(source);
-            OverlapSaveChannelizer channelizer = mChannelizer;
-
-            if(channelizer != null)
+            synchronized(mLock)
             {
-                channelizer.removeChannel(source);
-            }
+                mChannelSources.remove(source);
+                OverlapSaveChannelizer channelizer = mChannelizer;
 
-            mSourceEventBroadcaster.broadcast(SourceEvent.channelCountChange(getTunerChannelCount()));
+                if(channelizer != null)
+                {
+                    channelizer.removeChannel(source);
+                }
 
-            if(channelizer != null && channelizer.getChannelCount() == 0)
-            {
-                mTunerController.removeBufferListener(mBufferDispatcher);
-                mBufferDispatcher.stop();
+                mSourceEventBroadcaster.broadcast(SourceEvent.channelCountChange(getTunerChannelCount()));
+
+                if(channelizer != null && channelizer.getChannelCount() == 0)
+                {
+                    mTunerController.removeBufferListener(mBufferDispatcher);
+                    mBufferDispatcher.stop();
+                }
             }
+        }
+        finally
+        {
+            mTunerController.getLock().unlock();
         }
 
         try
