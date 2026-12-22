@@ -363,7 +363,7 @@ public class M17DecoderTest
     void demodulatesWithNoise()
     {
         M17TestSignal signal = M17TestSignal.voice(VOICE, 50, 1);
-        int valid = 0;
+        long valid = 0;
 
         for(int seed = 0; seed < 4; seed++)
         {
