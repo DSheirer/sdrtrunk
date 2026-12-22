@@ -241,6 +241,7 @@ public enum Setting
     VIEWER_DMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dmr"),
     VIEWER_DPMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dpmr"),
     VIEWER_DSTAR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dstar"),
+    VIEWER_M17_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.m17"),
     VIEWER_MPT1327_CHANNEL_MAP(Node.VIEWER, "channel.map.mpt1327"),
     VIEWER_MPT1327_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.mpt1327"),
     VIEWER_NXDN_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.nxdn"),

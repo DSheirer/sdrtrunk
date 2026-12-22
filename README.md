@@ -16,6 +16,7 @@ A cross-platform java application for decoding, monitoring, recording and stream
 [![Decoder: DMR](https://img.shields.io/badge/Decoder-DMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dmr)
 [![Decoder: dPMR](https://img.shields.io/badge/Decoder-dPMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dpmr)
 [![Decoder: D-STAR](https://img.shields.io/badge/Decoder-D--STAR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#d-star)
+[![Decoder: M17](https://img.shields.io/badge/Decoder-M17-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#m17)
 [![Decoder: NXDN](https://img.shields.io/badge/Decoder-NXDN-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#nxdn)
 [![Decoder: TETRA](https://img.shields.io/badge/Decoder-TETRA-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#tetra)
 [![Decoder: TETRAPOL](https://img.shields.io/badge/Decoder-TETRAPOL-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#tetrapol)

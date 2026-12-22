@@ -50,6 +50,9 @@ import io.github.dsheirer.module.decode.ltrnet.message.osw.SystemIdle;
 import io.github.dsheirer.module.decode.ltrstandard.DecodeConfigLTRStandard;
 import io.github.dsheirer.module.decode.ltrstandard.LTRStandardDecoder;
 import io.github.dsheirer.module.decode.ltrstandard.message.LTRMessage;
+import io.github.dsheirer.module.decode.m17.DecodeConfigM17;
+import io.github.dsheirer.module.decode.m17.M17Decoder;
+import io.github.dsheirer.module.decode.m17.message.LinkSetup;
 import io.github.dsheirer.module.decode.mdc1200.MDCDecoder;
 import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIIDecoder;
@@ -165,6 +168,8 @@ public final class CandidateFactory
             CandidateFactory::extractNXDN));
         candidates.add(new BasebandCandidate("dPMR", 20, () -> new DPMRDecoder(new DecodeConfigDPMR()), null));
         candidates.add(new BasebandCandidate("YSF", 20, () -> new YSFDecoder(new DecodeConfigYSF()), null));
+        candidates.add(new BasebandCandidate("M17", 20, () -> new M17Decoder(new DecodeConfigM17()),
+            CandidateFactory::extractM17));
         candidates.add(new BasebandCandidate("TETRA", 20, () -> new TetraDecoder(tetraConfig(TetraMode.TMO)),
             CandidateFactory::extractTetra));
         candidates.add(new BasebandCandidate("TETRA DMO", 20, () -> new TetraDecoder(tetraConfig(TetraMode.DMO)),
@@ -278,6 +283,7 @@ public final class CandidateFactory
             case "NXDN Type-D" -> new DecodeConfigNXDN(TransmissionMode.TYPE_D);
             case "dPMR" -> new DecodeConfigDPMR();
             case "YSF" -> new DecodeConfigYSF();
+            case "M17" -> new DecodeConfigM17();
             case "TETRA" -> tetraConfig(TetraMode.TMO);
             case "TETRA DMO" -> tetraConfig(TetraMode.DMO);
             case "EDACS" -> edacsConfig(false);
@@ -552,6 +558,18 @@ public final class CandidateFactory
         if(system != null)
         {
             details.add("System", String.format("%04X", system));
+        }
+    }
+
+    /**
+     * Adds the M17 channel access number and the type of channel
+     */
+    private static void extractM17(IMessage message, ProtocolDetails details)
+    {
+        if(message instanceof LinkSetup linkSetup && linkSetup.isValid())
+        {
+            details.add(ProtocolDetails.CHANNEL_TYPE, linkSetup.isVoice() ? "Voice" : "Data");
+            details.add("CAN", String.valueOf(linkSetup.getChannelAccessNumber()));
         }
     }
 

@@ -25,8 +25,8 @@ import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.AliasIDType;
 
 /**
- * Amateur radio callsign alias identifier (ie YSF source or destination callsign).  Callsigns match without regard to
- * case or surrounding whitespace.
+ * Amateur radio callsign alias identifier (ie YSF and M17 source or destination callsign).  Callsigns match without
+ * regard to case or surrounding whitespace.
  */
 public class Callsign extends AliasID
 {

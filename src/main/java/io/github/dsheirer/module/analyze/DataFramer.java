@@ -22,7 +22,7 @@ package io.github.dsheirer.module.analyze;
 /** Consumes demodulated symbols for one timing hypothesis. Returns a detail only on a positive match. */
 interface DataFramer
 {
-    /** Binary symbols are 0/1, M17 symbols are two-bit values. */
+    /** Symbols are binary, 0 or 1. */
     String receive(int symbol);
 
     /** Reflected CCITT polynomial. HDLC and ACARS use different initial values and residues. */

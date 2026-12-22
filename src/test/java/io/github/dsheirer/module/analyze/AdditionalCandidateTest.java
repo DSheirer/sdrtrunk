@@ -115,28 +115,9 @@ class AdditionalCandidateTest
         for(int rate: new int[]{25000, 50000})
         {
             assertEquals(2, direct(Mode.DSTAR, symbols, rate).validMessages());
-            assertEquals(0, direct(Mode.M17, symbols, rate).validMessages());
         }
         Arrays.fill(symbols, 2216, 2240, 1200);
         assertEquals(0, direct(Mode.DSTAR, symbols, 50000).validMessages());
-    }
-
-    @Test
-    void m17RequiresRepeatedFourLevelFrames()
-    {
-        int[] symbols = new Random(17).ints(1800, 0, 4).map(v -> 1600 * v - 2400).toArray();
-        int[] sync = {-2400, -2400, -2400, -2400, 2400, 2400, -2400, 2400};
-        for(int x = 200; x < symbols.length - 8; x += 192)
-        {
-            System.arraycopy(sync, 0, symbols, x, 8);
-        }
-        for(int rate: new int[]{25000, 50000})
-        {
-            assertTrue(direct(Mode.M17, symbols, rate).score() > 0.9);
-            assertEquals(0, direct(Mode.DSTAR, symbols, rate).validMessages());
-        }
-        Arrays.setAll(symbols, x -> symbols[x] > 0 ? 2400 : -2400);
-        assertEquals(0, direct(Mode.M17, symbols, 50000).validMessages());
     }
 
     @Test

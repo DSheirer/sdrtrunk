@@ -19,7 +19,6 @@
 
 package io.github.dsheirer.module.analyze;
 
-import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.module.decode.dgps.DgpsMessage;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -37,7 +36,6 @@ public class DataCandidate extends ProtocolCandidate
         DGPS("DGPS", 9600, 0, 0, "2FSK"),
         ACARS("ACARS", 2400, 1200, 2400, "AM MSK"),
         DSTAR("D-STAR", 4800, 0, 0, "GMSK"),
-        M17("M17", 4800, 0, 0, "4FSK"),
         RAIL("Railroad EOT/HOT", 1200, 1200, 1800, "FFSK"),
         DSC("Marine DSC", 1200, 1300, 2100, "VHF FSK"),
         SAME("NOAA SAME", 3125.0 / 6, 6250.0 / 3, 1562.5, "AFSK");
@@ -90,7 +88,6 @@ public class DataCandidate extends ProtocolCandidate
     private long mTick;
     private long mLastMatch;
     private double[] mWindow;
-    private float[] mMatchedFilter;
     private int mPointer;
     private Tone mMark;
     private Tone mSpace;
@@ -132,13 +129,6 @@ public class DataCandidate extends ProtocolCandidate
             throw new IllegalArgumentException("Insufficient samples per symbol");
         }
 
-        if(mMode == Mode.M17)
-        {
-            //Match the transmit RRC pulse before slicing the four frequency levels.
-            mMatchedFilter = FilterFactory.getRootRaisedCosineFilter(mRate, mMode.baud, 0.5, 8);
-            length = mMatchedFilter.length;
-        }
-
         mWindow = new double[length];
         mPointer = 0;
         mTick = 0;
@@ -164,7 +154,6 @@ public class DataCandidate extends ProtocolCandidate
                 case ACARS -> new DataFramer.Acars();
                 case DSC -> new DataFramer.Dsc();
                 case DSTAR -> new DigitalFramer.DStar();
-                case M17 -> new DigitalFramer.M17();
                 case RAIL -> new DigitalFramer.Rail();
                 case SAME -> new DataFramer.Same();
             };
@@ -276,25 +265,8 @@ public class DataCandidate extends ProtocolCandidate
             return 1.6 * center > 0.3 * (mWindow[mPointer] + mWindow[(mPointer + 2) % 3]) ? 1 : 0;
         }
 
-        double sum = 0;
-        if(mMode == Mode.M17)
-        {
-            int pointer = mPointer;
-            for(float tap: mMatchedFilter)
-            {
-                sum += mWindow[pointer] * tap;
-                if(++pointer == mWindow.length)
-                {
-                    pointer = 0;
-                }
-            }
-
-            //M17 dibits 00,01,10,11 correspond to +800,+2400,-800,-2400 Hz respectively.
-            double deviation = sum * mRate / (2 * Math.PI);
-            return (deviation < 0 ? 2 : 0) | (Math.abs(deviation) > 1600 ? 1 : 0);
-        }
-
         int margin = mWindow.length / 4;
+        double sum = 0;
         for(int x = margin; x < mWindow.length - margin; x++)
         {
             sum += mWindow[(mPointer + x) % mWindow.length];
