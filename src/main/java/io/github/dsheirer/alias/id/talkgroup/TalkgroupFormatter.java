@@ -72,6 +72,7 @@ public class TalkgroupFormatter
         mFormatterMap.put(Protocol.FLEX, capcodeFormatter);
         mFormatterMap.put(Protocol.POCSAG, capcodeFormatter);
         mFormatterMap.put(Protocol.TETRA, new DMRTalkgroupFormatter());
+        mFormatterMap.put(Protocol.TETRAPOL, new DMRTalkgroupFormatter());
         mFormatterMap.put(Protocol.UNKNOWN, new UnknownTalkgroupFormatter());
     }
 

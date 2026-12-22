@@ -63,6 +63,7 @@ import io.github.dsheirer.module.decode.mpt1327.MPT1327Decoder;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327Message;
 import io.github.dsheirer.module.decode.mpt1327.Sync;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
+import io.github.dsheirer.module.decode.tetrapol.DecodeConfigTetrapol;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.NXDNDecoder;
 import io.github.dsheirer.module.decode.nxdn.NXDNMessage;
@@ -172,7 +173,7 @@ public final class CandidateFactory
         candidates.add(edacs("EDACS ESK", true));
         candidates.add(new BasebandCandidate("Motorola Type II", 30,
             () -> new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII()), CandidateFactory::extractMotorolaTypeII));
-        //No decoder: identified by its frame synchronization
+        //Identified by its frame synchronization, with the TETRAPOL decoder reporting the channel and network details
         candidates.add(new TetrapolCandidate());
         candidates.add(new Fsk4BurstCandidate());
 
@@ -261,12 +262,9 @@ public final class CandidateFactory
             return new DecodeConfigNBFM();
         }
 
-        //No TETRAPOL decoder: monitor the 12.5 kHz channel's GMSK as FM
         if(TetrapolCandidate.NAME.equals(candidateName))
         {
-            DecodeConfigNBFM fm = new DecodeConfigNBFM();
-            fm.setBandwidth(Bandwidth.BW_12_5);
-            return fm;
+            return new DecodeConfigTetrapol();
         }
 
         return switch(candidateName)

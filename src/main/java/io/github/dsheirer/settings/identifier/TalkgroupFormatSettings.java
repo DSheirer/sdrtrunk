@@ -157,6 +157,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case POCSAG:
             case DPMR:
             case TETRA:
+            case TETRAPOL:
             case YSF:
             case UNKNOWN:
                 return IntegerFormat.DECIMAL;
@@ -188,6 +189,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case POCSAG:
             case DPMR:
             case TETRA:
+            case TETRAPOL:
             case YSF:
             case UNKNOWN:
                 return IntegerFormat.DECIMAL_HEXADECIMAL;
@@ -220,6 +222,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
             case DPMR:
             case TETRA:
+            case TETRAPOL:
                 return true;
             case UNKNOWN:
             default:
@@ -362,6 +365,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case TETRA:
                 return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.TETRA),
                     isTalkgroupFixedWidth(Protocol.TETRA));
+            case TETRAPOL:
+                return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.TETRAPOL),
+                    isTalkgroupFixedWidth(Protocol.TETRAPOL));
             case YSF:
                 return AnalogTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.YSF),
                     isTalkgroupFixedWidth(Protocol.YSF));

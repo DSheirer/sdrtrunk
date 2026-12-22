@@ -357,6 +357,10 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
                 "Format: 1 - 16,777,215"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
                 "Format: 1 - FFFFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFF),
+                "Format: 0 - 4,095"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFF),
+                "Format: 0 - FFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),

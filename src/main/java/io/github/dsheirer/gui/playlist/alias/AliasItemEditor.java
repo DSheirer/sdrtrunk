@@ -882,6 +882,12 @@ public class AliasItemEditor extends Editor<Alias>
             tetraMenu.getItems().add(new AddRadioIdRangeItem(Protocol.TETRA));
             tetraMenu.getItems().add(new AddTetraIdentifierItem("TETRA Radio ID (MCC/MNC)", TetraRadio::new));
 
+            Menu tetrapolMenu = new ProtocolMenu(Protocol.TETRAPOL);
+            tetrapolMenu.getItems().add(new AddTalkgroupItem(Protocol.TETRAPOL, "Group ID"));
+            tetrapolMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.TETRAPOL, "Group ID Range"));
+            tetrapolMenu.getItems().add(new AddRadioIdItem(Protocol.TETRAPOL));
+            tetrapolMenu.getItems().add(new AddRadioIdRangeItem(Protocol.TETRAPOL));
+
             Menu ysfMenu = new ProtocolMenu(Protocol.YSF);
             ysfMenu.getItems().add(new AddTalkgroupItem(Protocol.YSF, "Digital Group ID (DG-ID)"));
             ysfMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.YSF, "Digital Group ID (DG-ID) Range"));
@@ -892,7 +898,7 @@ public class AliasItemEditor extends Editor<Alias>
 
             mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, dpmrMenu, dstarMenu, edacsMenu, fleetsyncMenu, flexMenu,
                 ltrMenu, mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
-                ysfMenu, new SeparatorMenuItem(), lojackMenu);
+                tetrapolMenu, ysfMenu, new SeparatorMenuItem(), lojackMenu);
         }
 
         return mAddIdentifierButton;
