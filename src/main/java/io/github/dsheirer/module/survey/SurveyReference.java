@@ -369,9 +369,9 @@ public final class SurveyReference
             return telemetry || mode.equals("am") || mode.contains("acars") ? Agreement.FULL : Agreement.NONE;
         }
 
-        if(SurveyFingerprint.isDataMode(protocol, DataCandidate.Mode.AIS))
+        if(SurveyFingerprint.isDataMode(protocol, DataCandidate.Mode.AIS, DataCandidate.Mode.DGPS))
         {
-            if(telemetry || mode.contains("ais"))
+            if(telemetry || mode.contains(lower(protocol)))
             {
                 return Agreement.FULL;
             }

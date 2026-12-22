@@ -24,6 +24,7 @@ import io.github.dsheirer.module.analyze.CandidateFactory;
 import io.github.dsheirer.module.analyze.CandidateGroup;
 import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
+import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
 import io.github.dsheirer.module.analyze.ProtocolDetails;
@@ -257,6 +258,7 @@ public final class SurveyFingerprint
         if(best != null && score >= POSSIBLE_SCORE)
         {
             entry.setStatus(score >= IDENTIFIED_SCORE ? SurveyEntry.Status.IDENTIFIED : SurveyEntry.Status.POSSIBLE);
+            String previousProtocol = entry.getProtocol();
             entry.setProtocol(best.name());
             entry.setConfidence(score);
 
@@ -270,6 +272,15 @@ public final class SurveyFingerprint
             }
 
             Map<String,String> details = new LinkedHashMap<>(best.detailValues());
+            //A short subsequent capture of the same station may miss its periodic position pages.
+            String station = details.get(ProtocolDetails.REFERENCE_STATION);
+            if(DataCandidate.Mode.DGPS.getLabel().equals(best.name()) && best.name().equals(previousProtocol) &&
+                station != null && station.equals(entry.getDetails().get(ProtocolDetails.REFERENCE_STATION)) &&
+                entry.getDetails().containsKey(ProtocolDetails.SOURCE_LOCATION))
+            {
+                details.putIfAbsent(ProtocolDetails.SOURCE_LOCATION, entry.getDetails().get(ProtocolDetails.SOURCE_LOCATION));
+            }
+
             String channelType = details.remove(ProtocolDetails.CHANNEL_TYPE);
             entry.setVendors(details.remove(ProtocolDetails.VENDOR));
             entry.setDetails(details);
@@ -606,6 +617,7 @@ public final class SurveyFingerprint
             case "LTR", "LTR-Net", "Passport" -> "Repeater";
             case "P25 Phase 2" -> "Traffic";
             case "YSF", "dPMR" -> "Voice";
+            case "DGPS", Fsk4BurstCandidate.NAME -> "Data";
             case "TETRA" -> "Trunked";
             case "TETRA DMO" -> "Direct Mode";
             default -> null;

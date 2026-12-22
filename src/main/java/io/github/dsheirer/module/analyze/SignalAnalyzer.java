@@ -201,10 +201,7 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         }
         catch(Throwable t)
         {
-            mState = AnalysisState.ERROR;
-            mMessage = "Analysis error: " + t.getMessage();
-            stopCandidates();
-            publish();
+            fail(t);
             return;
         }
 
@@ -375,11 +372,36 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
 
         if(mState == AnalysisState.ACQUIRING)
         {
-            mMessage = "Stopped before a signal was found";
+            //A short recording can end before the search times out. A signal filling the channel
+            //can still be identified at the tuned frequency, just as on timeout during live analysis.
+            if(getElapsedMillis() >= MIN_ACQUIRE_MILLIS)
+            {
+                try
+                {
+                    startAnalysis(mCenterer.measure());
+                }
+                catch(Throwable t)
+                {
+                    fail(t);
+                    return;
+                }
+            }
+            else
+            {
+                mMessage = "Stopped before a signal was found";
+            }
         }
 
         stopCandidates();
         mState = AnalysisState.COMPLETE;
+        publish();
+    }
+
+    private void fail(Throwable t)
+    {
+        mState = AnalysisState.ERROR;
+        mMessage = "Analysis error: " + t.getMessage();
+        stopCandidates();
         publish();
     }
 
@@ -604,9 +626,14 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
             new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband, protocol)) : Collections.emptyList();
         SignalCenterer.Measurement measurement = mState == AnalysisState.ACQUIRING ? mCenterer.measure() :
             mMeasurement;
+        String message = mMessage;
+        if(mState != AnalysisState.ERROR && protocol != null && protocol.score() >= 0.8)
+        {
+            message = null;
+        }
         return new AnalysisSnapshot(mState, getElapsedMillis(), mCenterOffset,
             measurement.signalFound() ? measurement.bandwidth() : 0.0,
             measurement.signalFound() ? measurement.snr() : Double.NaN, List.copyOf(results),
-            List.copyOf(heuristics), mMessage, getChannelFrequency());
+            List.copyOf(heuristics), message, getChannelFrequency());
     }
 }

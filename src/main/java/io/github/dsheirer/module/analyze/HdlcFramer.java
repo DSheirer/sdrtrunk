@@ -19,25 +19,39 @@
 
 package io.github.dsheirer.module.analyze;
 
-/** NRZI and HDLC common to AIS and Bell 202 AX.25. No packet contents are retained as result details. */
+import io.github.dsheirer.bits.BinaryMessage;
+
+/** NRZI and HDLC common to AIS, DGPS and Bell 202 AX.25. No packet contents are retained as result details. */
 class HdlcFramer implements DataFramer
 {
     private final boolean mAis;
     private final boolean[] mRaw = new boolean[4096];
     private final int[] mOctets = new int[512];
+    private final DgpsAssembler mDgps;
     private boolean mPrevious;
+    private boolean mTwoBack;
     private int mShift;
     private int mCount = -1;
 
     HdlcFramer(boolean ais)
     {
         mAis = ais;
+        mDgps = null;
+    }
+
+    HdlcFramer(DgpsAssembler dgps)
+    {
+        mAis = false;
+        mDgps = dgps;
     }
 
     @Override
-    public String receive(boolean mark)
+    public String receive(int symbol)
     {
-        boolean bit = mark == mPrevious;
+        boolean mark = symbol != 0;
+        //DGPS compares levels two symbols apart, independent of discriminator polarity.
+        boolean bit = mark == (mDgps == null ? mPrevious : mTwoBack);
+        mTwoBack = mPrevious;
         mPrevious = mark;
         mShift = ((mShift << 1) | (bit ? 1 : 0)) & 255;
 
@@ -95,6 +109,15 @@ class HdlcFramer implements DataFramer
         }
 
         int bytes = bits / 8 - 2;
+        if(mDgps != null)
+        {
+            BinaryMessage message = new BinaryMessage(bytes * 8);
+            for(int i = 0; i < bytes; i++)
+            {
+                message.setByte(i * 8, (byte)mOctets[i]);
+            }
+            return mDgps.decode(message);
+        }
         return mAis ? ais(bytes) : ax25(bytes);
     }
 

@@ -19,6 +19,9 @@
 
 package io.github.dsheirer.module.analyze;
 
+import io.github.dsheirer.dsp.filter.FilterFactory;
+import io.github.dsheirer.module.decode.dgps.DgpsMessage;
+import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 
 /**
@@ -31,7 +34,11 @@ public class DataCandidate extends ProtocolCandidate
     {
         AX25("AX.25", 1200, 1200, 2200, "Bell 202"),
         AIS("AIS", 9600, 0, 0, "GMSK"),
+        DGPS("DGPS", 9600, 0, 0, "2FSK"),
         ACARS("ACARS", 2400, 1200, 2400, "AM MSK"),
+        DSTAR("D-STAR", 4800, 0, 0, "GMSK"),
+        M17("M17", 4800, 0, 0, "4FSK"),
+        RAIL("Railroad EOT/HOT", 1200, 1200, 1800, "FFSK"),
         DSC("Marine DSC", 1200, 1300, 2100, "VHF FSK"),
         SAME("NOAA SAME", 3125.0 / 6, 6250.0 / 3, 1562.5, "AFSK");
 
@@ -83,13 +90,24 @@ public class DataCandidate extends ProtocolCandidate
     private long mTick;
     private long mLastMatch;
     private double[] mWindow;
+    private float[] mMatchedFilter;
     private int mPointer;
     private Tone mMark;
     private Tone mSpace;
     private double mPreviousI;
     private double mPreviousQ;
     private double mOffset;
+    private double mOffsetGain;
     private boolean mAprs;
+    private DgpsAssembler mDgps;
+    private Listener<DgpsMessage> mDgpsListener;
+    private long mTimestamp;
+
+    /** Optional channel output. Analysis alone only collects protocol details. */
+    public void setDgpsListener(Listener<DgpsMessage> listener)
+    {
+        mDgpsListener = listener;
+    }
 
     public DataCandidate(Mode mode)
     {
@@ -101,7 +119,7 @@ public class DataCandidate extends ProtocolCandidate
     @Override
     public boolean isBaseband()
     {
-        return mMode == Mode.AIS || mMode == Mode.ACARS;
+        return mMode.mark == 0 || mMode == Mode.ACARS;
     }
 
     @Override
@@ -114,26 +132,40 @@ public class DataCandidate extends ProtocolCandidate
             throw new IllegalArgumentException("Insufficient samples per symbol");
         }
 
+        if(mMode == Mode.M17)
+        {
+            //Match the transmit RRC pulse before slicing the four frequency levels.
+            mMatchedFilter = FilterFactory.getRootRaisedCosineFilter(mRate, mMode.baud, 0.5, 8);
+            length = mMatchedFilter.length;
+        }
+
         mWindow = new double[length];
         mPointer = 0;
         mTick = 0;
         mLastMatch = -mPhases.length * 2;
         mClock = 0;
         mPreviousI = mPreviousQ = mOffset = 0;
+        mOffsetGain = 1.0 / (32 * Math.round(mRate / mMode.baud));
 
-        if(mMode != Mode.AIS)
+        if(mMode.mark != 0)
         {
             mMark = new Tone(length, mMode.mark / mRate);
             mSpace = new Tone(length, mMode.space / mRate);
         }
 
+        //Different timing phases may recover successive reference station pages.
+        mDgps = mMode == Mode.DGPS ? new DgpsAssembler() : null;
         for(int x = 0; x < mPhases.length; x++)
         {
             mPhases[x] = switch(mMode)
             {
                 case AX25, AIS -> new HdlcFramer(mMode == Mode.AIS);
+                case DGPS -> new HdlcFramer(mDgps);
                 case ACARS -> new DataFramer.Acars();
                 case DSC -> new DataFramer.Dsc();
+                case DSTAR -> new DigitalFramer.DStar();
+                case M17 -> new DigitalFramer.M17();
+                case RAIL -> new DigitalFramer.Rail();
                 case SAME -> new DataFramer.Same();
             };
         }
@@ -165,6 +197,7 @@ public class DataCandidate extends ProtocolCandidate
             return;
         }
 
+        mTimestamp = samples.timestamp();
         for(int x = 0; x < samples.i().length; x++)
         {
             double i = samples.i()[x];
@@ -176,12 +209,11 @@ public class DataCandidate extends ProtocolCandidate
             }
             else
             {
-                //AIS exceeds the bandwidth of the analyzer's 8 kHz audio. Discriminate at the input
-                //rate and track residual carrier offset slowly compared to an NRZI run.
+                //Discriminate at the input rate to preserve the symbol bandwidth and remove residual DC.
                 double angle = Math.atan2(q * mPreviousI - i * mPreviousQ, i * mPreviousI + q * mPreviousQ);
                 mPreviousI = i;
                 mPreviousQ = q;
-                mOffset += (angle - mOffset) / (32 * mWindow.length);
+                mOffset += (angle - mOffset) * mOffsetGain;
                 sample(angle - mOffset);
             }
         }
@@ -197,21 +229,14 @@ public class DataCandidate extends ProtocolCandidate
             return;
         }
 
-        boolean mark;
-        if(mMode == Mode.AIS)
-        {
-            mark = aisSymbol();
-        }
-        else
-        {
-            mark = mMark.energy(mWindow, mPointer) > mSpace.energy(mWindow, mPointer);
-        }
+        int symbol = mMode.mark == 0 ? directSymbol() :
+            (mMark.energy(mWindow, mPointer) > mSpace.energy(mWindow, mPointer) ? 1 : 0);
 
         while(mClock >= mRate)
         {
             mClock -= mRate;
             DataFramer framer = mPhases[(int)(mTick % mPhases.length)];
-            String evidence = framer.receive(mark);
+            String evidence = framer.receive(symbol);
 
             //Adjacent timing hypotheses often validate the same frame. Count it only once.
             if(evidence != null && mTick - mLastMatch > mPhases.length)
@@ -219,6 +244,19 @@ public class DataCandidate extends ProtocolCandidate
                 mLastMatch = mTick;
                 mAprs |= APRS.equals(evidence);
                 receiveEvidence(mMode.description, evidence);
+                if(mDgps != null)
+                {
+                    DgpsMessage message = mDgps.assemble(mTimestamp);
+                    if(message.station() >= 0)
+                    {
+                        getDetails().add(ProtocolDetails.REFERENCE_STATION, Integer.toString(message.station()));
+                    }
+                    getDetails().add(ProtocolDetails.SOURCE_LOCATION, message.getLocationText());
+                    if(mDgpsListener != null)
+                    {
+                        mDgpsListener.receive(message);
+                    }
+                }
             }
 
             mTick++;
@@ -230,21 +268,38 @@ public class DataCandidate extends ProtocolCandidate
      * full three-sample average can erase an isolated 9600 baud symbol. Apply mild peaking at
      * this rate. At higher rates integrate only the central portion of the symbol.
      */
-    private boolean aisSymbol()
+    private int directSymbol()
     {
-        if(mWindow.length == 3)
+        if((mMode == Mode.AIS || mMode == Mode.DGPS) && mWindow.length == 3)
         {
             double center = mWindow[(mPointer + 1) % 3];
-            return 1.6 * center > 0.3 * (mWindow[mPointer] + mWindow[(mPointer + 2) % 3]);
+            return 1.6 * center > 0.3 * (mWindow[mPointer] + mWindow[(mPointer + 2) % 3]) ? 1 : 0;
+        }
+
+        double sum = 0;
+        if(mMode == Mode.M17)
+        {
+            int pointer = mPointer;
+            for(float tap: mMatchedFilter)
+            {
+                sum += mWindow[pointer] * tap;
+                if(++pointer == mWindow.length)
+                {
+                    pointer = 0;
+                }
+            }
+
+            //M17 dibits 00,01,10,11 correspond to +800,+2400,-800,-2400 Hz respectively.
+            double deviation = sum * mRate / (2 * Math.PI);
+            return (deviation < 0 ? 2 : 0) | (Math.abs(deviation) > 1600 ? 1 : 0);
         }
 
         int margin = mWindow.length / 4;
-        double sum = 0;
         for(int x = margin; x < mWindow.length - margin; x++)
         {
             sum += mWindow[(mPointer + x) % mWindow.length];
         }
-        return sum > 0;
+        return sum > 0 ? 1 : 0;
     }
 
     @Override

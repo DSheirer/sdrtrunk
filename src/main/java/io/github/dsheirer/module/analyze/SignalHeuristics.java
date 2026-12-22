@@ -1066,7 +1066,8 @@ public class SignalHeuristics
         //look like AM speech. Prefer a confirmed audio clock without feeding it to the RF classifiers.
         CandidateResult protocol = context.protocol();
         boolean modem = protocol != null && protocol.score() >= 0.8 &&
-            (AFSKMode.isModem(protocol.name()) || DataCandidate.Mode.matches(protocol.name()));
+            (AFSKMode.isModem(protocol.name()) || DataCandidate.Mode.matches(protocol.name()) ||
+                PagingCandidate.matches(protocol.name()));
 
         //Voice: the larger of the FM audio and AM envelope syllabic spreads
         double fmSpread = mFMVoiceWindows > 0 ? mFMVoiceSpreadSum / mFMVoiceWindows : 0.0;

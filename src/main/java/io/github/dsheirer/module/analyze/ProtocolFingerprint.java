@@ -96,6 +96,8 @@ public class ProtocolFingerprint
     public static final List<Fingerprint> FINGERPRINTS = List.of(
         new Fingerprint("AIS", 9600, Modulation.FSK2, 2200, 0),
         new Fingerprint("D-STAR", 4800, Modulation.FSK2, 1150, 0),
+        new Fingerprint("DGPS", 9600, Modulation.FSK2, 3000, 0), //measured
+        new Fingerprint(Fsk4BurstCandidate.NAME, 9600, Modulation.FSK4, 4800, 0), //measured
         new Fingerprint("DMR", 4800, Modulation.FSK4, 1900, 0.060), //measured
         new Fingerprint("dPMR", 2400, Modulation.FSK4, 930, 0), //measured
         new Fingerprint("EDACS / ProVoice", 9600, Modulation.FSK2, 1880, 0), //measured

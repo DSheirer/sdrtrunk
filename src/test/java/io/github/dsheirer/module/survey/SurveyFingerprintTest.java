@@ -31,6 +31,7 @@ import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.HeuristicResult;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 public class SurveyFingerprintTest
@@ -293,6 +294,29 @@ public class SurveyFingerprintTest
         assertFalse(SurveyFingerprint.hasToneSquelch(other));
         other.setSignaling(List.of("DCS Code: 023N"));
         assertTrue(SurveyFingerprint.hasToneSquelch(other));
+    }
+
+    @Test
+    void dgpsStationLocationAppearsInSurveyDetails()
+    {
+        String location = "43.872469, -78.713043";
+        CandidateResult result = new CandidateResult("DGPS", CandidateGroup.PROTOCOL, 0.99, 4, 0, null, null,
+            Map.of("Source Location", location, "Reference Station", "13"));
+        SurveyEntry entry = new SurveyEntry();
+        SurveyFingerprint.apply(entry, snapshot(12_000, 16, result), 1000);
+        assertEquals("DGPS", entry.getProtocol());
+        assertEquals("Data", entry.getChannelType());
+        assertEquals(location, entry.getDetails().get("Source Location"));
+
+        CandidateResult partial = new CandidateResult("DGPS", CandidateGroup.PROTOCOL, 0.95, 1, 0, null, null,
+            Map.of("Reference Station", "13"));
+        SurveyFingerprint.apply(entry, snapshot(12_000, 16, partial), 2000);
+        assertEquals(location, entry.getDetails().get("Source Location"));
+
+        CandidateResult other = new CandidateResult("DGPS", CandidateGroup.PROTOCOL, 0.95, 1, 0, null, null,
+            Map.of("Reference Station", "14"));
+        SurveyFingerprint.apply(entry, snapshot(12_000, 16, other), 3000);
+        assertFalse(entry.getDetails().containsKey("Source Location"));
     }
 
     /**

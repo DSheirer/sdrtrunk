@@ -68,6 +68,10 @@ import io.github.dsheirer.module.decode.dmr.channel.DmrRestLsn;
 import io.github.dsheirer.module.decode.dmr.message.DMRMessage;
 import io.github.dsheirer.module.decode.dmr.message.filter.DmrMessageFilterSet;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
+import io.github.dsheirer.module.decode.dstar.DSTARDecoder;
+import io.github.dsheirer.module.decode.dstar.DSTARDecoderState;
+import io.github.dsheirer.module.decode.dstar.DSTARMessageFilter;
+import io.github.dsheirer.module.decode.dstar.DecodeConfigDSTAR;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
 import io.github.dsheirer.module.decode.edacs.EDACSAnalogTrafficDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
@@ -120,6 +124,12 @@ import io.github.dsheirer.module.decode.nxdn.NXDNTrafficChannelManager;
 import io.github.dsheirer.module.decode.nxdn.audio.NXDNAudioModule;
 import io.github.dsheirer.module.decode.nxdn.layer3.filter.NXDNMessageFilterSet;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
+import io.github.dsheirer.module.decode.dgps.DgpsDecoder;
+import io.github.dsheirer.module.decode.dgps.DgpsDecoderState;
+import io.github.dsheirer.module.decode.dgps.DgpsMessageFilter;
+import io.github.dsheirer.module.decode.fsk4.Fsk4BurstDecoder;
+import io.github.dsheirer.module.decode.fsk4.Fsk4BurstDecoderState;
+import io.github.dsheirer.module.decode.fsk4.Fsk4BurstMessageFilter;
 import io.github.dsheirer.module.decode.pager.PagerDecoder;
 import io.github.dsheirer.module.decode.pager.PagerDecoderState;
 import io.github.dsheirer.module.decode.pager.PagerMessageFilter;
@@ -269,6 +279,9 @@ public class DecoderFactory
             case DPMR:
                 processDPMR(settings, modules, aliasList, (DecodeConfigDPMR)decodeConfig);
                 break;
+            case DSTAR:
+                processDSTAR(modules, (DecodeConfigDSTAR)decodeConfig);
+                break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
         }
@@ -377,6 +390,16 @@ public class DecoderFactory
         DPMRAudioModule audioModule = new DPMRAudioModule(settings, aliasList);
         configureJMBEAudioModule(audioModule, decodeConfig);
         modules.add(audioModule);
+    }
+
+    /**
+     * Creates the D-STAR decoder and decoder state.  There is no audio module because the JMBE library does not support
+     * the D-STAR vocoder (AMBE 3600 x 2400).
+     */
+    private static void processDSTAR(List<Module> modules, DecodeConfigDSTAR decodeConfig)
+    {
+        modules.add(new DSTARDecoder(decodeConfig));
+        modules.add(new DSTARDecoderState());
     }
 
     /**
@@ -1036,6 +1059,14 @@ public class DecoderFactory
                         modules.add(new LJ1200Decoder());
                         modules.add(new LJ1200DecoderState());
                         break;
+                    case FSK4_9600:
+                        modules.add(new Fsk4BurstDecoder());
+                        modules.add(new Fsk4BurstDecoderState());
+                        break;
+                    case DGPS:
+                        modules.add(new DgpsDecoder());
+                        modules.add(new DgpsDecoderState());
+                        break;
                     case PAGER:
                         modules.add(new PagerDecoder());
                         modules.add(new PagerDecoderState());
@@ -1127,6 +1158,12 @@ public class DecoderFactory
             case P25_PHASE2:
                 filters.add(new P25P2MessageFilterSet());
                 break;
+            case FSK4_9600:
+                filters.add(new Fsk4BurstMessageFilter());
+                break;
+            case DGPS:
+                filters.add(new DgpsMessageFilter());
+                break;
             case PAGER:
                 filters.add(new PagerMessageFilter());
                 break;
@@ -1144,6 +1181,9 @@ public class DecoderFactory
                 break;
             case DPMR:
                 filters.add(new DPMRMessageFilter());
+                break;
+            case DSTAR:
+                filters.add(new DSTARMessageFilter());
                 break;
             default:
                 break;
@@ -1191,6 +1231,8 @@ public class DecoderFactory
                 return new DecodeConfigYSF();
             case DPMR:
                 return new DecodeConfigDPMR();
+            case DSTAR:
+                return new DecodeConfigDSTAR();
             default:
                 throw new IllegalArgumentException("DecodeConfigFactory - unknown decoder type [" + decoder + "]");
         }
@@ -1300,6 +1342,8 @@ public class DecoderFactory
                     DecodeConfigDPMR copyDPMR = new DecodeConfigDPMR();
                     transferJMBESettings((DecodeConfigDPMR)config, copyDPMR);
                     return copyDPMR;
+                case DSTAR:
+                    return new DecodeConfigDSTAR();
                 case P25_PHASE1:
                     DecodeConfigP25Phase1 originalP25P1 = (DecodeConfigP25Phase1)config;
                     DecodeConfigP25Phase1 copyP25P1 = new DecodeConfigP25Phase1();
