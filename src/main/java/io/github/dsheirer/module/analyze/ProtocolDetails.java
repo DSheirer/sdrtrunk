@@ -22,6 +22,18 @@ package io.github.dsheirer.module.analyze;
 import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.p25.identifier.APCO25Rfss;
+import io.github.dsheirer.module.decode.p25.identifier.APCO25Site;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.standard.LCAdjacentSiteStatusBroadcast;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.standard.LCAdjacentSiteStatusBroadcastExplicit;
+import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1Message;
+import io.github.dsheirer.module.decode.p25.phase1.message.pdu.ambtc.osp.AMBTCAdjacentStatusBroadcast;
+import io.github.dsheirer.module.decode.p25.phase1.message.tdu.TDULCMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.AdjacentStatusBroadcast;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastExplicit;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastExtendedExplicit;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastImplicit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -94,8 +106,22 @@ public class ProtocolDetails
 
         if(identifiers != null)
         {
+            APCO25Rfss rfss = null;
+            APCO25Site site = null;
+
             for(Identifier identifier: identifiers)
             {
+                if(identifier instanceof APCO25Rfss apco25Rfss)
+                {
+                    rfss = apco25Rfss;
+                    continue;
+                }
+                else if(identifier instanceof APCO25Site apco25Site)
+                {
+                    site = apco25Site;
+                    continue;
+                }
+
                 String label = identifier != null ? FORM_LABELS.get(identifier.getForm()) : null;
 
                 if(label != null && identifier.getValue() != null)
@@ -103,12 +129,40 @@ public class ProtocolDetails
                     add(label, identifier.toString());
                 }
             }
+
+            //A P25 site number is only unique within its RFSS, e.g. 2-003
+            if(rfss != null && site != null && !isP25Neighbor(message))
+            {
+                add("Site", String.format("%d-%03d", rfss.getValue(), site.getValue()));
+            }
         }
 
         if(mExtractor != null)
         {
             mExtractor.accept(message, this);
         }
+    }
+
+    /**
+     * Indicates if the message describes a neighbor of the P25 site that sent it
+     */
+    private static boolean isP25Neighbor(IMessage message)
+    {
+        Object content = switch(message)
+        {
+            case LDU1Message ldu1 -> ldu1.getLinkControlWord();
+            case TDULCMessage tdulc -> tdulc.getLinkControlWord();
+            case MacMessage mac -> mac.getMacStructure();
+            default -> message;
+        };
+
+        return content instanceof AdjacentStatusBroadcast ||
+            content instanceof AMBTCAdjacentStatusBroadcast ||
+            content instanceof LCAdjacentSiteStatusBroadcast ||
+            content instanceof LCAdjacentSiteStatusBroadcastExplicit ||
+            content instanceof AdjacentStatusBroadcastImplicit ||
+            content instanceof AdjacentStatusBroadcastExplicit ||
+            content instanceof AdjacentStatusBroadcastExtendedExplicit;
     }
 
     /**
