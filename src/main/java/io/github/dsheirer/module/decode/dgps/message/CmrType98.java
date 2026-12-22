@@ -17,41 +17,20 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.dgps;
+package io.github.dsheirer.module.decode.dgps.message;
 
 import io.github.dsheirer.bits.BinaryMessage;
-import io.github.dsheirer.bits.IntField;
 
-/** Type 0x94 CMR+ station information fragment. Page numbers are zero based. */
-public class CmrPlusPage extends CmrMessage
+/** Type 0x98 companion record. Its payload semantics are unverified. */
+public class CmrType98 extends CmrMessage
 {
-    private static final IntField STATION = IntField.length8(32);
-    private static final IntField PAGE = IntField.length8(40);
-    private static final IntField LAST_PAGE = IntField.length8(48);
-    private static final int DATA = 56;
-
-    CmrPlusPage(BinaryMessage message)
+    CmrType98(BinaryMessage message)
     {
         super(message);
     }
 
-    public int getStation()
+    public BinaryMessage getPayload()
     {
-        return mMessage.getInt(STATION);
-    }
-
-    public int getPage()
-    {
-        return mMessage.getInt(PAGE);
-    }
-
-    public int getLastPage()
-    {
-        return mMessage.getInt(LAST_PAGE);
-    }
-
-    public BinaryMessage getData()
-    {
-        return mMessage.getSubMessage(DATA, mMessage.size() - 16);
+        return mMessage.getSubMessage(32, mMessage.size() - 16);
     }
 }

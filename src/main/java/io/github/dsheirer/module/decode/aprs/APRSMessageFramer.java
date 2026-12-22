@@ -24,6 +24,7 @@ import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.aprs.message.APRSMessageFactory;
 import io.github.dsheirer.module.decode.aprs.sync.APRSSoftSyncDetector;
 import io.github.dsheirer.module.decode.aprs.sync.APRSSoftSyncDetectorFactory;
+import io.github.dsheirer.module.decode.hdlc.HdlcFCS;
 import io.github.dsheirer.sample.Listener;
 import java.util.function.LongSupplier;
 
@@ -56,10 +57,6 @@ public class APRSMessageFramer
     private static final int BUFFER_LENGTH = 4096;
     private static final int BUFFER_MASK = BUFFER_LENGTH - 1;
     private static final int MAXIMUM_STARTS = 16;
-    private static final int CRC_POLYNOMIAL = 0x8408;
-    private static final int CRC_INITIAL = 0xFFFF;
-    /* CRC remainder of an error free frame, including its FCS */
-    private static final int CRC_RESIDUAL = 0xF0B8;
 
     private enum FrameCheck
     {
@@ -258,7 +255,7 @@ public class APRSMessageFramer
         int ones = 0;
         int octet = 0;
         int bitCount = 0;
-        int crc = CRC_INITIAL;
+        int crc = HdlcFCS.INITIAL;
         mOctetCount = 0;
 
         for(int x = 0; x < length; x++)
@@ -283,7 +280,7 @@ public class APRSMessageFramer
             if(++bitCount == 8)
             {
                 mOctets[mOctetCount++] = octet;
-                crc = updateCRC(crc, octet);
+                crc = HdlcFCS.update(crc, octet);
                 octet = 0;
                 bitCount = 0;
 
@@ -299,7 +296,7 @@ public class APRSMessageFramer
             return FrameCheck.INCOMPLETE;
         }
 
-        return crc == CRC_RESIDUAL ? FrameCheck.VALID : FrameCheck.FCS_ERROR;
+        return crc == HdlcFCS.RESIDUAL ? FrameCheck.VALID : FrameCheck.FCS_ERROR;
     }
 
     /**
@@ -327,38 +324,6 @@ public class APRSMessageFramer
         }
 
         return start != 0 || (mOctets[ADDRESS_LENGTH - 1] & 1) == 0;
-    }
-
-    /**
-     * Updates the CRC with an octet
-     */
-    private static int updateCRC(int crc, int octet)
-    {
-        crc ^= octet;
-
-        for(int x = 0; x < 8; x++)
-        {
-            crc = (crc & 1) != 0 ? (crc >> 1) ^ CRC_POLYNOMIAL : crc >> 1;
-        }
-
-        return crc;
-    }
-
-    /**
-     * Calculates the frame check sequence for the octets.
-     * @param octets of the frame, without the FCS
-     * @return FCS, transmitted least significant octet first
-     */
-    public static int calculateFCS(byte[] octets)
-    {
-        int crc = CRC_INITIAL;
-
-        for(byte octet : octets)
-        {
-            crc = updateCRC(crc, octet & 0xFF);
-        }
-
-        return ~crc & 0xFFFF;
     }
 
     /**

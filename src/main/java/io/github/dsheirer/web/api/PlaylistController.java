@@ -214,7 +214,7 @@ public class PlaylistController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = DecoderView[].class)))
     private void listDecoders(Context ctx)
     {
-        List<DecoderView> decoders = DecoderType.PRIMARY_DECODERS.stream()
+        List<DecoderView> decoders = DecoderType.getSortedPrimaryDecoders().stream()
             .map(type -> {
                 Object configuration = DecoderFactory.getDecodeConfiguration(type);
                 JsonNode defaults = PlaylistJson.toTree(configuration);

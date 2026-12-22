@@ -19,22 +19,13 @@
 
 package io.github.dsheirer.module.analyze;
 
+import io.github.dsheirer.module.decode.hdlc.HdlcFCS;
+
 /** Consumes demodulated symbols for one timing hypothesis. Returns a detail only on a positive match. */
 interface DataFramer
 {
     /** Symbols are binary, 0 or 1. */
     String receive(int symbol);
-
-    /** Reflected CCITT polynomial. HDLC and ACARS use different initial values and residues. */
-    static int updateCrc(int crc, int octet)
-    {
-        crc ^= octet;
-        for(int bit = 0; bit < 8; bit++)
-        {
-            crc = (crc >>> 1) ^ ((crc & 1) == 0 ? 0 : 0x8408);
-        }
-        return crc;
-    }
 
     /** SAME sends octets least significant bit first. Require the end of the AB preamble and a full marker. */
     class Same implements DataFramer
@@ -119,7 +110,8 @@ interface DataFramer
             else if(mRemaining > 0 && --mRemaining == 0)
             {
                 int value = (mBits >>> 16) ^ mPolarity;
-                mCrc = updateCrc(mCrc, value);
+                //Same polynomial as the HDLC FCS, with a zero initial value and residue
+                mCrc = HdlcFCS.update(mCrc, value);
 
                 if(mCheckBytes > 0)
                 {

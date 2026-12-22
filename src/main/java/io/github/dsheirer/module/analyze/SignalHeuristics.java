@@ -1067,7 +1067,7 @@ public class SignalHeuristics
         CandidateResult protocol = context.protocol();
         boolean modem = protocol != null && protocol.score() >= 0.8 &&
             (AFSKMode.isModem(protocol.name()) || DataCandidate.Mode.matches(protocol.name()) ||
-                PagingCandidate.matches(protocol.name()));
+                DgpsCandidate.NAME.equals(protocol.name()) || PagingCandidate.matches(protocol.name()));
 
         //Voice: the larger of the FM audio and AM envelope syllabic spreads
         double fmSpread = mFMVoiceWindows > 0 ? mFMVoiceSpreadSum / mFMVoiceWindows : 0.0;

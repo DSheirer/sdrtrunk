@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.module.analyze.DataCandidate;
+import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
@@ -374,7 +375,7 @@ public final class SurveyReference
             return telemetry || mode.equals("am") || mode.contains("acars") ? Agreement.FULL : Agreement.NONE;
         }
 
-        if(SurveyFingerprint.isDataMode(protocol, DataCandidate.Mode.AIS, DataCandidate.Mode.DGPS))
+        if(SurveyFingerprint.isDataMode(protocol, DataCandidate.Mode.AIS) || DgpsCandidate.NAME.equals(protocol))
         {
             if(telemetry || mode.contains(lower(protocol)))
             {

@@ -554,7 +554,7 @@ public class ChannelEditor extends SplitPane implements IFilterProcessor, IAlias
             decodersItem.setDisable(true);
             mNewButton.getItems().addAll(decodersItem, new SeparatorMenuItem());
 
-            for(DecoderType decoderType: DecoderType.PRIMARY_DECODERS)
+            for(DecoderType decoderType: DecoderType.getSortedPrimaryDecoders())
             {
                 if(decoderType == DecoderType.P25_PHASE2)
                 {

@@ -55,6 +55,8 @@ public class ChannelConfigurationEditorFactory
                 return new AMConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case APRS:
                 return new APRSConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case DGPS:
+                return new DGPSConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case DMR:
                 return new DMRConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case LTR_NET:

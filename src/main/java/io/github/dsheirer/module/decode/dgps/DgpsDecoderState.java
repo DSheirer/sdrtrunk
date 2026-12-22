@@ -21,16 +21,18 @@ package io.github.dsheirer.module.decode.dgps;
 
 import io.github.dsheirer.channel.state.DecoderState;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.identifier.IdentifierClass;
 import io.github.dsheirer.map.GeoPosition;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.dgps.message.DgpsMessage;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.protocol.Protocol;
 
-/** Broadcasts one event per verified transmission. The NBFM decoder controls channel state. */
+/** Broadcasts the data channel state and one event per verified transmission. */
 public class DgpsDecoderState extends DecoderState
 {
     private int mFrames;
@@ -41,6 +43,7 @@ public class DgpsDecoderState extends DecoderState
     {
         if(message instanceof DgpsMessage dgps && dgps.isValid())
         {
+            broadcast(new DecoderStateEvent(this, DecoderStateEvent.Event.DECODE, State.DATA));
             mFrames++;
             getIdentifierCollection().update(dgps.getIdentifiers());
             GeoPosition location = dgps.getLocation();

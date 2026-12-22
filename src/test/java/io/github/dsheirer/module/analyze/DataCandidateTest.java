@@ -20,7 +20,6 @@
 package io.github.dsheirer.module.analyze;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.module.analyze.DataCandidate.Mode;
@@ -55,45 +54,6 @@ class DataCandidateTest
         check(Mode.AIS, packet(AIS), "AIS");
         assertEquals(1, receive(Mode.AIS, packet(AIS), 25000).validMessages());
         reject(Mode.AIS, packet(AIS.substring(0, AIS.length() - 2) + "c9"));
-    }
-
-    @Test
-    void dgpsValidatesBothChecksumsAndAssemblesStationPosition()
-    {
-        //Four consecutive pages across the four-bit sequence rollover (13, 14, 15, 0).
-        String first = dgps("888ea0a6404060a48a8c404040e1133d0200940a0d000e01060610bcff0293037177");
-        String second = dgps("888ea0a6404060a48a8c404040e1133e0200940a0d010e150d6e771d408caa034ddb");
-        String third = dgps("888ea0a6404060a48a8c404040e1133f0200940a0d020ebcb3c0c34000412e03c692");
-        String fourth = dgps("888ea0a6404060a48a8c404040e113300200940a0d030e88c58a8000e203f8038441");
-
-        for(int rate: new int[]{25000, 50000})
-        {
-            CandidateResult result = receive(Mode.DGPS, first + second + third + fourth, rate);
-            assertEquals("DGPS", result.name());
-            assertEquals(4, result.validMessages());
-            assertEquals("43.872469, -78.713043", result.detailValues().get("Source Location"));
-        }
-
-        CandidateResult partial = receive(Mode.DGPS, first + third + fourth);
-        assertEquals(3, partial.validMessages());
-        assertFalse(partial.detailValues().containsKey("Source Location"));
-        //Bad FCS, bad CMR sum with good FCS, and wrong destination with both checksums valid.
-        reject(Mode.DGPS, dgps("888ea0a6404060a48a8c404040e113010200940a0d000e01060610bcff02930316af"));
-        reject(Mode.DGPS, dgps("888ea0a6404060a48a8c404040e113010200940a0d000e01060610bcff020003239d"));
-        reject(Mode.DGPS, dgps("828ea0a6404060a48a8c404040e113010200940a0d000e01060610bcff029303f1e3"));
-        reject(Mode.AIS, first);
-    }
-
-    private static String dgps(String hex)
-    {
-        String data = "01111110".repeat(4) + bits(hex).replace("11111", "111110") + "01111110";
-        StringBuilder levels = new StringBuilder("00");
-        for(char bit: data.toCharArray())
-        {
-            int previous = levels.charAt(levels.length() - 2) - '0';
-            levels.append(bit == '0' ? 1 - previous : previous);
-        }
-        return levels.toString();
     }
 
     @Test
@@ -179,7 +139,7 @@ class DataCandidateTest
 
     /**
      * Fractional symbol timing, DC offset, additive noise and deliberately misaligned buffer boundaries.
-     * AIS, DGPS and ACARS take I/Q. The other modes use the analyzer's 8 kHz FM discriminator output.
+     * AIS and ACARS take I/Q. The other modes use the analyzer's 8 kHz FM discriminator output.
      */
     private static CandidateResult receive(Mode mode, String symbols)
     {
@@ -218,10 +178,6 @@ class DataCandidateTest
                     weight += g;
                 }
                 carrier += 2 * Math.PI * (250 + frequency / weight) / rate;
-            }
-            else if(mode == Mode.DGPS)
-            {
-                carrier += 2 * Math.PI * (615 + (mark ? 3000 : -3000)) / rate;
             }
             else if(mode == Mode.ACARS)
             {

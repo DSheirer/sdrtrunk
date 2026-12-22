@@ -24,6 +24,7 @@ import io.github.dsheirer.module.analyze.CandidateFactory;
 import io.github.dsheirer.module.analyze.CandidateGroup;
 import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
+import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
@@ -274,7 +275,7 @@ public final class SurveyFingerprint
             Map<String,String> details = new LinkedHashMap<>(best.detailValues());
             //A short subsequent capture of the same station may miss its periodic position pages.
             String station = details.get(ProtocolDetails.REFERENCE_STATION);
-            if(DataCandidate.Mode.DGPS.getLabel().equals(best.name()) && best.name().equals(previousProtocol) &&
+            if(DgpsCandidate.NAME.equals(best.name()) && best.name().equals(previousProtocol) &&
                 station != null && station.equals(entry.getDetails().get(ProtocolDetails.REFERENCE_STATION)) &&
                 entry.getDetails().containsKey(ProtocolDetails.SOURCE_LOCATION))
             {
@@ -617,7 +618,7 @@ public final class SurveyFingerprint
             case "LTR", "LTR-Net", "Passport" -> "Repeater";
             case "P25 Phase 2" -> "Traffic";
             case "YSF", "dPMR", "M17" -> "Voice";
-            case "DGPS", Fsk4BurstCandidate.NAME -> "Data";
+            case DgpsCandidate.NAME, Fsk4BurstCandidate.NAME -> "Data";
             case "TETRA" -> "Trunked";
             case "TETRA DMO" -> "Direct Mode";
             default -> null;

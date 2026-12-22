@@ -19,8 +19,6 @@
 
 package io.github.dsheirer.module.analyze;
 
-import io.github.dsheirer.module.decode.dgps.DgpsMessage;
-import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 
 /**
@@ -33,7 +31,6 @@ public class DataCandidate extends ProtocolCandidate
     {
         AX25("AX.25", 1200, 1200, 2200, "Bell 202"),
         AIS("AIS", 9600, 0, 0, "GMSK"),
-        DGPS("DGPS", 9600, 0, 0, "2FSK"),
         ACARS("ACARS", 2400, 1200, 2400, "AM MSK"),
         DSTAR("D-STAR", 4800, 0, 0, "GMSK"),
         RAIL("Railroad EOT/HOT", 1200, 1200, 1800, "FFSK"),
@@ -96,15 +93,6 @@ public class DataCandidate extends ProtocolCandidate
     private double mOffset;
     private double mOffsetGain;
     private boolean mAprs;
-    private DgpsAssembler mDgps;
-    private Listener<DgpsMessage> mDgpsListener;
-    private long mTimestamp;
-
-    /** Optional channel output. Analysis alone only collects protocol details. */
-    public void setDgpsListener(Listener<DgpsMessage> listener)
-    {
-        mDgpsListener = listener;
-    }
 
     public DataCandidate(Mode mode)
     {
@@ -143,14 +131,11 @@ public class DataCandidate extends ProtocolCandidate
             mSpace = new Tone(length, mMode.space / mRate);
         }
 
-        //Different timing phases may recover successive reference station pages.
-        mDgps = mMode == Mode.DGPS ? new DgpsAssembler() : null;
         for(int x = 0; x < mPhases.length; x++)
         {
             mPhases[x] = switch(mMode)
             {
-                case AX25, AIS -> new HdlcFramer(mMode == Mode.AIS);
-                case DGPS -> new HdlcFramer(mDgps);
+                case AX25, AIS -> new HdlcDataFramer(mMode == Mode.AIS);
                 case ACARS -> new DataFramer.Acars();
                 case DSC -> new DataFramer.Dsc();
                 case DSTAR -> new DigitalFramer.DStar();
@@ -186,7 +171,6 @@ public class DataCandidate extends ProtocolCandidate
             return;
         }
 
-        mTimestamp = samples.timestamp();
         for(int x = 0; x < samples.i().length; x++)
         {
             double i = samples.i()[x];
@@ -233,19 +217,6 @@ public class DataCandidate extends ProtocolCandidate
                 mLastMatch = mTick;
                 mAprs |= APRS.equals(evidence);
                 receiveEvidence(mMode.description, evidence);
-                if(mDgps != null)
-                {
-                    DgpsMessage message = mDgps.assemble(mTimestamp);
-                    if(message.station() >= 0)
-                    {
-                        getDetails().add(ProtocolDetails.REFERENCE_STATION, Integer.toString(message.station()));
-                    }
-                    getDetails().add(ProtocolDetails.SOURCE_LOCATION, message.getLocationText());
-                    if(mDgpsListener != null)
-                    {
-                        mDgpsListener.receive(message);
-                    }
-                }
             }
 
             mTick++;
@@ -259,7 +230,7 @@ public class DataCandidate extends ProtocolCandidate
      */
     private int directSymbol()
     {
-        if((mMode == Mode.AIS || mMode == Mode.DGPS) && mWindow.length == 3)
+        if(mMode == Mode.AIS && mWindow.length == 3)
         {
             double center = mWindow[(mPointer + 1) % 3];
             return 1.6 * center > 0.3 * (mWindow[mPointer] + mWindow[(mPointer + 2) % 3]) ? 1 : 0;

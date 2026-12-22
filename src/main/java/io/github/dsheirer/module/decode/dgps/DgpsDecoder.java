@@ -19,46 +19,39 @@
 
 package io.github.dsheirer.module.decode.dgps;
 
-import io.github.dsheirer.module.analyze.DataCandidate;
-import io.github.dsheirer.module.decode.Decoder;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.FeedbackDecoder;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
+import java.util.Arrays;
 
-/** Auxiliary decoder using the channel I/Q stream before FM audio filtering and squelch. */
-public class DgpsDecoder extends Decoder implements IComplexSamplesListener, ISourceEventListener
+/**
+ * Decoder for differential GPS (DGPS) corrections that a reference station transmits to survey equipment: Trimble
+ * compact measurement records (CMR and CMR+) in HDLC frames, 9600 baud 2FSK.
+ *
+ * All of the protocol is in this package, except for the HDLC framing that it shares with other protocols.
+ *
+ * As a FeedbackDecoder, this decoder provides its soft symbols to the channel's symbol view, with the nominal frequency
+ * deviation on the +/- PI/2 radian lines.  The demodulator produces a symbol for each of several clock phases, so the
+ * view gets one symbol for each symbol period, from the phase with the widest eye opening.  The decoder doesn't request
+ * frequency corrections.
+ */
+public class DgpsDecoder extends FeedbackDecoder implements IComplexSamplesListener, ISourceEventListener
 {
-    private DataCandidate mCandidate;
+    private static final int PHASES = DgpsDemodulator.PHASES;
+    private static final float SYMBOL_VIEW_MAXIMUM = (float)Math.PI;
+    private static final float SYMBOL_VIEW_LEVEL = SYMBOL_VIEW_MAXIMUM / 2.0f;
+    /* Averages the eye opening of each clock phase over about 32 symbols */
+    private static final float EYE_GAIN = 1.0f / 32.0f;
+    private final float[] mSymbols = new float[PHASES];
+    private final float[] mEyeOpenings = new float[PHASES];
+    private int mPhase;
+    private DgpsDemodulator mDemodulator;
+    private DgpsMessageFramer mMessageFramer;
     private double mSampleRate;
-    private final Listener<SourceEvent> mSourceListener = event -> {
-        if(event.getEvent() == SourceEvent.Event.NOTIFICATION_SAMPLE_RATE_CHANGE)
-        {
-            mSampleRate = event.getValue().doubleValue();
-            reset();
-        }
-    };
-    private final Listener<ComplexSamples> mSamples = samples -> {
-        if(mCandidate != null && isRunning())
-        {
-            mCandidate.receive(samples);
-        }
-    };
-
-    @Override
-    public void reset()
-    {
-        if(mSampleRate <= 0)
-        {
-            mCandidate = null;
-            return;
-        }
-        mCandidate = new DataCandidate(DataCandidate.Mode.DGPS);
-        mCandidate.setDgpsListener(getMessageListener()::receive);
-        mCandidate.start(mSampleRate);
-    }
 
     @Override
     public DecoderType getDecoderType()
@@ -67,14 +60,90 @@ public class DgpsDecoder extends Decoder implements IComplexSamplesListener, ISo
     }
 
     @Override
+    public String getProtocolDescription()
+    {
+        return "DGPS";
+    }
+
+    /**
+     * Sets the sample rate and discards any partial transmission
+     * @param sampleRate of the complex samples
+     * @throws IllegalArgumentException if the sample rate is too low
+     */
+    public void setSampleRate(double sampleRate)
+    {
+        mSampleRate = sampleRate;
+        setDecimatedSampleRate(sampleRate);
+        reset();
+    }
+
+    @Override
+    public void reset()
+    {
+        mDemodulator = null;
+        mPhase = 0;
+        Arrays.fill(mEyeOpenings, 0);
+
+        if(mSampleRate > 0)
+        {
+            mMessageFramer = new DgpsMessageFramer(getMessageListener());
+            mDemodulator = new DgpsDemodulator(mSampleRate, this::process);
+        }
+    }
+
+    /**
+     * Processes the soft symbol for the next clock phase
+     */
+    private void process(float symbol)
+    {
+        mMessageFramer.process(symbol > 0);
+        mSymbols[mPhase] = symbol;
+        //Limit the discriminator's noise peaks, so that noise ahead of a burst doesn't dominate the average
+        mEyeOpenings[mPhase] += (Math.min(Math.abs(symbol), 2.0f) - mEyeOpenings[mPhase]) * EYE_GAIN;
+
+        if(++mPhase == PHASES)
+        {
+            mPhase = 0;
+            int widest = 0;
+
+            for(int x = 1; x < PHASES; x++)
+            {
+                if(mEyeOpenings[x] > mEyeOpenings[widest])
+                {
+                    widest = x;
+                }
+            }
+
+            broadcast(Math.clamp(mSymbols[widest] * SYMBOL_VIEW_LEVEL, -SYMBOL_VIEW_MAXIMUM, SYMBOL_VIEW_MAXIMUM));
+        }
+    }
+
+    /**
+     * Processes the channel's complex samples
+     */
+    private void process(ComplexSamples samples)
+    {
+        if(mDemodulator != null && isRunning())
+        {
+            mMessageFramer.setTimestamp(samples.timestamp());
+            mDemodulator.process(samples);
+        }
+    }
+
+    @Override
     public Listener<ComplexSamples> getComplexSamplesListener()
     {
-        return mSamples;
+        return this::process;
     }
 
     @Override
     public Listener<SourceEvent> getSourceEventListener()
     {
-        return mSourceListener;
+        return event -> {
+            if(event.getEvent() == SourceEvent.Event.NOTIFICATION_SAMPLE_RATE_CHANGE)
+            {
+                setSampleRate(event.getValue().doubleValue());
+            }
+        };
     }
 }

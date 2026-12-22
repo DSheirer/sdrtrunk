@@ -25,13 +25,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.map.MapService;
+import io.github.dsheirer.alias.AliasModel;
+import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
+import io.github.dsheirer.controller.channel.map.ChannelMapModel;
 import io.github.dsheirer.module.decode.DecoderFactory;
+import io.github.dsheirer.module.decode.dgps.message.DgpsFrame;
+import io.github.dsheirer.module.decode.dgps.message.DgpsMessage;
+import io.github.dsheirer.module.decode.dgps.message.StationPosition;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.survey.SurveyEntry;
 import io.github.dsheirer.module.survey.SurveyPlaylist;
 import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.settings.Settings;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -45,9 +53,15 @@ class DgpsDecoderStateTest
         entry.setProtocol("DGPS");
         entry.setFrequency(440_400_000L);
         var channel = SurveyPlaylist.createChannel(entry, "Test");
-        var modules = DecoderFactory.getAuxiliaryDecoders(channel.getAuxDecodeConfiguration());
-        assertInstanceOf(DgpsDecoder.class, modules.get(0));
-        DgpsDecoderState state = assertInstanceOf(DgpsDecoderState.class, modules.get(1));
+        assertInstanceOf(DecodeConfigDGPS.class, channel.getDecodeConfiguration());
+        assertTrue(channel.getAuxDecodeConfiguration().getAuxDecoders().isEmpty());
+        var modules = DecoderFactory.getPrimaryModules(new ChannelMapModel(), channel, new AliasModel(), new Settings(),
+            null, null);
+        assertEquals(1, modules.stream().filter(DgpsDecoder.class::isInstance).count());
+        DgpsDecoderState state = modules.stream().filter(DgpsDecoderState.class::isInstance)
+            .map(DgpsDecoderState.class::cast).findFirst().orElseThrow();
+        List<DecoderStateEvent> stateEvents = new ArrayList<>();
+        state.setDecoderStateListener(stateEvents::add);
         MapService map = new MapService(null, null);
         List<IDecodeEvent> events = new ArrayList<>();
         state.addDecodeEventListener(events::add);
@@ -58,6 +72,7 @@ class DgpsDecoderStateTest
             "0200940A0D030E88C58A8000E203F803"));
         state.receive(new DgpsMessage(1000, frame, frame.getMessages(), 13, null));
         assertEquals(1, events.size());
+        assertEquals(State.DATA, stateEvents.getFirst().getState());
         assertEquals(DecodeEventType.DATA_PACKET, events.getFirst().getEventType());
         assertTrue(map.getPlottableEntityModel().getAll().isEmpty());
 
