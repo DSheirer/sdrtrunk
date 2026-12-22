@@ -17,64 +17,54 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.analyze;
+package io.github.dsheirer.module.decode.dgps;
 
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.IntField;
-import io.github.dsheirer.module.decode.dgps.CmrMessage;
-import io.github.dsheirer.module.decode.dgps.CmrObservation;
-import io.github.dsheirer.module.decode.dgps.CmrPlusPage;
-import io.github.dsheirer.module.decode.dgps.DgpsFrame;
-import io.github.dsheirer.module.decode.dgps.DgpsMessage;
-import io.github.dsheirer.module.decode.dgps.StationPosition;
+import io.github.dsheirer.module.decode.dgps.message.CmrMessage;
+import io.github.dsheirer.module.decode.dgps.message.CmrObservation;
+import io.github.dsheirer.module.decode.dgps.message.CmrPlusPage;
+import io.github.dsheirer.module.decode.dgps.message.DgpsFrame;
+import io.github.dsheirer.module.decode.dgps.message.DgpsMessage;
+import io.github.dsheirer.module.decode.dgps.message.StationPosition;
 import java.util.List;
 
-/** Collects CMR+ reference station data across the timing phases of one DGPS candidate. */
-class DgpsAssembler
+/** Collects CMR+ reference station data across the clock phases of the DGPS decoder. */
+class DgpsMessageAssembler
 {
     private static final int PAGE_BITS = 56;
     private static final IntField RECORD_TYPE = IntField.length8(0);
     private static final IntField RECORD_LENGTH = IntField.length8(8);
-    private DgpsFrame mFrame;
-    private List<CmrMessage> mRecords;
     private final BinaryMessage mPages = new BinaryMessage(4 * PAGE_BITS);
     private int mStation;
     private int mLink;
     private int mNextPage;
     private int mSequence = -1;
 
-    String decode(BinaryMessage message)
-    {
-        DgpsFrame frame = new DgpsFrame(message);
-        List<CmrMessage> records = frame.getMessages();
-        if(records.isEmpty())
-        {
-            return null;
-        }
-
-        mFrame = frame;
-        mRecords = records;
-        return "REF to DGPS, CMR, valid FCS";
-    }
-
-    /** Called only once for the winning timing phase of a checked frame. */
-    DgpsMessage assemble(long timestamp)
+    /**
+     * Creates the message for a transmission, with the station position when this transmission completes it.  Called once
+     * for each transmission, in order.
+     * @param frame that was received
+     * @param records from the frame
+     * @param timestamp of the transmission
+     */
+    DgpsMessage assemble(DgpsFrame frame, List<CmrMessage> records, long timestamp)
     {
         StationPosition position = null;
         int station = -1;
-        for(CmrMessage record: mRecords)
+        for(CmrMessage record: records)
         {
             if(record instanceof CmrPlusPage page)
             {
                 station = page.getStation();
-                position = receivePage(mFrame, page);
+                position = receivePage(frame, page);
             }
             else if(record instanceof CmrObservation observation && station < 0)
             {
                 station = observation.getStation();
             }
         }
-        return new DgpsMessage(timestamp, mFrame, mRecords, station, position);
+        return new DgpsMessage(timestamp, frame, records, station, position);
     }
 
     /** The first four seven-byte pages contain the complete position record. Ignore later station text. */

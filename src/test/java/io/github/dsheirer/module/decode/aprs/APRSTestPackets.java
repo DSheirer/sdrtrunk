@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.aprs;
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.module.decode.aprs.message.APRSMessageFactory;
 import io.github.dsheirer.module.decode.aprs.message.AX25Message;
+import io.github.dsheirer.module.decode.hdlc.HdlcFCS;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
@@ -70,7 +71,7 @@ public class APRSTestPackets
      */
     public static byte[] addFCS(byte[] content)
     {
-        int fcs = APRSMessageFramer.calculateFCS(content);
+        int fcs = HdlcFCS.calculate(content);
         byte[] frame = java.util.Arrays.copyOf(content, content.length + 2);
         frame[content.length] = (byte)fcs;
         frame[content.length + 1] = (byte)(fcs >> 8);

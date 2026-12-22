@@ -21,7 +21,6 @@ package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.analyze.CandidateFactory;
-import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
@@ -250,10 +249,6 @@ public final class SurveyPlaylist
         if(Fsk4BurstCandidate.NAME.equals(entry.getProtocol()))
         {
             channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.FSK4_9600);
-        }
-        if(DataCandidate.Mode.DGPS.getLabel().equals(entry.getProtocol()))
-        {
-            channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.DGPS);
         }
         if(SurveyFingerprint.PAGER.equals(entry.getProtocol()))
         {

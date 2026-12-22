@@ -24,6 +24,7 @@ const ALL_RECORDERS = RECORDERS.map(([value]) => value);
 const DECODER_OPTIONS = {
   AM: {logs: BASIC_LOGS, recorders: ['BASEBAND']},
   APRS: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
+  DGPS: {logs: BASIC_LOGS, recorders: ['BASEBAND']},
   NBFM: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   LTR: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   LTR_NET: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},

@@ -26,6 +26,7 @@ import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog.Bandwidth;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.cw.CWDecoder;
 import io.github.dsheirer.module.decode.dmr.DMRDecoder;
+import io.github.dsheirer.module.decode.dgps.DecodeConfigDGPS;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
 import io.github.dsheirer.module.decode.dmr.message.data.DataMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
@@ -181,6 +182,7 @@ public final class CandidateFactory
         //Identified by its frame synchronization, with the TETRAPOL decoder reporting the channel and network details
         candidates.add(new TetrapolCandidate());
         candidates.add(new Fsk4BurstCandidate());
+        candidates.add(new DgpsCandidate());
 
         //Primary protocols that decode the FM demodulated audio
         candidates.add(new AudioCandidate("MPT-1327", CandidateGroup.PROTOCOL, 10,
@@ -249,12 +251,17 @@ public final class CandidateFactory
             return new DecodeConfigAM();
         }
 
-        if(DataCandidate.Mode.AIS.label.equals(candidateName) || DataCandidate.Mode.DGPS.label.equals(candidateName) ||
-            Fsk4BurstCandidate.NAME.equals(candidateName) || PagingCandidate.matches(candidateName))
+        if(DataCandidate.Mode.AIS.label.equals(candidateName) || Fsk4BurstCandidate.NAME.equals(candidateName) ||
+            PagingCandidate.matches(candidateName))
         {
             DecodeConfigNBFM fm = new DecodeConfigNBFM();
             fm.setBandwidth(Bandwidth.BW_25_0);
             return fm;
+        }
+
+        if(DgpsCandidate.NAME.equals(candidateName))
+        {
+            return new DecodeConfigDGPS();
         }
 
         if(DataCandidate.Mode.DSTAR.label.equals(candidateName))

@@ -135,6 +135,7 @@ import io.github.dsheirer.module.decode.nxdn.NXDNTrafficChannelManager;
 import io.github.dsheirer.module.decode.nxdn.audio.NXDNAudioModule;
 import io.github.dsheirer.module.decode.nxdn.layer3.filter.NXDNMessageFilterSet;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
+import io.github.dsheirer.module.decode.dgps.DecodeConfigDGPS;
 import io.github.dsheirer.module.decode.dgps.DgpsDecoder;
 import io.github.dsheirer.module.decode.dgps.DgpsDecoderState;
 import io.github.dsheirer.module.decode.dgps.DgpsMessageFilter;
@@ -251,6 +252,10 @@ public class DecoderFactory
                 break;
             case APRS:
                 processAPRS(channel, modules, (DecodeConfigAPRS)decodeConfig);
+                break;
+            case DGPS:
+                modules.add(new DgpsDecoder());
+                modules.add(new DgpsDecoderState());
                 break;
             case DMR:
                 processDMR(channel, settings, modules, aliasList, (DecodeConfigDMR)decodeConfig,
@@ -1145,8 +1150,8 @@ public class DecoderFactory
                         modules.add(new Fsk4BurstDecoderState());
                         break;
                     case DGPS:
-                        modules.add(new DgpsDecoder());
-                        modules.add(new DgpsDecoderState());
+                        //Channels saved when this was an auxiliary decoder can still have it.
+                        mLog.warn("DGPS is no longer an auxiliary decoder - create a DGPS channel to decode it");
                         break;
                     case PAGER:
                         modules.add(new PagerDecoder());
@@ -1296,6 +1301,8 @@ public class DecoderFactory
                 return new DecodeConfigAM();
             case APRS:
                 return new DecodeConfigAPRS();
+            case DGPS:
+                return new DecodeConfigDGPS();
             case DMR:
                 return new DecodeConfigDMR();
             case LTR:
@@ -1364,6 +1371,8 @@ public class DecoderFactory
                     DecodeConfigAPRS copyAPRS = new DecodeConfigAPRS();
                     copyAPRS.setBandwidth(((DecodeConfigAPRS)config).getBandwidth());
                     return copyAPRS;
+                case DGPS:
+                    return new DecodeConfigDGPS();
                 case DMR:
                     DecodeConfigDMR originalDMR = (DecodeConfigDMR)config;
                     DecodeConfigDMR copyDMR = new DecodeConfigDMR();
@@ -1529,4 +1538,4 @@ public class DecoderFactory
         to.setToneGain(from.getToneGain());
         to.setLegacyToneLevels(from.isLegacyToneLevels());
     }
-}
+}

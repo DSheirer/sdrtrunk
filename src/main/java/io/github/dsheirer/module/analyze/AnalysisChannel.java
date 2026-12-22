@@ -84,10 +84,6 @@ public final class AnalysisChannel
         {
             channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.FSK4_9600);
         }
-        if(DataCandidate.Mode.DGPS.getLabel().equals(best.name()))
-        {
-            channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.DGPS);
-        }
         if(PagingCandidate.matches(best.name()))
         {
             channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.PAGER);

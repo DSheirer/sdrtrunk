@@ -17,20 +17,41 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.dgps;
+package io.github.dsheirer.module.decode.dgps.message;
 
 import io.github.dsheirer.bits.BinaryMessage;
+import io.github.dsheirer.bits.IntField;
 
-/** Type 0x98 companion record. Its payload semantics are unverified. */
-public class CmrType98 extends CmrMessage
+/** Type 0x93 CMR observation header. Satellite measurements remain in the binary message. */
+public class CmrObservation extends CmrMessage
 {
-    CmrType98(BinaryMessage message)
+    private static final IntField VERSION = IntField.length3(32);
+    private static final IntField STATION = IntField.length5(35);
+    private static final IntField SUBTYPE = IntField.length3(40);
+    private static final IntField SATELLITES = IntField.length5(43);
+
+    CmrObservation(BinaryMessage message)
     {
         super(message);
     }
 
-    public BinaryMessage getPayload()
+    public int getVersion()
     {
-        return mMessage.getSubMessage(32, mMessage.size() - 16);
+        return mMessage.getInt(VERSION);
+    }
+
+    public int getStation()
+    {
+        return mMessage.getInt(STATION);
+    }
+
+    public int getSubtype()
+    {
+        return mMessage.getInt(SUBTYPE);
+    }
+
+    public int getSatelliteCount()
+    {
+        return mMessage.getInt(SATELLITES);
     }
 }

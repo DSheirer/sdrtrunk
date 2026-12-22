@@ -17,27 +17,22 @@
  * ****************************************************************************
  */
 
-package io.github.dsheirer.module.decode.dgps;
+package io.github.dsheirer.module.decode.dgps.message;
 
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.IntField;
 
-/** Type 0x93 CMR observation header. Satellite measurements remain in the binary message. */
-public class CmrObservation extends CmrMessage
+/** Type 0x94 CMR+ station information fragment. Page numbers are zero based. */
+public class CmrPlusPage extends CmrMessage
 {
-    private static final IntField VERSION = IntField.length3(32);
-    private static final IntField STATION = IntField.length5(35);
-    private static final IntField SUBTYPE = IntField.length3(40);
-    private static final IntField SATELLITES = IntField.length5(43);
+    private static final IntField STATION = IntField.length8(32);
+    private static final IntField PAGE = IntField.length8(40);
+    private static final IntField LAST_PAGE = IntField.length8(48);
+    private static final int DATA = 56;
 
-    CmrObservation(BinaryMessage message)
+    CmrPlusPage(BinaryMessage message)
     {
         super(message);
-    }
-
-    public int getVersion()
-    {
-        return mMessage.getInt(VERSION);
     }
 
     public int getStation()
@@ -45,13 +40,18 @@ public class CmrObservation extends CmrMessage
         return mMessage.getInt(STATION);
     }
 
-    public int getSubtype()
+    public int getPage()
     {
-        return mMessage.getInt(SUBTYPE);
+        return mMessage.getInt(PAGE);
     }
 
-    public int getSatelliteCount()
+    public int getLastPage()
     {
-        return mMessage.getInt(SATELLITES);
+        return mMessage.getInt(LAST_PAGE);
+    }
+
+    public BinaryMessage getData()
+    {
+        return mMessage.getSubMessage(DATA, mMessage.size() - 16);
     }
 }
