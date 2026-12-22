@@ -33,6 +33,7 @@ import io.github.dsheirer.gui.broadcast.StreamingView;
 import io.github.dsheirer.gui.status.ChannelStatusItem;
 import io.github.dsheirer.gui.status.CpuStatusItem;
 import io.github.dsheirer.gui.status.DatabaseStatusItem;
+import io.github.dsheirer.gui.status.JmbeStatusItem;
 import io.github.dsheirer.gui.status.MemoryStatusItem;
 import io.github.dsheirer.gui.status.StatusBar;
 import io.github.dsheirer.gui.status.StatusItem;
@@ -46,6 +47,7 @@ import io.github.dsheirer.gui.nowplaying.NowPlayingView;
 import io.github.dsheirer.gui.playlist.ViewPlaylistRequest;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
 import io.github.dsheirer.gui.settings.ViewSettingsEditorRequest;
+import io.github.dsheirer.jmbe.JmbeUpdateMonitor;
 import io.github.dsheirer.gui.spectrum.MainSpectralDisplay;
 import io.github.dsheirer.gui.theme.ThemeManager;
 import io.github.dsheirer.gui.viewer.ViewRecordingViewerRequest;
@@ -755,6 +757,7 @@ public class MainWindow
         }
 
         services.addAll(List.of(streaming, tuners, channels));
+        services.add(new JmbeStatusItem(new JmbeUpdateMonitor(mSettings)));
         StatusBar statusBar = new StatusBar(mResourceMonitor, services, List.of(cpu, memory, recordings, eventLogs));
         statusBar.setHideAction(() -> mStatusBarMenuItem.setSelected(false));
         return statusBar;

@@ -21,13 +21,13 @@ package io.github.dsheirer.module.decode.dstar;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.github.dsheirer.module.decode.DecoderType;
-import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.config.DecodeConfigJMBE;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 /**
  * D-STAR digital voice (DV) decoder configuration.
  */
-public class DecodeConfigDSTAR extends DecodeConfiguration
+public class DecodeConfigDSTAR extends DecodeConfigJMBE
 {
     public static final int SYMBOL_RATE = 4800;
     /**

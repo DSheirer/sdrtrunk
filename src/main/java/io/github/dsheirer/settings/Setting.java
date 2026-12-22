@@ -123,6 +123,7 @@ public enum Setting
     MAIN_WINDOW_STATUS_ITEM_CPU(Node.GUI, "sdrtrunk.main.window.status.item.cpu"),
     MAIN_WINDOW_STATUS_ITEM_DATABASE(Node.GUI, "sdrtrunk.main.window.status.item.database"),
     MAIN_WINDOW_STATUS_ITEM_EVENT_LOGS(Node.GUI, "sdrtrunk.main.window.status.item.event.logs"),
+    MAIN_WINDOW_STATUS_ITEM_JMBE(Node.GUI, "sdrtrunk.main.window.status.item.jmbe"),
     MAIN_WINDOW_STATUS_ITEM_MEMORY(Node.GUI, "sdrtrunk.main.window.status.item.memory"),
     MAIN_WINDOW_STATUS_ITEM_RECORDINGS(Node.GUI, "sdrtrunk.main.window.status.item.recordings"),
     MAIN_WINDOW_STATUS_ITEM_STREAMING(Node.GUI, "sdrtrunk.main.window.status.item.streaming"),
