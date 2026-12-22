@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.playlist.channel;
 
+import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
 import io.github.dsheirer.gui.playlist.eventlog.EventLogConfigurationEditor;
 import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
@@ -39,9 +40,12 @@ import java.util.ArrayList;
 import java.util.List;
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
+import javafx.scene.control.Slider;
 import javafx.scene.control.TitledPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
+import org.controlsfx.control.ToggleSwitch;
 
 /**
  * D-STAR channel configuration editor
@@ -55,6 +59,10 @@ public class DSTARConfigurationEditor extends ChannelConfigurationEditor
     private SourceConfigurationEditor mSourceConfigurationEditor;
     private EventLogConfigurationEditor mEventLogConfigurationEditor;
     private RecordConfigurationEditor mRecordConfigurationEditor;
+    private ToggleSwitch mJmbeAGCButton;
+    private Slider mJmbeToneGainSlider;
+    private ToggleSwitch mLegacyToneLevelsButton;
+    private Slider mJmbeNoiseGainSlider;
 
     /**
      * Constructs an instance
@@ -104,10 +112,15 @@ public class DSTARConfigurationEditor extends ChannelConfigurationEditor
 
             int row = 0;
 
-            Label helpLabel = new Label("Decodes callsigns, text messages and GPS position from repeater or simplex D-STAR " +
-                "digital voice (DV) transmissions.  Audio is not available: JMBE does not support the D-STAR vocoder.");
+            Label helpLabel = new Label("Decodes voice, callsigns, text messages and GPS position from repeater or simplex D-STAR " +
+                "digital voice (DV) transmissions.  Audio requires JMBE library version 3.2.0 or later.");
             GridPane.setConstraints(helpLabel, 0, row, 6, 1);
             gridPane.getChildren().add(helpLabel);
+
+            row++;
+
+            addAudioControls(gridPane, row, "AMBE Audio", getJmbeNoiseGainSlider(), getJmbeAGCButton(),
+                getJmbeToneGainSlider(), getLegacyToneLevelsButton());
 
             mDecoderPane.setContent(gridPane);
         }
@@ -173,6 +186,60 @@ public class DSTARConfigurationEditor extends ChannelConfigurationEditor
         return mEventLogConfigurationEditor;
     }
 
+    private ToggleSwitch getJmbeAGCButton()
+    {
+        if(mJmbeAGCButton == null)
+        {
+            mJmbeAGCButton = new AccessibleToggleSwitch();
+            mJmbeAGCButton.setTooltip(new Tooltip("Automatic Gain Control to automatically adjust call audio volume"));
+            mJmbeAGCButton.setDisable(true);
+            mJmbeAGCButton.selectedProperty().addListener((o, old, n) -> modifiedProperty().set(true));
+        }
+
+        return mJmbeAGCButton;
+    }
+
+    private ToggleSwitch getLegacyToneLevelsButton()
+    {
+        if(mLegacyToneLevelsButton == null)
+        {
+            mLegacyToneLevelsButton = new AccessibleToggleSwitch();
+            mLegacyToneLevelsButton.setTooltip(new Tooltip(
+                "Restore JMBE 1.x AMBE tone levels. Requires a supporting JMBE library; " +
+                "stock libraries ignore this option. Tone Volume still adjusts the selected level."));
+            mLegacyToneLevelsButton.setDisable(true);
+            mLegacyToneLevelsButton.selectedProperty().addListener(
+                (o, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+        return mLegacyToneLevelsButton;
+    }
+
+    private Slider getJmbeToneGainSlider()
+    {
+        if(mJmbeToneGainSlider == null)
+        {
+            mJmbeToneGainSlider = new Slider(0.0, 1.0, 1.0);
+            mJmbeToneGainSlider.setTooltip(new Tooltip("Tone generation volume: 0.0 (no tones) to 1.0 (default)"));
+            mJmbeToneGainSlider.setDisable(true);
+            mJmbeToneGainSlider.valueProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mJmbeToneGainSlider;
+    }
+
+    private Slider getJmbeNoiseGainSlider()
+    {
+        if(mJmbeNoiseGainSlider == null)
+        {
+            mJmbeNoiseGainSlider = new Slider(0.0, 1.0, 1.0);
+            mJmbeNoiseGainSlider.setTooltip(new Tooltip("Comfort noise insertion volume: 0.0 (no noise) to 1.0 (default)"));
+            mJmbeNoiseGainSlider.setDisable(true);
+            mJmbeNoiseGainSlider.valueProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mJmbeNoiseGainSlider;
+    }
+
     private RecordConfigurationEditor getRecordConfigurationEditor()
     {
         if(mRecordConfigurationEditor == null)
@@ -193,16 +260,49 @@ public class DSTARConfigurationEditor extends ChannelConfigurationEditor
     @Override
     protected void setDecoderConfiguration(DecodeConfiguration config)
     {
-        //no-op
+        if(config instanceof DecodeConfigDSTAR decodeConfig)
+        {
+            getJmbeAGCButton().setDisable(false);
+            getJmbeNoiseGainSlider().setDisable(false);
+            getJmbeToneGainSlider().setDisable(false);
+            getLegacyToneLevelsButton().setDisable(false);
+            getJmbeAGCButton().setSelected(decodeConfig.isAGC());
+            getJmbeNoiseGainSlider().setValue(decodeConfig.getComfortNoiseGain());
+            getJmbeToneGainSlider().setValue(decodeConfig.getToneGain());
+            getLegacyToneLevelsButton().setSelected(decodeConfig.isLegacyToneLevels());
+        }
+        else
+        {
+            getJmbeAGCButton().setDisable(true);
+            getJmbeNoiseGainSlider().setDisable(true);
+            getJmbeToneGainSlider().setDisable(true);
+            getLegacyToneLevelsButton().setDisable(true);
+            getJmbeAGCButton().setSelected(false);
+            getJmbeNoiseGainSlider().setValue(0);
+            getJmbeToneGainSlider().setValue(0);
+            getLegacyToneLevelsButton().setSelected(false);
+        }
     }
 
     @Override
     protected void saveDecoderConfiguration()
     {
-        if(!(getItem().getDecodeConfiguration() instanceof DecodeConfigDSTAR))
+        DecodeConfigDSTAR config;
+
+        if(getItem().getDecodeConfiguration() instanceof DecodeConfigDSTAR dstar)
         {
-            getItem().setDecodeConfiguration(new DecodeConfigDSTAR());
+            config = dstar;
         }
+        else
+        {
+            config = new DecodeConfigDSTAR();
+        }
+
+        config.setAGC(getJmbeAGCButton().selectedProperty().getValue());
+        config.setComfortNoiseGain((float)getJmbeNoiseGainSlider().getValue());
+        config.setToneGain((float)getJmbeToneGainSlider().getValue());
+        config.setLegacyToneLevels(getLegacyToneLevelsButton().isSelected());
+        getItem().setDecodeConfiguration(config);
     }
 
     @Override

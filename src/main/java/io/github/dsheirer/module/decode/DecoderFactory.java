@@ -77,6 +77,7 @@ import io.github.dsheirer.module.decode.dstar.DSTARDecoder;
 import io.github.dsheirer.module.decode.dstar.DSTARDecoderState;
 import io.github.dsheirer.module.decode.dstar.DSTARMessageFilter;
 import io.github.dsheirer.module.decode.dstar.DecodeConfigDSTAR;
+import io.github.dsheirer.module.decode.dstar.audio.DSTARAudioModule;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
 import io.github.dsheirer.module.decode.edacs.EDACSAnalogTrafficDecoderState;
 import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
@@ -305,7 +306,7 @@ public class DecoderFactory
                 processDPMR(settings, modules, aliasList, (DecodeConfigDPMR)decodeConfig);
                 break;
             case DSTAR:
-                processDSTAR(modules, (DecodeConfigDSTAR)decodeConfig);
+                processDSTAR(settings, modules, aliasList, (DecodeConfigDSTAR)decodeConfig);
                 break;
             default:
                 throw new IllegalArgumentException("Unknown decoder type [" + decodeConfig.getDecoderType().toString() + "]");
@@ -437,12 +438,17 @@ public class DecoderFactory
     }
 
     /**
-     * Creates the D-STAR decoder and decoder state.  There is no audio module because the JMBE library does not support
-     * the D-STAR vocoder (AMBE 3600 x 2400).
+     * Creates the D-STAR decoder, AMBE audio module and decoder state.  The audio module precedes the decoder state so
+     * that it closes the audio of a transmission that has no end pattern before the decoder state updates the
+     * identifiers from the header of the next transmission.
      */
-    private static void processDSTAR(List<Module> modules, DecodeConfigDSTAR decodeConfig)
+    private static void processDSTAR(Settings settings, List<Module> modules, AliasList aliasList,
+                                     DecodeConfigDSTAR decodeConfig)
     {
         modules.add(new DSTARDecoder(decodeConfig));
+        DSTARAudioModule audioModule = new DSTARAudioModule(settings, aliasList);
+        configureJMBEAudioModule(audioModule, decodeConfig);
+        modules.add(audioModule);
         modules.add(new DSTARDecoderState());
     }
 
@@ -980,27 +986,10 @@ public class DecoderFactory
      */
     private static void configureJMBEAudioModule(JmbeAudioModule audioModule, DecodeConfigJMBE config)
     {
-        List<String> features = audioModule.getFeatures();
-
-        if(features.contains(IAudioCodecV2.FEATURE_LEGACY_TONE_LEVELS))
-        {
-            audioModule.setFeature(IAudioCodecV2.FEATURE_LEGACY_TONE_LEVELS, config.isLegacyToneLevels());
-        }
-
-        if(features.contains(IAudioCodecV2.FEATURE_AUTOMATIC_GAIN_CONTROL))
-        {
-            audioModule.setFeature(IAudioCodecV2.FEATURE_AUTOMATIC_GAIN_CONTROL, config.isAGC());
-        }
-
-        if(features.contains(IAudioCodecV2.FEATURE_NOISE_GENERATOR_GAIN))
-        {
-            audioModule.setFeature(IAudioCodecV2.FEATURE_NOISE_GENERATOR_GAIN, config.getComfortNoiseGain());
-        }
-
-        if(features.contains(IAudioCodecV2.FEATURE_TONE_GENERATOR_GAIN))
-        {
-            audioModule.setFeature(IAudioCodecV2.FEATURE_TONE_GENERATOR_GAIN, config.getToneGain());
-        }
+        audioModule.setFeature(IAudioCodecV2.FEATURE_LEGACY_TONE_LEVELS, config.isLegacyToneLevels());
+        audioModule.setFeature(IAudioCodecV2.FEATURE_AUTOMATIC_GAIN_CONTROL, config.isAGC());
+        audioModule.setFeature(IAudioCodecV2.FEATURE_NOISE_GENERATOR_GAIN, config.getComfortNoiseGain());
+        audioModule.setFeature(IAudioCodecV2.FEATURE_TONE_GENERATOR_GAIN, config.getToneGain());
     }
 
     /**
@@ -1469,7 +1458,9 @@ public class DecoderFactory
                     transferJMBESettings((DecodeConfigDPMR)config, copyDPMR);
                     return copyDPMR;
                 case DSTAR:
-                    return new DecodeConfigDSTAR();
+                    DecodeConfigDSTAR copyDSTAR = new DecodeConfigDSTAR();
+                    transferJMBESettings((DecodeConfigDSTAR)config, copyDSTAR);
+                    return copyDSTAR;
                 case P25_PHASE1:
                     DecodeConfigP25Phase1 originalP25P1 = (DecodeConfigP25Phase1)config;
                     DecodeConfigP25Phase1 copyP25P1 = new DecodeConfigP25Phase1();

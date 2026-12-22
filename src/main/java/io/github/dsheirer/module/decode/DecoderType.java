@@ -91,8 +91,8 @@ public enum DecoderType
     /**
      * Decoders that produce (recordable) MBE audio codec frames
      */
-    public static final EnumSet<DecoderType> MBE_AUDIO_CODEC_DECODERS = EnumSet.of(DMR, DPMR, EDACS, NXDN, P25_PHASE1,
-            P25_PHASE2);
+    public static final EnumSet<DecoderType> MBE_AUDIO_CODEC_DECODERS = EnumSet.of(DMR, DPMR, DSTAR, EDACS, NXDN,
+            P25_PHASE1, P25_PHASE2);
 
     /**
      * Decoders that produce talker aliases

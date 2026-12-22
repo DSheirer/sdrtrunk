@@ -29,9 +29,11 @@ A cross-platform java application for decoding, monitoring, recording and stream
 [![Decoder: Passport](https://img.shields.io/badge/Decoder-Passport-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#passport)
 [![Decoder: NBFM](https://img.shields.io/badge/Decoder-NBFM-blueviolet)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#nbfm)
 [![Decoder: AM](https://img.shields.io/badge/Decoder-AM-blueviolet)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#am)
+[![Decoder: APRS](https://img.shields.io/badge/Decoder-APRS-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#aprs)
 
-Blue: digital voice. Orange: analog trunking. Violet: analog voice. Data decoders (CTCSS, DCS, Fleetsync II, LJ1200,
-MDC-1200, Morse code ID, POCSAG/FLEX pager and Tait 1200) run alongside NBFM channels. See
+Blue: digital voice. Orange: analog trunking. Violet: analog voice. Green: data. Data decoders (4FSK 9600, CTCSS, DCS,
+DGPS, Fleetsync II, LJ1200, MDC-1200, Morse code ID, POCSAG/FLEX pager and Tait 1200) run alongside NBFM channels. D-STAR
+audio requires JMBE library version 3.2.0 or later. See
 [Supported Radio Protocols](https://github.com/DSheirer/sdrtrunk/wiki#supported-radio-protocols).
 
 > ## 📖 [Read the sdrtrunk User Manual](https://github.com/DSheirer/sdrtrunk/wiki/User-Manual)
