@@ -31,6 +31,7 @@ import io.github.dsheirer.vector.calibrate.gain.ComplexGainCalibration;
 import io.github.dsheirer.vector.calibrate.mixer.ComplexMixerCalibration;
 import io.github.dsheirer.vector.calibrate.oscillator.ComplexOscillatorCalibration;
 import io.github.dsheirer.vector.calibrate.oscillator.RealOscillatorCalibration;
+import io.github.dsheirer.vector.calibrate.sync.APRSSoftSyncCalibration;
 import io.github.dsheirer.vector.calibrate.sync.DMRSoftSyncCalibration;
 import io.github.dsheirer.vector.calibrate.sync.NXDNSoftSyncCalibration;
 import io.github.dsheirer.vector.calibrate.sync.TetrapolSoftSyncCalibration;
@@ -258,6 +259,7 @@ public class CalibrationManager
     public static List<Calibration> createCalibrations()
     {
         return List.of(
+            new APRSSoftSyncCalibration(),
             new ChannelDFTCalibration(),
             new ComplexGainCalibration(),
             new ComplexOscillatorCalibration(),
