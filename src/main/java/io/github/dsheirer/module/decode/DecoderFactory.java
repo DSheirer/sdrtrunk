@@ -113,6 +113,11 @@ import io.github.dsheirer.module.decode.moto.MotorolaTypeIIMessageFilter;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficChannelManager;
 import io.github.dsheirer.module.decode.moto.MotorolaTypeIITrafficDecoderState;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.m17.DecodeConfigM17;
+import io.github.dsheirer.module.decode.m17.M17Decoder;
+import io.github.dsheirer.module.decode.m17.M17DecoderState;
+import io.github.dsheirer.module.decode.m17.M17MessageFilter;
+import io.github.dsheirer.module.decode.m17.audio.M17AudioModule;
 import io.github.dsheirer.module.decode.mpt1327.DecodeConfigMPT1327;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327Decoder;
 import io.github.dsheirer.module.decode.mpt1327.MPT1327DecoderState;
@@ -290,6 +295,9 @@ public class DecoderFactory
                 processTetra(channel, settings, modules, aliasList, (DecodeConfigTetra)decodeConfig,
                     trafficChannelManager, channelDescriptor);
                 break;
+            case M17:
+                processM17(modules, aliasList, (DecodeConfigM17)decodeConfig);
+                break;
             case YSF:
                 processYSF(settings, modules, aliasList, (DecodeConfigYSF)decodeConfig);
                 break;
@@ -436,6 +444,17 @@ public class DecoderFactory
     {
         modules.add(new DSTARDecoder(decodeConfig));
         modules.add(new DSTARDecoderState());
+    }
+
+    /**
+     * Creates the M17 decoder, decoder state and audio module.  M17 uses the Codec 2 audio codec, which is built in, so
+     * it doesn't have JMBE library settings.
+     */
+    private static void processM17(List<Module> modules, AliasList aliasList, DecodeConfigM17 decodeConfig)
+    {
+        modules.add(new M17Decoder(decodeConfig));
+        modules.add(new M17DecoderState());
+        modules.add(new M17AudioModule(aliasList));
     }
 
     /**
@@ -1256,6 +1275,9 @@ public class DecoderFactory
                 filters.add(new TetrapolMessageFilter());
                 filters.add(new SyncLossMessageFilter());
                 break;
+            case M17:
+                filters.add(new M17MessageFilter());
+                break;
             case YSF:
                 filters.add(new YSFMessageFilter());
                 break;
@@ -1311,6 +1333,8 @@ public class DecoderFactory
                 return new DecodeConfigTetra();
             case TETRAPOL:
                 return new DecodeConfigTetrapol();
+            case M17:
+                return new DecodeConfigM17();
             case YSF:
                 return new DecodeConfigYSF();
             case DPMR:
@@ -1434,6 +1458,8 @@ public class DecoderFactory
                     copyTetrapol.setReferenceChannelId(((DecodeConfigTetrapol)config).getReferenceChannelId());
                     copyTetrapol.setReferenceFrequency(((DecodeConfigTetrapol)config).getReferenceFrequency());
                     return copyTetrapol;
+                case M17:
+                    return new DecodeConfigM17();
                 case YSF:
                     DecodeConfigYSF copyYSF = new DecodeConfigYSF();
                     transferJMBESettings((DecodeConfigYSF)config, copyYSF);

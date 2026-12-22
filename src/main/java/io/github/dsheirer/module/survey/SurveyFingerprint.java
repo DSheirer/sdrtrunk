@@ -454,7 +454,7 @@ public final class SurveyFingerprint
         return switch(protocol)
         {
             case "P25 Phase 1 C4FM", "P25 Phase 1 LSM", "P25 Phase 2", "DMR", "NXDN96", "NXDN Type-D", "YSF",
-                 TetrapolCandidate.NAME ->
+                 "M17", TetrapolCandidate.NAME ->
                 12_500.0;
             case "NXDN48", "dPMR" -> 6_250.0;
             default -> Double.NaN;
@@ -616,7 +616,7 @@ public final class SurveyFingerprint
             //Every repeater of these systems carries the trunking data with the voice
             case "LTR", "LTR-Net", "Passport" -> "Repeater";
             case "P25 Phase 2" -> "Traffic";
-            case "YSF", "dPMR" -> "Voice";
+            case "YSF", "dPMR", "M17" -> "Voice";
             case "DGPS", Fsk4BurstCandidate.NAME -> "Data";
             case "TETRA" -> "Trunked";
             case "TETRA DMO" -> "Direct Mode";

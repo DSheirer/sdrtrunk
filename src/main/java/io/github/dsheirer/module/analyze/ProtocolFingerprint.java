@@ -105,7 +105,7 @@ public class ProtocolFingerprint
         new Fingerprint("FLEX 3200", 1600, Modulation.FSK4, 4800, 0),
         new Fingerprint("FLEX 3200 / 6400", 3200, Modulation.FSK4, 4800, 0),
         new Fingerprint("FLEX 3200 (2-level)", 3200, Modulation.FSK2, 4800, 0),
-        new Fingerprint("M17", 4800, Modulation.FSK4, 1950, 0),
+        new Fingerprint("M17", 4800, Modulation.FSK4, 2630, 0), //from a synthetic signal
         new Fingerprint("Motorola Type II", 3600, Modulation.FSK2, 3450, 0), //measured
         new Fingerprint("NXDN48", 2400, Modulation.FSK4, 850, 0), //measured
         new Fingerprint("NXDN96", 4800, Modulation.FSK4, 1935, 0), //measured

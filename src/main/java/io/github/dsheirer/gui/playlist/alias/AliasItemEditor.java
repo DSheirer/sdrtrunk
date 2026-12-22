@@ -829,6 +829,9 @@ public class AliasItemEditor extends Editor<Alias>
             ltrMenu.getItems().add(new AddTalkgroupItem(Protocol.LTR));
             ltrMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.LTR));
 
+            Menu m17Menu = new ProtocolMenu(Protocol.M17);
+            m17Menu.getItems().add(new AddCallsignItem());
+
             Menu mdcMenu = new ProtocolMenu(Protocol.MDC1200);
             mdcMenu.getItems().add(new AddRadioIdItem(Protocol.MDC1200));
             mdcMenu.getItems().add(new AddRadioIdRangeItem(Protocol.MDC1200));
@@ -897,7 +900,7 @@ public class AliasItemEditor extends Editor<Alias>
             lojackMenu.getItems().add(new AddLojackItem());
 
             mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, dpmrMenu, dstarMenu, edacsMenu, fleetsyncMenu, flexMenu,
-                ltrMenu, mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
+                ltrMenu, m17Menu, mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
                 tetrapolMenu, ysfMenu, new SeparatorMenuItem(), lojackMenu);
         }
 

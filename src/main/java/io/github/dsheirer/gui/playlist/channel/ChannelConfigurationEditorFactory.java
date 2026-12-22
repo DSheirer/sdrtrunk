@@ -61,6 +61,8 @@ public class ChannelConfigurationEditorFactory
                 return new LTRNetConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case LTR:
                 return new LTRConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case M17:
+                return new M17ConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case MPT1327:
                 return new MPT1327ConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case NBFM:

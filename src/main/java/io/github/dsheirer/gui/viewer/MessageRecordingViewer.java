@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
  * Utility application to load and view a demodulated bitstream (.bits) recording, or a channel baseband (.wav or
  * .iq) recording that it demodulates, with the messages fully parsed.
  *
- * Supported Protocols: APRS, DMR, dPMR, D-STAR, MPT-1327, NXDN, APCO25 Phase 1 and Phase 2, TETRA, TETRAPOL and YSF.
+ * Supported Protocols: APRS, DMR, dPMR, D-STAR, M17, MPT-1327, NXDN, APCO25 Phase 1 and Phase 2, TETRA, TETRAPOL and YSF.
  */
 public class MessageRecordingViewer extends VBox
 {
@@ -57,6 +57,7 @@ public class MessageRecordingViewer extends VBox
     private int mTabCounterDmr = 1;
     private int mTabCounterDpmr = 1;
     private int mTabCounterDstar = 1;
+    private int mTabCounterM17 = 1;
     private int mTabCounterMpt1327 = 1;
     private int mTabCounterNxdn = 1;
     private int mTabCounterP25P1 = 1;
@@ -92,6 +93,12 @@ public class MessageRecordingViewer extends VBox
             MenuItem dmrMenuItem = new MenuItem("DMR");
             dmrMenuItem.onActionProperty().set(event -> {
                 Tab tab = new LabeledTab("DMR-" + mTabCounterDmr++, new DmrViewer());
+                getTabPane().getTabs().add(tab);
+                getTabPane().getSelectionModel().select(tab);
+            });
+            MenuItem m17MenuItem = new MenuItem("M17");
+            m17MenuItem.onActionProperty().set(event -> {
+                Tab tab = new LabeledTab("M17-" + mTabCounterM17++, new M17Viewer());
                 getTabPane().getTabs().add(tab);
                 getTabPane().getSelectionModel().select(tab);
             });
@@ -150,7 +157,7 @@ public class MessageRecordingViewer extends VBox
                 getTabPane().getTabs().add(tab);
                 getTabPane().getSelectionModel().select(tab);
             });
-            createNewViewerMenu.getItems().addAll(aprsMenuItem, dmrMenuItem, dpmrMenuItem, dstarMenuItem, mpt1327MenuItem, nxdnMenuItem,
+            createNewViewerMenu.getItems().addAll(aprsMenuItem, dmrMenuItem, dpmrMenuItem, dstarMenuItem, m17MenuItem, mpt1327MenuItem, nxdnMenuItem,
                 p25p1MenuItem, p25p2MenuItem, tetraMenuItem, tetrapolMenuItem, ysfMenuItem);
 
             MenuItem closeMenu = new MenuItem("Close");
@@ -176,6 +183,7 @@ public class MessageRecordingViewer extends VBox
             mTabPane.getTabs().add(new LabeledTab("DMR-" + mTabCounterDmr++, new DmrViewer()));
             mTabPane.getTabs().add(new LabeledTab("dPMR-" + mTabCounterDpmr++, new DPMRViewer()));
             mTabPane.getTabs().add(new LabeledTab("D-STAR-" + mTabCounterDstar++, new DSTARViewer()));
+            mTabPane.getTabs().add(new LabeledTab("M17-" + mTabCounterM17++, new M17Viewer()));
             mTabPane.getTabs().add(new LabeledTab("MPT-1327-" + mTabCounterMpt1327++, new MPT1327Viewer()));
             mTabPane.getTabs().add(new LabeledTab("NXDN-" + mTabCounterNxdn++, new NxdnViewer(mSettings)));
             mTabPane.getTabs().add(new LabeledTab("P25P1-" + mTabCounterP25P1++, new P25P1Viewer(mSettings)));

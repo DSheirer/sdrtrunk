@@ -47,6 +47,7 @@ public enum Protocol
     LRRP("LRRP", "LRRP", 0),
     LTR("LTR", "LTR", 300),
     LTR_NET("LTR-Net", "LTRNET", 300),
+    M17("M17", "M17", 9600),
     NBFM("NBFM", "NBFM", 0),
     MDC1200("MDC-1200", "MDC1200", 1200),
     MPT1327("MPT-1327", "MPT1327", 1200),

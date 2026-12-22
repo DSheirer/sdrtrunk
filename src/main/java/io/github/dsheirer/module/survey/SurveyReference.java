@@ -333,6 +333,11 @@ public final class SurveyReference
             return mode.contains("ysf") || mode.contains("fusion") ? Agreement.FULL : Agreement.NONE;
         }
 
+        if(protocol.equals("M17"))
+        {
+            return mode.contains("m17") ? Agreement.FULL : Agreement.NONE;
+        }
+
         if(protocol.equals("dPMR"))
         {
             return mode.contains("dpmr") ? Agreement.FULL : Agreement.NONE;

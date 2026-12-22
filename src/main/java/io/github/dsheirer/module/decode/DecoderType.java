@@ -34,6 +34,7 @@ public enum DecoderType
     DSTAR("D-STAR", "D-STAR", Protocol.DSTAR),
     LTR("LTR", "LTR", Protocol.LTR),
     LTR_NET("LTR-Net", "LTR-Net", Protocol.LTR_NET),
+    M17("M17", "M17", Protocol.M17),
     MPT1327("MPT1327", "MPT1327", Protocol.MPT1327),
     NBFM("NBFM", "NBFM", Protocol.NBFM),
     NXDN("NXDN", "NXDN", Protocol.NXDN),
@@ -72,8 +73,8 @@ public enum DecoderType
     /**
      * Primary decoders that operate on I/Q sample streams
      */
-    public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, APRS, DMR, DPMR, DSTAR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
-            P25_PHASE1, P25_PHASE2, EDACS, MOTOROLA_TYPE_II, PASSPORT, TETRA, TETRAPOL, YSF);
+    public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, APRS, DMR, DPMR, DSTAR, LTR, LTR_NET, M17, MPT1327, NBFM,
+            NXDN, P25_PHASE1, P25_PHASE2, EDACS, MOTOROLA_TYPE_II, PASSPORT, TETRA, TETRAPOL, YSF);
 
     /**
      * Auxiliary decoders for channel audio or baseband samples
@@ -84,8 +85,8 @@ public enum DecoderType
     /**
      * Decoders that produce a (recordable) bitstream
      */
-    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(APRS, DMR, DPMR, DSTAR, EDACS, MOTOROLA_TYPE_II, MPT1327,
-            NXDN, P25_PHASE1, P25_PHASE2, TETRA, TETRAPOL, YSF);
+    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(APRS, DMR, DPMR, DSTAR, EDACS, M17, MOTOROLA_TYPE_II,
+            MPT1327, NXDN, P25_PHASE1, P25_PHASE2, TETRA, TETRAPOL, YSF);
 
     /**
      * Decoders that produce (recordable) MBE audio codec frames

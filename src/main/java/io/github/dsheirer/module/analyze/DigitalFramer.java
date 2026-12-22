@@ -61,45 +61,6 @@ final class DigitalFramer
         }
     }
 
-    /**
-     * M17 uses eight outer symbols for sync. A single sync is ambiguous. Track every possible
-     * alignment and require three compatible syncs separated by exactly 192 symbols. Reversing
-     * polarity swaps LSF/stream and packet/BERT, so do not infer payload type from the sync.
-     */
-    static class M17 implements DataFramer
-    {
-        private static final int LSF = 0x55F7;
-        private static final int STREAM = 0xFF5D;
-        private static final int PACKET = 0x75FF;
-        private static final int BERT = 0xDF55;
-        private final int[] mPrevious = new int[192];
-        private final int[] mRuns = new int[192];
-        private int mIndex;
-        private int mBits;
-        private long mInner;
-
-        @Override
-        public String receive(int symbol)
-        {
-            mBits = ((mBits << 2) | symbol) & 0xFFFF;
-            mInner = (mInner << 1) | (1 - (symbol & 1));
-            int previous = mPrevious[mIndex];
-            int run = 0;
-
-            if(mBits == LSF || mBits == STREAM || mBits == PACKET || mBits == BERT)
-            {
-                //The intervening 4FSK data must also contain inner symbols. This excludes binary FSK.
-                boolean compatible = previous == mBits || previous == LSF && (mBits == STREAM || mBits == PACKET) ||
-                    previous == STREAM && (mBits == LSF || mBits == BERT);
-                run = compatible && Long.bitCount(mInner) >= 8 ? mRuns[mIndex] + 1 : 1;
-            }
-            mPrevious[mIndex] = mBits;
-            mRuns[mIndex] = run;
-            mIndex = (mIndex + 1) % mRuns.length;
-            return run >= 3 ? "9600 bps, 40 ms frame synchronization" : null;
-        }
-    }
-
     /** AAR S-9152: 17-bit synchronization followed by 45 data bits and 18 BCH check bits. */
     static class Rail implements DataFramer
     {
