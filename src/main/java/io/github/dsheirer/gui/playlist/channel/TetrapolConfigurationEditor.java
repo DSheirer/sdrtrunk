@@ -142,8 +142,11 @@ public class TetrapolConfigurationEditor extends ChannelConfigurationEditor
 
             int row = 0;
 
-            Label helpLabel = new Label("Decodes TETRAPOL (PAS 0001) control and traffic channel signalling from " +
-                "12.5 kHz channels.  Voice audio is not supported.");
+            Label helpLabel = new Label("Decodes TETRAPOL (PAS 0001) control and traffic channel signalling and clear " +
+                "voice from 12.5 kHz channels.  Audio is experimental and requires JMBE library version 3.3.0 or later.  " +
+                "Encrypted calls are muted on the traffic channels that a control channel starts.  A channel that is " +
+                "tuned directly to a traffic channel can't identify encrypted calls.");
+            helpLabel.setWrapText(true);
             GridPane.setConstraints(helpLabel, 0, row, 6, 1);
             gridPane.getChildren().add(helpLabel);
 

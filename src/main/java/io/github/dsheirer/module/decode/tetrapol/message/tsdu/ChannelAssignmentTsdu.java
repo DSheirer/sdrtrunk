@@ -80,6 +80,14 @@ public class ChannelAssignmentTsdu extends Tsdu
         return getIntSafe(KEY_REFERENCE);
     }
 
+    /**
+     * Indicates if the call is encrypted
+     */
+    public boolean isEncrypted()
+    {
+        return hasKeyReference() && KeyReference.isEncrypted(getKeyReference());
+    }
+
     @Override
     public String toString()
     {

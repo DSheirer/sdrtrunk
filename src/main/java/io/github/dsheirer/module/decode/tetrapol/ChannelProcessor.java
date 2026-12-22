@@ -88,6 +88,8 @@ public class ChannelProcessor
     //Timestamp of the most recent frame since the last sync loss, or 0 when no frames were received since then
     private long mLastFrameTimestamp;
     private int mFramesSinceBch;
+    //Frames since the previous voice frame, or -1 when there is none since the last sync loss
+    private int mFramesSinceVoice = -1;
     private int mMuxType = SystemInfo.MUX_TYPE_DEFAULT;
     private final BlockAssembler mBchAssembler = new BlockAssembler();
     private final BlockAssembler mPchAssembler = new BlockAssembler();
@@ -178,6 +180,11 @@ public class ChannelProcessor
 
         frame.setFrameNumber(mFrameNumber);
 
+        if(mFramesSinceVoice >= 0)
+        {
+            mFramesSinceVoice++;
+        }
+
         if(frame.isVoice())
         {
             processVoice(frame);
@@ -259,7 +266,8 @@ public class ChannelProcessor
         }
 
         VoiceFrame voiceFrame = new VoiceFrame(new CorrectedBinaryMessage(frame.getPayload().length,
-            frame.getPayload()), frame.getTimestamp(), frame.isValid(), mFrameNumber);
+            frame.getPayload()), frame.getTimestamp(), frame.isValid(), mFrameNumber, Math.max(0, mFramesSinceVoice - 1));
+        mFramesSinceVoice = 0;
         mLogicalChannel = TetrapolLogicalChannel.VCH;
 
         if(mChannelType == ChannelType.TRAFFIC)
@@ -825,6 +833,7 @@ public class ChannelProcessor
     public void syncLost()
     {
         mFrameNumber = -1;
+        mFramesSinceVoice = -1;
         resetAssemblers();
 
         //Announce the sync loss once, after frames were received, so that the decoder state can end the call

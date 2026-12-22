@@ -147,6 +147,7 @@ public class TetrapolDecoderState extends DecoderState
      *
      * - CONTROL: any valid message on a control channel (identified by the system information on the BCH).
      * - CALL: voice frames and the start of speech, and any signalling while a voice call is in progress.
+     * - ENCRYPTED: in place of CALL, when the control channel assigned the traffic channel to an encrypted call.
      * - DATA: data service signalling, datagrams, transport layer frames and circuit data signalling (outside a call).
      * - ACTIVE: any other valid messaging, including the channel free and group idle signalling that end a call.
      * - IDLE: no state is broadcast for invalid messages or sync loss, so the channel fades to IDLE when the valid
@@ -221,7 +222,14 @@ public class TetrapolDecoderState extends DecoderState
             state = State.CONTROL;
         }
 
-        Event event = state == State.CONTROL ? Event.DECODE : (state == State.CALL && mCallStarted ? Event.START :
+        boolean call = state == State.CALL;
+
+        if(call && isEncryptedTrafficChannel())
+        {
+            state = State.ENCRYPTED;
+        }
+
+        Event event = state == State.CONTROL ? Event.DECODE : (call && mCallStarted ? Event.START :
             Event.CONTINUATION);
         broadcast(new DecoderStateEvent(this, event, state));
 
@@ -229,7 +237,7 @@ public class TetrapolDecoderState extends DecoderState
 
         if(mTrafficChannel)
         {
-            if(mLastTrafficActivity == 0 || state == State.CALL || mDataChannel)
+            if(mLastTrafficActivity == 0 || call || mDataChannel)
             {
                 mLastTrafficActivity = tetrapol.getTimestamp();
             }
@@ -348,7 +356,7 @@ public class TetrapolDecoderState extends DecoderState
             case GroupReject reject -> event(DecodeEventType.RESPONSE, tsdu, type + " " + reject.getCause());
             case ChannelAssignmentTsdu assignment when type == TsduType.D_CALL_CONNECT && isFollowingTrafficChannels() ->
                 mTrafficChannelManager.processChannelGrant(assignment.getChannelId(),
-                    assignment.getDownlinkScrambling(), assignment.hasKeyReference() && assignment.getKeyReference() != 0,
+                    assignment.getDownlinkScrambling(), assignment.isEncrypted(),
                     getEventIdentifiers(assignment), assignment.getTimestamp());
             case ChannelAssignmentTsdu assignment -> event(type == TsduType.D_CONNECT_DCH ? DecodeEventType.DATA_CALL :
                 DecodeEventType.CALL_UNIT_TO_UNIT, tsdu, type + " CHANNEL:" + assignment.getChannelId());
@@ -487,6 +495,15 @@ public class TetrapolDecoderState extends DecoderState
     private boolean isFollowingTrafficChannels()
     {
         return mTrafficChannelManager != null && !mTrafficChannel;
+    }
+
+    /**
+     * Indicates if this is a traffic channel that the control channel assigned to an encrypted call.
+     */
+    private boolean isEncryptedTrafficChannel()
+    {
+        return mTrafficChannel && mTrafficChannelManager != null &&
+            getCurrentChannel() instanceof TetrapolChannel channel && mTrafficChannelManager.isEncrypted(channel);
     }
 
     /**

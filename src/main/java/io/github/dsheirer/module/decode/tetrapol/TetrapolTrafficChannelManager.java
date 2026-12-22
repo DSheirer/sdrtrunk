@@ -75,6 +75,8 @@ public class TetrapolTrafficChannelManager extends TrafficChannelManager impleme
     private final List<Channel> mManagedTrafficChannels;
     private final Map<TetrapolChannel,Channel> mAllocatedTrafficChannelMap = new ConcurrentHashMap<>();
     private final Map<TetrapolChannel,DecodeEvent> mChannelGrantEventMap = new ConcurrentHashMap<>();
+    //Channels whose latest assignment is an encrypted call
+    private final java.util.Set<TetrapolChannel> mEncryptedChannels = ConcurrentHashMap.newKeySet();
     //Traffic channels of replaced calls that return to the pool when their processing stops
     private final java.util.Set<Channel> mReplacedTrafficChannels = ConcurrentHashMap.newKeySet();
     private final java.util.Set<Channel> mDataTrafficChannels = ConcurrentHashMap.newKeySet();
@@ -168,6 +170,16 @@ public class TetrapolTrafficChannelManager extends TrafficChannelManager impleme
                                                  IdentifierCollection identifiers, long timestamp)
     {
         TetrapolChannel channel = TetrapolChannel.create(channelId, scramblingCode, mParentConfig);
+
+        if(encrypted)
+        {
+            mEncryptedChannels.add(channel);
+        }
+        else
+        {
+            mEncryptedChannels.remove(channel);
+        }
+
         DecodeEvent event = mChannelGrantEventMap.get(channel);
 
         if(event != null && isStale(event, timestamp))
@@ -243,6 +255,15 @@ public class TetrapolTrafficChannelManager extends TrafficChannelManager impleme
     }
 
     /**
+     * Indicates if the control channel's latest assignment of the channel is an encrypted call.  The traffic channel
+     * doesn't signal the encryption itself.
+     */
+    public boolean isEncrypted(TetrapolChannel channel)
+    {
+        return mEncryptedChannels.contains(channel);
+    }
+
+    /**
      * Key of the call on the channel for the node health call counts: the channel frequency, or the channel ID when
      * the channel map doesn't have the frequency.
      */
@@ -295,7 +316,8 @@ public class TetrapolTrafficChannelManager extends TrafficChannelManager impleme
 
         if(event == null)
         {
-            event = DecodeEvent.builder(DecodeEventType.CALL_GROUP, timestamp)
+            event = DecodeEvent.builder(isEncrypted(channel) ? DecodeEventType.CALL_GROUP_ENCRYPTED :
+                    DecodeEventType.CALL_GROUP, timestamp)
                 .channel(channel)
                 .identifiers(merge(null, identifiers, false))
                 .protocol(io.github.dsheirer.protocol.Protocol.TETRAPOL)
