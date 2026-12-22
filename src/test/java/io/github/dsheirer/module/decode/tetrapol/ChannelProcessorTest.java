@@ -148,4 +148,24 @@ public class ChannelProcessorTest
             }
         }
     }
+
+    @Test
+    public void voiceFramesCountMissedFrames()
+    {
+        for(int x = 0; x < 3; x++)
+        {
+            mChannelProcessor.process(voice());
+        }
+
+        mChannelProcessor.process(invalidData());
+        mChannelProcessor.process(invalidData());
+        mChannelProcessor.process(voice());
+        mChannelProcessor.process(voice());
+        mChannelProcessor.syncLost();
+        mChannelProcessor.process(invalidData());
+        mChannelProcessor.process(voice());
+
+        assertEquals(List.of(0, 0, 0, 2, 0, 0), mMessages.stream().filter(VoiceFrame.class::isInstance)
+            .map(message -> ((VoiceFrame)message).getMissedFrames()).toList());
+    }
 }

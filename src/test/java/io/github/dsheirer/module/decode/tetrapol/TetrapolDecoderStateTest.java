@@ -23,8 +23,11 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.channel.state.DecoderStateEvent.Event;
 import io.github.dsheirer.channel.state.State;
+import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.module.decode.tetrapol.channel.TetrapolChannel;
 import io.github.dsheirer.module.decode.tetrapol.message.VoiceFrame;
 import io.github.dsheirer.module.decode.tetrapol.message.link.StuffingFrame;
 import io.github.dsheirer.module.decode.tetrapol.message.link.TransportFrame;
@@ -81,7 +84,7 @@ public class TetrapolDecoderStateTest
 
     private static IMessage voice(long timestamp, boolean valid)
     {
-        return new VoiceFrame(new CorrectedBinaryMessage(128), timestamp, valid, -1);
+        return new VoiceFrame(new CorrectedBinaryMessage(128), timestamp, valid, -1, 0);
     }
 
     /**
@@ -184,5 +187,29 @@ public class TetrapolDecoderStateTest
     {
         assertState(voice(1000, true), Event.CONTINUATION, State.CALL);
         assertState(new StuffingFrame(new CorrectedBinaryMessage(64), 10_000, 0), Event.CONTINUATION, State.ACTIVE);
+    }
+
+    /**
+     * A traffic channel that the control channel assigned to an encrypted call reports the encrypted state, which keeps
+     * the squelch closed.
+     */
+    @Test
+    public void encryptedCallOnTrafficChannel()
+    {
+        Channel parent = new Channel("Control", Channel.ChannelType.STANDARD);
+        parent.setDecodeConfiguration(new DecodeConfigTetrapol());
+        TetrapolTrafficChannelManager manager = new TetrapolTrafficChannelManager(parent);
+        manager.processChannelGrant(12, 104, true, new MutableIdentifierCollection(), 1000);
+        mDecoderState = new TetrapolDecoderState(manager, true);
+        mDecoderState.setCurrentChannel(TetrapolChannel.create(12, 104, null));
+        mDecoderState.setDecoderStateListener(mEvents::add);
+        mDecoderState.start();
+
+        assertState(vch(CODOP_START_SPEECH, 1000), Event.START, State.ENCRYPTED);
+        assertState(voice(1020, true), Event.CONTINUATION, State.ENCRYPTED);
+        assertState(vch(CODOP_CHANNEL_FREE, 2000), Event.CONTINUATION, State.ACTIVE);
+
+        manager.processChannelGrant(12, 104, false, new MutableIdentifierCollection(), 2500);
+        assertState(voice(3000, true), Event.CONTINUATION, State.CALL);
     }
 }

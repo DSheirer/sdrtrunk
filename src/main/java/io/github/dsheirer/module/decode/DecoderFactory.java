@@ -178,6 +178,7 @@ import io.github.dsheirer.module.decode.tetrapol.TetrapolDecoder;
 import io.github.dsheirer.module.decode.tetrapol.TetrapolDecoderState;
 import io.github.dsheirer.module.decode.tetrapol.TetrapolMessageFilter;
 import io.github.dsheirer.module.decode.tetrapol.TetrapolTrafficChannelManager;
+import io.github.dsheirer.module.decode.tetrapol.audio.TetrapolAudioModule;
 import io.github.dsheirer.module.decode.ysf.DecodeConfigYSF;
 import io.github.dsheirer.module.decode.ysf.YSFDecoder;
 import io.github.dsheirer.module.decode.ysf.YSFDecoderState;
@@ -262,8 +263,8 @@ public class DecoderFactory
                     trafficChannelManager, channelDescriptor);
                 break;
             case TETRAPOL:
-                processTetrapol(channel, modules, (DecodeConfigTetrapol)decodeConfig, trafficChannelManager,
-                    channelDescriptor);
+                processTetrapol(channel, settings, modules, aliasList, (DecodeConfigTetrapol)decodeConfig,
+                    trafficChannelManager, channelDescriptor);
                 break;
             case EDACS:
                 processEDACS(settings, channel, modules, aliasList, decodeConfig, trafficChannelManager,
@@ -897,9 +898,10 @@ public class DecoderFactory
     /**
      * Creates the TETRAPOL decoder modules.  A standard (control) channel has a traffic channel manager that follows
      * the traffic channels it assigns, and a traffic channel's decoder state tears the traffic channel down when its
-     * call ends.
+     * call ends.  The audio module follows the decoder state, which opens the squelch for the first voice frame of a call.
      */
-    private static void processTetrapol(Channel channel, List<Module> modules, DecodeConfigTetrapol config,
+    private static void processTetrapol(Channel channel, Settings settings, List<Module> modules, AliasList aliasList,
+                                        DecodeConfigTetrapol config,
                                         TrafficChannelManager trafficChannelManager,
                                         IChannelDescriptor channelDescriptor)
     {
@@ -928,6 +930,11 @@ public class DecoderFactory
             decoderState.setDataChannel(config.isDataChannel());
             decoderState.setCurrentChannel(channelDescriptor);
             modules.add(decoderState);
+        }
+
+        if(!config.isDataChannel())
+        {
+            modules.add(new TetrapolAudioModule(settings, aliasList));
         }
     }
 

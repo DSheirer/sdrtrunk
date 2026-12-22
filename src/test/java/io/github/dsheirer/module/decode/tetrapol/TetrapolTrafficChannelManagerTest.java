@@ -38,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -311,5 +312,20 @@ public class TetrapolTrafficChannelManagerTest
         mManager.processChannelGrant(12, 104, false, talkgroup(2345), 2500);
         assertEquals(2, mRequests.size());
         assertEquals(1, mManager.getAllocatedChannelCount());
+    }
+
+    /**
+     * The encryption follows the latest assignment of the channel, also when the same talkgroup changes it.
+     */
+    @Test
+    public void encryptionFollowsLatestAssignment()
+    {
+        mManager.processChannelGrant(12, 104, true, talkgroup(1234), 1000);
+        TetrapolChannel channel = (TetrapolChannel)mRequests.getFirst().getChannelDescriptor();
+        assertTrue(mManager.isEncrypted(channel));
+        mManager.processChannelGrant(12, 104, false, talkgroup(1234), 1500);
+        assertFalse(mManager.isEncrypted(channel));
+        mManager.processChannelGrant(12, 104, true, talkgroup(1234), 2000);
+        assertTrue(mManager.isEncrypted(channel));
     }
 }

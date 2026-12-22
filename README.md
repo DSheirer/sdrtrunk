@@ -33,9 +33,25 @@ A cross-platform java application for decoding, monitoring, recording and stream
 [![Decoder: DGPS](https://img.shields.io/badge/Decoder-DGPS-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dgps)
 
 Blue: digital voice. Orange: analog trunking. Violet: analog voice. Green: data. Data decoders (4FSK 9600, CTCSS, DCS,
-Fleetsync II, LJ1200, MDC-1200, Morse code ID, POCSAG/FLEX pager and Tait 1200) run alongside NBFM channels. D-STAR
-audio requires JMBE library version 3.2.0 or later. See
+Fleetsync II, LJ1200, MDC-1200, Morse code ID, POCSAG/FLEX pager and Tait 1200) run alongside NBFM channels. See
 [Supported Radio Protocols](https://github.com/DSheirer/sdrtrunk/wiki#supported-radio-protocols).
+
+### Digital Voice Audio
+Most digital voice decoders need the [JMBE](https://github.com/DSheirer/jmbe) audio library to produce audio. Create or
+update it from the audio codec settings in sdrtrunk. Version 3.3.0 or later supports all of these decoders.
+
+| Decoder | Minimum JMBE version |
+|---|---|
+| APCO25 Phase 1 and 2, DMR, dPMR, NXDN, Yaesu System Fusion | 1.0.0 |
+| EDACS ProVoice | 3.0.0 |
+| TETRA (ACELP and AMR) | 3.1.0 |
+| D-STAR | 3.2.0 |
+| TETRAPOL (experimental) | 3.3.0 |
+| M17 | Not required |
+
+Encrypted calls are not decoded to audio. TETRAPOL audio uses estimated codec tables, and its speech quality has not been
+verified against a real radio. Encrypted TETRAPOL calls are only identified on traffic channels that are followed from a
+control channel.
 
 > ## 📖 [Read the sdrtrunk User Manual](https://github.com/DSheirer/sdrtrunk/wiki/User-Manual)
 > New to sdrtrunk? Start with the **[Getting Started](https://github.com/DSheirer/sdrtrunk/wiki/Getting-Started)** guide,
