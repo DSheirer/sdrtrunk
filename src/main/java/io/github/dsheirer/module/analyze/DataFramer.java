@@ -22,7 +22,8 @@ package io.github.dsheirer.module.analyze;
 /** Consumes demodulated symbols for one timing hypothesis. Returns a detail only on a positive match. */
 interface DataFramer
 {
-    String receive(boolean mark);
+    /** Binary symbols are 0/1, M17 symbols are two-bit values. */
+    String receive(int symbol);
 
     /** Reflected CCITT polynomial. HDLC and ACARS use different initial values and residues. */
     static int updateCrc(int crc, int octet)
@@ -41,9 +42,9 @@ interface DataFramer
         private long mBits;
 
         @Override
-        public String receive(boolean mark)
+        public String receive(int symbol)
         {
-            mBits = (mBits >>> 1) | (mark ? Long.MIN_VALUE : 0);
+            mBits = (mBits >>> 1) | (symbol != 0 ? Long.MIN_VALUE : 0);
             if(mBits == 0x2D435A435AABABABL)
             {
                 return "ZCZC- header";
@@ -69,9 +70,9 @@ interface DataFramer
         }
 
         @Override
-        public String receive(boolean mark)
+        public String receive(int symbol)
         {
-            mBits = (mBits >>> 1) | (mark ? 1L << 59 : 0);
+            mBits = (mBits >>> 1) | (symbol != 0 ? 1L << 59 : 0);
             if(mBits == PHASING || mBits == (PHASING ^ MASK))
             {
                 mInverted = mBits != PHASING;
@@ -103,9 +104,9 @@ interface DataFramer
         private int mCrc;
 
         @Override
-        public String receive(boolean mark)
+        public String receive(int symbol)
         {
-            mBit ^= mark;
+            mBit ^= symbol != 0;
             mBits = (mBits >>> 1) | (mBit ? 0x800000 : 0);
 
             //SYN SYN SOH with odd parity. Resolve the unknown initial differential state here.

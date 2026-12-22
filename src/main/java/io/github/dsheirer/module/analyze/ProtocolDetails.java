@@ -62,6 +62,8 @@ public class ProtocolDetails
      * Label of the channel's role, e.g. control or voice
      */
     public static final String CHANNEL_TYPE = "Channel Type";
+    public static final String REFERENCE_STATION = "Reference Station";
+    public static final String SOURCE_LOCATION = "Source Location";
 
     /**
      * Label of the non-standard vendors (manufacturer IDs) seen in the messages, which reports the most frequent few

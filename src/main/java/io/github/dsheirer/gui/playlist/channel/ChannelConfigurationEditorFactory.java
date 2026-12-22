@@ -81,6 +81,8 @@ public class ChannelConfigurationEditorFactory
                 return new YSFConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case DPMR:
                 return new DPMRConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case DSTAR:
+                return new DSTARConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             default:
                 if(decoderType != null && !mLoggedUnrecognizedTypes.contains(decoderType))
                 {

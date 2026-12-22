@@ -30,6 +30,7 @@ public enum DecoderType
     AM("AM", "AM", Protocol.UNKNOWN),
     DMR("DMR", "DMR", Protocol.DMR),
     DPMR("dPMR", "dPMR", Protocol.DPMR),
+    DSTAR("D-STAR", "D-STAR", Protocol.DSTAR),
     LTR("LTR", "LTR", Protocol.LTR),
     LTR_NET("LTR-Net", "LTR-Net", Protocol.LTR_NET),
     MPT1327("MPT1327", "MPT1327", Protocol.MPT1327),
@@ -45,6 +46,8 @@ public enum DecoderType
 
     //Auxiliary Decoders
     DCS("Digital Coded Squelch (DCS)", "DCS", Protocol.DCS),
+    DGPS("DGPS", "DGPS", Protocol.DGPS),
+    FSK4_9600("4FSK 9600 (50-symbol blocks)", "4FSK 9600", Protocol.FSK4_9600),
     CTCSS("Continuous Tone Squelch", "CTCSS", Protocol.CTCSS),
     CW_ID("Morse Code ID (CW)", "CW ID", Protocol.CW),
     FLEETSYNC2("Fleetsync II", "Fleetsync2", Protocol.FLEETSYNC),
@@ -67,19 +70,19 @@ public enum DecoderType
     /**
      * Primary decoders that operate on I/Q sample streams
      */
-    public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, DMR, DPMR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
+    public static final EnumSet<DecoderType> PRIMARY_DECODERS = EnumSet.of(AM, DMR, DPMR, DSTAR, LTR, LTR_NET, MPT1327, NBFM, NXDN,
             P25_PHASE1, P25_PHASE2, EDACS, MOTOROLA_TYPE_II, PASSPORT, TETRA, YSF);
 
     /**
-     * Auxiliary decoders that operate on in-band signalling in the decoded audio channel
+     * Auxiliary decoders for channel audio or baseband samples
      */
-    public static final EnumSet<DecoderType> AUX_DECODERS = EnumSet.of(CW_ID, DCS, FLEETSYNC2, LJ_1200, MDC1200,
+    public static final EnumSet<DecoderType> AUX_DECODERS = EnumSet.of(CW_ID, DCS, DGPS, FSK4_9600, FLEETSYNC2, LJ_1200, MDC1200,
         PAGER, TAIT_1200);
 
     /**
      * Decoders that produce a (recordable) bitstream
      */
-    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, DPMR, EDACS, MOTOROLA_TYPE_II, MPT1327,
+    public static final EnumSet<DecoderType> BITSTREAM_DECODERS = EnumSet.of(DMR, DPMR, DSTAR, EDACS, MOTOROLA_TYPE_II, MPT1327,
             NXDN, P25_PHASE1, P25_PHASE2, TETRA, YSF);
 
     /**

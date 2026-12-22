@@ -23,7 +23,6 @@ import io.github.dsheirer.module.decode.pager.BCH3121;
 import io.github.dsheirer.module.decode.pager.FskSymbolDemodulator;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.pager.PagerIdleMessage;
-import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import java.util.Arrays;
 
@@ -217,8 +216,7 @@ public class FlexDecoder implements FskSymbolDemodulator.ISymbolListener
                     //Report the frame sync now that the frame information word has been validated
                     if(mMessageListener != null)
                     {
-                        mMessageListener.receive(new PagerIdleMessage(mFrameTimestamp, Protocol.FLEX,
-                            mMode.getBitRate(), false, "MODE:" + mMode + " CYCLE:" + mCycle + " FRAME:" + mFrame));
+                        mMessageListener.receive(new PagerIdleMessage(mFrameTimestamp, mMode, mCycle, mFrame));
                     }
                 }
                 else
