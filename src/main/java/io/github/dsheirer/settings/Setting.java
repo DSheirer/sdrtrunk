@@ -237,6 +237,7 @@ public enum Setting
     VECTOR_HIDE_CALIBRATION_DIALOG(Node.VECTOR_CALIBRATION, "hide.calibration.dialog"),
 
     //Message recording viewers
+    VIEWER_APRS_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.aprs"),
     VIEWER_DMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dmr"),
     VIEWER_DPMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dpmr"),
     VIEWER_DSTAR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dstar"),

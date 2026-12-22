@@ -26,6 +26,7 @@ import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 import io.github.dsheirer.controller.config.Configuration;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.am.DecodeConfigAM;
+import io.github.dsheirer.module.decode.aprs.DecodeConfigAPRS;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
 import io.github.dsheirer.module.decode.dpmr.DecodeConfigDPMR;
 import io.github.dsheirer.module.decode.dstar.DecodeConfigDSTAR;
@@ -47,6 +48,7 @@ import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "type")
 @JsonSubTypes({
     @JsonSubTypes.Type(value = DecodeConfigAM.class, name = "decodeConfigAM"),
+    @JsonSubTypes.Type(value = DecodeConfigAPRS.class, name = "decodeConfigAPRS"),
     @JsonSubTypes.Type(value = DecodeConfigDMR.class, name = "decodeConfigDMR"),
     @JsonSubTypes.Type(value = DecodeConfigDPMR.class, name = "decodeConfigDPMR"),
     @JsonSubTypes.Type(value = DecodeConfigDSTAR.class, name = "decodeConfigDSTAR"),

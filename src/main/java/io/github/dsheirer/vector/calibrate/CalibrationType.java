@@ -32,6 +32,7 @@ public enum CalibrationType
     OSCILLATOR_COMPLEX("Complex Oscillator", 2),
     GAIN_COMPLEX("Complex Gain", 1),
 
+    APRS_SOFT_SYNC_DETECTOR("APRS Soft Sync Detector", 1),
     CHANNEL_DFT("Polyphase Channel DFT", 1),
     DMR_SOFT_SYNC_DETECTOR("DMR Soft Sync Detector", 2),
     FFT_COMPLEX("Complex FFT", 3),
