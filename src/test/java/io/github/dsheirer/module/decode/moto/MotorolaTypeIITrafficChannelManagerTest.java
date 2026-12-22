@@ -43,6 +43,7 @@ import io.github.dsheirer.module.decode.moto.message.ChannelGrant;
 import io.github.dsheirer.module.decode.moto.message.DigitalGroupGrant;
 import io.github.dsheirer.module.decode.moto.message.GroupUpdate;
 import io.github.dsheirer.module.decode.moto.message.Words;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.util.ArrayList;
 import java.util.List;
@@ -76,8 +77,15 @@ class MotorolaTypeIITrafficChannelManagerTest
 
         Harness()
         {
+            this(new DecodeConfigMotorolaTypeII());
+        }
+
+        /**
+         * @param config of the control channel
+         */
+        Harness(DecodeConfigMotorolaTypeII config)
+        {
             Channel parent = new Channel("control");
-            DecodeConfigMotorolaTypeII config = new DecodeConfigMotorolaTypeII();
             parent.setDecodeConfiguration(config);
             SourceConfigTuner sourceConfig = new SourceConfigTuner();
             sourceConfig.setFrequency(854_562_500);
@@ -335,6 +343,16 @@ class MotorolaTypeIITrafficChannelManagerTest
         assertEquals(parent.getAnalogDeemphasis(), config.getAnalogDeemphasis());
         assertEquals(parent.getTrafficChannelPoolSize(), config.getTrafficChannelPoolSize());
         assertEquals(parent.getSite(), config.getSite());
+    }
+
+    @Test
+    void trafficChannelUsesTheNoiseReductionOfTheControlChannel()
+    {
+        DecodeConfigMotorolaTypeII parent = new DecodeConfigMotorolaTypeII();
+        parent.setNoiseReduction(NoiseReduction.STRONG);
+        Harness harness = new Harness(parent);
+        harness.analogGrant();
+        assertEquals(NoiseReduction.STRONG, decodeConfiguration(harness.mStartedChannels.get(0)).getNoiseReduction());
     }
 
     private static DecodeConfigMotorolaTypeII decodeConfiguration(Channel trafficChannel)

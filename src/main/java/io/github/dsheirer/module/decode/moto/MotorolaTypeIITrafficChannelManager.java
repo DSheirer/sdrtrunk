@@ -353,6 +353,7 @@ public class MotorolaTypeIITrafficChannelManager extends TrafficChannelManager i
         config.setTrafficChannelPoolSize(mDecodeConfig.getTrafficChannelPoolSize());
         config.setAnalogDeemphasis(mDecodeConfig.getAnalogDeemphasis());
         config.setSite(mDecodeConfig.getSite());
+        config.setNoiseReduction(mDecodeConfig.getNoiseReduction());
         config.setDigitalVoice(digital);
         return config;
     }
