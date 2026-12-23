@@ -46,7 +46,8 @@ import org.slf4j.LoggerFactory;
  * Utility application to load and view a demodulated bitstream (.bits) recording, or a channel baseband (.wav or
  * .iq) recording that it demodulates, with the messages fully parsed.
  *
- * Supported Protocols: APRS, DMR, dPMR, D-STAR, M17, MPT-1327, NXDN, APCO25 Phase 1 and Phase 2, TETRA, TETRAPOL and YSF.
+ * Supported Protocols: APRS, DMR, dPMR, D-STAR, M17, MPT-1327, NXDN, APCO25 HVD, Phase 1 and
+ * Phase 2, TETRA, TETRAPOL and YSF.
  */
 public class MessageRecordingViewer extends VBox
 {
@@ -60,6 +61,7 @@ public class MessageRecordingViewer extends VBox
     private int mTabCounterM17 = 1;
     private int mTabCounterMpt1327 = 1;
     private int mTabCounterNxdn = 1;
+    private int mTabCounterP25Hvd = 1;
     private int mTabCounterP25P1 = 1;
     private int mTabCounterP25P2 = 1;
     private int mTabCounterTetra = 1;
@@ -114,6 +116,12 @@ public class MessageRecordingViewer extends VBox
                 getTabPane().getTabs().add(tab);
                 getTabPane().getSelectionModel().select(tab);
             });
+            MenuItem p25HvdMenuItem = new MenuItem("P25 HVD");
+            p25HvdMenuItem.onActionProperty().set(event -> {
+                Tab tab = new LabeledTab("P25 HVD-" + mTabCounterP25Hvd++, new HvdViewer());
+                getTabPane().getTabs().add(tab);
+                getTabPane().getSelectionModel().select(tab);
+            });
             MenuItem p25p1MenuItem = new MenuItem("P25 Phase 1");
             p25p1MenuItem.onActionProperty().set(event -> {
                 Tab tab = new LabeledTab("P25P1-" + mTabCounterP25P1++, new P25P1Viewer(mSettings));
@@ -158,7 +166,7 @@ public class MessageRecordingViewer extends VBox
                 getTabPane().getSelectionModel().select(tab);
             });
             createNewViewerMenu.getItems().addAll(aprsMenuItem, dmrMenuItem, dpmrMenuItem, dstarMenuItem, m17MenuItem, mpt1327MenuItem, nxdnMenuItem,
-                p25p1MenuItem, p25p2MenuItem, tetraMenuItem, tetrapolMenuItem, ysfMenuItem);
+                p25HvdMenuItem, p25p1MenuItem, p25p2MenuItem, tetraMenuItem, tetrapolMenuItem, ysfMenuItem);
 
             MenuItem closeMenu = new MenuItem("Close");
             closeMenu.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
@@ -186,6 +194,7 @@ public class MessageRecordingViewer extends VBox
             mTabPane.getTabs().add(new LabeledTab("M17-" + mTabCounterM17++, new M17Viewer()));
             mTabPane.getTabs().add(new LabeledTab("MPT-1327-" + mTabCounterMpt1327++, new MPT1327Viewer()));
             mTabPane.getTabs().add(new LabeledTab("NXDN-" + mTabCounterNxdn++, new NxdnViewer(mSettings)));
+            mTabPane.getTabs().add(new LabeledTab("P25 HVD-" + mTabCounterP25Hvd++, new HvdViewer()));
             mTabPane.getTabs().add(new LabeledTab("P25P1-" + mTabCounterP25P1++, new P25P1Viewer(mSettings)));
             mTabPane.getTabs().add(new LabeledTab("P25P2-" + mTabCounterP25P2++, new P25P2Viewer()));
             mTabPane.getTabs().add(new LabeledTab("TETRA-" + mTabCounterTetra++, new TetraViewer()));

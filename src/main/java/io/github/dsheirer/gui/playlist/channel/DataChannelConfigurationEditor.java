@@ -23,10 +23,10 @@ import io.github.dsheirer.gui.playlist.eventlog.EventLogConfigurationEditor;
 import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
 import io.github.dsheirer.gui.playlist.source.SourceConfigurationEditor;
+import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
-import io.github.dsheirer.module.decode.dgps.DecodeConfigDGPS;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
 import io.github.dsheirer.playlist.PlaylistManager;
@@ -43,10 +43,11 @@ import javafx.scene.control.TitledPane;
 import javafx.scene.layout.GridPane;
 
 /**
- * DGPS channel configuration editor
+ * Channel editor for data decoders with no protocol-specific options.
  */
-public class DGPSConfigurationEditor extends ChannelConfigurationEditor
+public class DataChannelConfigurationEditor extends ChannelConfigurationEditor
 {
+    private final DecoderType mType;
     private TitledPane mDecoderPane;
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
@@ -57,14 +58,16 @@ public class DGPSConfigurationEditor extends ChannelConfigurationEditor
 
     /**
      * Constructs an instance
+     * @param type DGPS or P25 HVD
      * @param playlistManager for playlists
      * @param tunerManager for tuners
      * @param settings for preferences
      */
-    public DGPSConfigurationEditor(PlaylistManager playlistManager, TunerManager tunerManager,
+    public DataChannelConfigurationEditor(DecoderType type, PlaylistManager playlistManager, TunerManager tunerManager,
                                   Settings settings, IFilterProcessor filterProcessor)
     {
         super(playlistManager, tunerManager, settings, filterProcessor);
+        mType = type;
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
@@ -74,7 +77,7 @@ public class DGPSConfigurationEditor extends ChannelConfigurationEditor
     @Override
     public DecoderType getDecoderType()
     {
-        return DecoderType.DGPS;
+        return mType;
     }
 
     private TitledPane getSourcePane()
@@ -93,7 +96,7 @@ public class DGPSConfigurationEditor extends ChannelConfigurationEditor
         if(mDecoderPane == null)
         {
             mDecoderPane = new TitledPane();
-            mDecoderPane.setText("Decoder: DGPS");
+            mDecoderPane.setText("Decoder: " + mType.getDisplayString());
             mDecoderPane.setExpanded(true);
 
             GridPane gridPane = new GridPane();
@@ -101,7 +104,9 @@ public class DGPSConfigurationEditor extends ChannelConfigurationEditor
             gridPane.setHgap(10);
             gridPane.setVgap(10);
 
-            Label helpLabel = new Label("Decodes the station number, position and correction records from differential " +
+            Label helpLabel = new Label(mType == DecoderType.P25_HVD ?
+                "Displays the four raw payload slots of each P25 HVD frame, in hexadecimal, on a 25 kHz channel." :
+                "Decodes the station number, position and correction records from differential " +
                 "GPS (Trimble CMR) reference stations on a 25 kHz channel.");
             gridPane.add(helpLabel, 0, 0);
 
@@ -171,6 +176,12 @@ public class DGPSConfigurationEditor extends ChannelConfigurationEditor
         {
             List<RecorderType> types = new ArrayList<>();
             types.add(RecorderType.BASEBAND);
+
+            if(mType.providesBitstream())
+            {
+                types.add(RecorderType.DEMODULATED_BIT_STREAM);
+            }
+
             mRecordConfigurationEditor = new RecordConfigurationEditor(types);
             mRecordConfigurationEditor.setDisable(true);
             mRecordConfigurationEditor.modifiedProperty()
@@ -189,9 +200,9 @@ public class DGPSConfigurationEditor extends ChannelConfigurationEditor
     @Override
     protected void saveDecoderConfiguration()
     {
-        if(!(getItem().getDecodeConfiguration() instanceof DecodeConfigDGPS))
+        if(getItem().getDecodeConfiguration() == null || getItem().getDecodeConfiguration().getDecoderType() != mType)
         {
-            getItem().setDecodeConfiguration(new DecodeConfigDGPS());
+            getItem().setDecodeConfiguration(DecoderFactory.getDecodeConfiguration(mType));
         }
     }
 

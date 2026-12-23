@@ -75,6 +75,7 @@ import io.github.dsheirer.module.decode.nxdn.layer2.RFChannel;
 import io.github.dsheirer.module.decode.nxdn.layer3.proprietary.ProprietaryForm;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.Vendor;
+import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderC4FM;
@@ -182,6 +183,7 @@ public final class CandidateFactory
         //Identified by its frame synchronization, with the TETRAPOL decoder reporting the channel and network details
         candidates.add(new TetrapolCandidate());
         candidates.add(new Fsk4BurstCandidate());
+        candidates.add(new HvdSmrCandidate());
         candidates.add(new DgpsCandidate());
 
         //Primary protocols that decode the FM demodulated audio
@@ -257,6 +259,11 @@ public final class CandidateFactory
             DecodeConfigNBFM fm = new DecodeConfigNBFM();
             fm.setBandwidth(Bandwidth.BW_25_0);
             return fm;
+        }
+
+        if(HvdSmrCandidate.NAME.equals(candidateName))
+        {
+            return new DecodeConfigP25HVD();
         }
 
         if(DgpsCandidate.NAME.equals(candidateName))
