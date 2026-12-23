@@ -21,6 +21,7 @@ package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.DgpsCandidate;
+import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
@@ -254,6 +255,17 @@ public final class SurveyReference
         if(protocol.startsWith("P25 Phase 2"))
         {
             if(mode.contains("phase ii"))
+            {
+                return Agreement.FULL;
+            }
+
+            return mode.startsWith("project 25") || mode.equals("p25") ? Agreement.FAMILY : Agreement.NONE;
+        }
+
+        //A data channel, that may be listed as telemetry or as a channel of the P25 system that it belongs to
+        if(protocol.equals(HvdSmrCandidate.NAME))
+        {
+            if(mode.equals("telm") || mode.contains("data") || mode.contains("hvd"))
             {
                 return Agreement.FULL;
             }

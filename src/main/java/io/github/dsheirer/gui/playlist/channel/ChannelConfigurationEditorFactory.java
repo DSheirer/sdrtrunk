@@ -56,7 +56,8 @@ public class ChannelConfigurationEditorFactory
             case APRS:
                 return new APRSConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case DGPS:
-                return new DGPSConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
+            case P25_HVD:
+                return new DataChannelConfigurationEditor(decoderType, playlistManager, tunerManager, settings, filterProcessor);
             case DMR:
                 return new DMRConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case LTR_NET:

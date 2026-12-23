@@ -1110,10 +1110,18 @@ public class SignalHeuristics
         //Fingerprint
         BurstTracker.Burst burst = activity.burst();
         boolean tdma = burst != null && tdmaScore(burst) >= 0.5;
-        List<ProtocolFingerprint.Match> matches = ProtocolFingerprint.match(new ProtocolFingerprint.Measurements(
-            mBaudRate, bauded, modulation.fsk(), modulation.psk(), modulation.pskOrder(), modulation.levelCount(levels),
-            levels.deviation(), tdma ? burst.period() : 0.0));
-        results.add(fingerprintResult(matches, bauded));
+        //A repeating HVD frame is stronger evidence than a generic 9600 baud modulation match (e.g. AIS).
+        if(protocol != null && HvdSmrCandidate.NAME.equals(protocol.name()) && protocol.score() > 0)
+        {
+            results.add(new HeuristicResult(Heuristic.FINGERPRINT, protocol.score(), "Consistent with " + protocol.name()));
+        }
+        else
+        {
+            ProtocolFingerprint.Measurements measurements = new ProtocolFingerprint.Measurements(mBaudRate, bauded,
+                modulation.fsk(), modulation.psk(), modulation.pskOrder(), modulation.levelCount(levels),
+                levels.deviation(), tdma ? burst.period() : 0.0);
+            results.add(fingerprintResult(ProtocolFingerprint.match(measurements), bauded));
+        }
 
         //Transmission
         String kind = bauded >= 0.5 ? "a control channel or continuous data" : (voice >= 0.5 ?

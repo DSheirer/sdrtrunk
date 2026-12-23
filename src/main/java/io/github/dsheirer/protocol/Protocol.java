@@ -27,6 +27,7 @@ public enum Protocol
 {
     AM("AM", "AM", 0),
     APCO25("APCO-25", "APCO25PHASE1", 9600),
+    P25_HVD("P25 HVD", "P25HVD", 19200),
     APCO25_PHASE2("APCO-25 P2", "APCO25PHASE2", 12000),
     EDACS("EDACS", "EDACS", 9600),
     APRS("APRS", "APRS", 1200),

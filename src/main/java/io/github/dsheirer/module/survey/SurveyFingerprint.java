@@ -26,6 +26,7 @@ import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
+import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
 import io.github.dsheirer.module.analyze.ProtocolDetails;
@@ -417,6 +418,11 @@ public final class SurveyFingerprint
      */
     public static double getNominalBandwidth(String protocol)
     {
+        if(HvdSmrCandidate.NAME.equals(protocol))
+        {
+            return 18_800.0;
+        }
+
         return protocol != null && protocol.startsWith("TETRA") ? 18_000.0 : Double.NaN;
     }
 
@@ -458,6 +464,7 @@ public final class SurveyFingerprint
                  "M17", TetrapolCandidate.NAME ->
                 12_500.0;
             case "NXDN48", "dPMR" -> 6_250.0;
+            case HvdSmrCandidate.NAME -> 25_000.0;
             default -> Double.NaN;
         };
     }
@@ -618,7 +625,7 @@ public final class SurveyFingerprint
             case "LTR", "LTR-Net", "Passport" -> "Repeater";
             case "P25 Phase 2" -> "Traffic";
             case "YSF", "dPMR", "M17" -> "Voice";
-            case DgpsCandidate.NAME, Fsk4BurstCandidate.NAME -> "Data";
+            case DgpsCandidate.NAME, Fsk4BurstCandidate.NAME, HvdSmrCandidate.NAME -> "Data";
             case "TETRA" -> "Trunked";
             case "TETRA DMO" -> "Direct Mode";
             default -> null;

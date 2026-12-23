@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.DataCandidate;
+import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.survey.SurveyReference.Comparison;
 import io.github.dsheirer.module.survey.SurveyReference.Status;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
@@ -228,6 +229,14 @@ public class SurveyReferenceTest
         assertEquals(Status.PARTIAL, compare(entry(161_975_000, ais, null), conventional(161_975_000, "FM", null))
             .status());
         assertEquals(Status.MISMATCH, compare(entry(161_975_000, ais, null), conventional(161_975_000, "P25", null))
+            .status());
+
+        String hvd = HvdSmrCandidate.NAME;
+        assertEquals(Status.MATCH, compare(entry(851_500_000, hvd, null), conventional(851_500_000, "Telm", null))
+            .status());
+        assertEquals(Status.PARTIAL, compare(entry(851_500_000, hvd, null), conventional(851_500_000, "P25", null))
+            .status());
+        assertEquals(Status.MISMATCH, compare(entry(851_500_000, hvd, null), conventional(851_500_000, "FMN", null))
             .status());
 
         for(String fmData: List.of(DataCandidate.APRS, DataCandidate.Mode.AX25.getLabel(),
