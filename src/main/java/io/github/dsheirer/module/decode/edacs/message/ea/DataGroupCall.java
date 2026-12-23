@@ -20,12 +20,13 @@
 package io.github.dsheirer.module.decode.edacs.message.ea;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.edacs.message.IDataChannelGrant;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
 
 /**
- * Data group call.
+ * Data group call.  The decoder reports it as an event and does not follow it.
  */
-public class DataGroupCall extends GroupCall
+public class DataGroupCall extends GroupCall implements IDataChannelGrant
 {
     /**
      * Constructs an instance
@@ -42,6 +43,21 @@ public class DataGroupCall extends GroupCall
     public EDACSMessageType getMessageType()
     {
         return EDACSMessageType.DATA_GROUP_CALL;
+    }
+
+    /**
+     * Talkgroup 0 is not a group call.
+     */
+    @Override
+    public boolean hasDataChannel()
+    {
+        return isChannel(getLcn()) && getGroup().getValue() != 0;
+    }
+
+    @Override
+    public String getDataCallDetails()
+    {
+        return "GROUP";
     }
 
     @Override

@@ -25,6 +25,7 @@ import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
 import io.github.dsheirer.module.decode.edacs.message.provoice.EndOfTransmission;
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
@@ -107,6 +108,8 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
      */
     public EDACSProVoiceDecoder(int voiceMarker)
     {
+        //ProVoice is 9600 baud, on wideband and narrowband systems
+        super(SignalRate.WIDEBAND);
         mVoiceMarker = voiceMarker;
         resetSymbolProcessing();
     }
@@ -143,7 +146,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
         {
             mSynchronized = false;
             mVoiceActive = false;
-            getMessageListener().receive(new SyncLossMessage(System.currentTimeMillis(), mSymbolsSinceFrame,
+            getMessageListener().receive(new SyncLossMessage(getTimestamp(), mSymbolsSinceFrame,
                 Protocol.EDACS));
         }
 
@@ -158,7 +161,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
             mSynchronized = false;
             mFrameStart = -1;
             getMessageListener().receive(new EndOfTransmission(getBits(mSymbolCount - EndOfTransmission.DOTTING_LENGTH,
-                EndOfTransmission.DOTTING_LENGTH, false), System.currentTimeMillis()));
+                EndOfTransmission.DOTTING_LENGTH, false), getTimestamp()));
         }
 
         mPreviousBit = bit;
@@ -268,7 +271,7 @@ public class EDACSProVoiceDecoder extends AbstractEDACSDecoder
     private void frame(long start, boolean inverted)
     {
         FrameMessage message = EDACSMessageFactory.createProVoice(getBits(start, FRAME_LENGTH, inverted),
-            mVoiceMarker, System.currentTimeMillis());
+            mVoiceMarker, getTimestamp());
         mSynchronized = true;
         mSymbolsSinceFrame = 0;
 

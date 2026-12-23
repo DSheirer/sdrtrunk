@@ -52,6 +52,7 @@ import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nbfm.NBFMDecoder;
@@ -201,7 +202,7 @@ public class EDACSChannelFilterTest
     private static void check(String label, Function<List<String>, DecoderUnderTest> factory,
                               DoubleFunction<float[][]> signal, int frames)
     {
-        ChannelSpecification.ChannelFilter filter = AbstractEDACSDecoder.getChannelFilter();
+        ChannelSpecification.ChannelFilter filter = AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND);
         double rate = filter.sampleRate();
         float[][] raw = impair(signal.apply(rate), rate, getInterfererOffset(filter, rate), 1.0, NOISE, 1);
         assertEquivalentAtFilterRate(label, factory, raw, filter);
@@ -245,9 +246,9 @@ public class EDACSChannelFilterTest
     void undecimatedRatesMatchTheDecoders()
     {
         assertUndecimatedRatesMatchDecoder("EDACS control", EDACSChannelFilterTest::controlDecoder,
-            AbstractEDACSDecoder.getChannelFilter(), rate -> control(rate, SWEEP_SECONDS));
+            AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND), rate -> control(rate, SWEEP_SECONDS));
         assertUndecimatedRatesMatchDecoder("EDACS ProVoice", EDACSChannelFilterTest::proVoiceDecoder,
-            AbstractEDACSDecoder.getChannelFilter(), rate -> proVoice(rate, SWEEP_SECONDS));
+            AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND), rate -> proVoice(rate, SWEEP_SECONDS));
     }
 
     /**
@@ -257,7 +258,7 @@ public class EDACSChannelFilterTest
     @Test
     void tapsAreTheDecodersOwnDesign()
     {
-        ChannelSpecification.ChannelFilter filter = AbstractEDACSDecoder.getChannelFilter();
+        ChannelSpecification.ChannelFilter filter = AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND);
 
         for(double rate : new double[]{50000.0, 51200.0, 48000.0, 16000.0, 95000.0})
         {
@@ -311,7 +312,7 @@ public class EDACSChannelFilterTest
     @Test
     void rejectedRateChangeAfterFlaggedOneStillFilters()
     {
-        ChannelSpecification.ChannelFilter filter = AbstractEDACSDecoder.getChannelFilter();
+        ChannelSpecification.ChannelFilter filter = AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND);
         double rate = filter.sampleRate();
         float[][] raw = impair(control(rate, SWEEP_SECONDS), rate, getInterfererOffset(filter, rate), 1.0, NOISE, 6);
         List<String> expected = run(EDACSChannelFilterTest::controlDecoder, raw, rate, false, null);
@@ -350,7 +351,7 @@ public class EDACSChannelFilterTest
         {
             DecodeConfigEDACS control = new DecodeConfigEDACS();
             control.setVoiceMode(mode);
-            assertSameFilter(AbstractEDACSDecoder.getChannelFilter(),
+            assertSameFilter(AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND),
                 control.getChannelSpecification().getChannelFilter());
         }
 
@@ -380,7 +381,7 @@ public class EDACSChannelFilterTest
             DecodeConfigEDACS traffic = assertInstanceOf(DecodeConfigEDACS.class,
                 started.getFirst().getDecodeConfiguration());
             assertTrue(traffic.isTrafficChannel(), mode.name());
-            assertSameFilter(mode == VoiceMode.ANALOG ? nbfm : AbstractEDACSDecoder.getChannelFilter(),
+            assertSameFilter(mode == VoiceMode.ANALOG ? nbfm : AbstractEDACSDecoder.getChannelFilter(SignalRate.WIDEBAND),
                 traffic.getChannelSpecification().getChannelFilter());
         }
     }

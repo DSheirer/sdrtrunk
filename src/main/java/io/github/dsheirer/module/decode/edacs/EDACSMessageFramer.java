@@ -20,13 +20,15 @@
 package io.github.dsheirer.module.decode.edacs;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.edacs.message.EDACSControlMessage;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessageFactory;
 import io.github.dsheirer.module.decode.edacs.message.ea.BCH_40_28_EDACS;
-import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * EDACS control channel message framer.  Detects the 48-bit sync pattern in a stream of soft symbols and creates a
@@ -59,7 +61,7 @@ public class EDACSMessageFramer
 {
     private static final long SYNC = 0x555557125555L;
     private static final int SYNC_LENGTH = 48;
-    private static final int FRAME_LENGTH = EDACSExtendedAddressingMessage.FRAME_LENGTH;
+    private static final int FRAME_LENGTH = EDACSControlMessage.FRAME_LENGTH;
     private static final int FRAME_PERIOD = SYNC_LENGTH + FRAME_LENGTH;
     private static final int WORD_LENGTH = BCH_40_28_EDACS.CODEWORD_LENGTH;
     private static final int WORD_SPACING = WORD_LENGTH * 3;
@@ -76,6 +78,8 @@ public class EDACSMessageFramer
      */
     private static final int CANDIDATE_HOLD_SYMBOLS = 6;
 
+    private LongSupplier mTimestampSupplier = System::currentTimeMillis;
+    private final Addressing mAddressing;
     private final boolean mEsk;
     private final float[] mSyncPattern = new float[SYNC_LENGTH];
     private final float[] mRecentSymbols = new float[SYNC_LENGTH];
@@ -85,17 +89,19 @@ public class EDACSMessageFramer
     private long mLastFrameStart = Long.MIN_VALUE / 2;
     private long mLastValidFrameStart = -1;
     private boolean mLastValidInverted;
-    private EDACSExtendedAddressingMessage mCandidate;
+    private EDACSControlMessage mCandidate;
     private Frame mCandidateFrame;
     private int mCandidateScore;
     private long mCandidateSymbolCount;
 
     /**
      * Constructs an instance
+     * @param addressing of the system
      * @param esk true if the control channel uses EDACS Security Key (ESK)
      */
-    public EDACSMessageFramer(boolean esk)
+    public EDACSMessageFramer(Addressing addressing, boolean esk)
     {
+        mAddressing = addressing;
         mEsk = esk;
 
         //Bit domain: a one bit is +1
@@ -106,13 +112,21 @@ public class EDACSMessageFramer
     }
 
     /**
+     * Sets the source of message timestamps.  Defaults to the current time.
+     */
+    public void setTimestampSupplier(LongSupplier timestampSupplier)
+    {
+        mTimestampSupplier = timestampSupplier;
+    }
+
+    /**
      * Processes a symbol.
      * @param symbol soft value, nominally +1 for a positive and -1 for a negative frequency deviation
      * @return a valid message that is ready to send, or null.
      */
-    public EDACSExtendedAddressingMessage process(float symbol)
+    public EDACSControlMessage process(float symbol)
     {
-        EDACSExtendedAddressingMessage message = null;
+        EDACSControlMessage message = null;
 
         if(mCandidate != null && mSymbolCount - mCandidateSymbolCount > CANDIDATE_HOLD_SYMBOLS)
         {
@@ -257,7 +271,8 @@ public class EDACSMessageFramer
             }
         }
 
-        EDACSExtendedAddressingMessage message = EDACSMessageFactory.create(bits, mEsk, System.currentTimeMillis());
+        EDACSControlMessage message = EDACSMessageFactory.create(bits, mAddressing, mEsk,
+            mTimestampSupplier.getAsLong());
 
         if(message.isValid())
         {
@@ -322,9 +337,9 @@ public class EDACSMessageFramer
     /**
      * Sends the candidate message and records its frame as the reference for the flywheel.
      */
-    private EDACSExtendedAddressingMessage sendCandidate()
+    private EDACSControlMessage sendCandidate()
     {
-        EDACSExtendedAddressingMessage message = mCandidate;
+        EDACSControlMessage message = mCandidate;
         mLastValidFrameStart = mCandidateFrame.mStart;
         mLastValidInverted = mCandidateFrame.mInverted;
         mCandidate = null;

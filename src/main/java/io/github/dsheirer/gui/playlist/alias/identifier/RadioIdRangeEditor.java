@@ -319,6 +319,8 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new HexFormatter(0,0x1FFFFF), "Format: 0 - 1FFFFF"));
         details.add(new RadioIdDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFF),
                 new IntegerFormatter(1,0xFFFFF), "Format: 1 - 1048575"));
+        details.add(new RadioIdDetail(Protocol.EDACS, IntegerFormat.FORMATTED, new IntegerFormatter(1,0xFFFFF),
+                new IntegerFormatter(1,0xFFFFF), "Format: 1 - 1048575"));
         details.add(new RadioIdDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFF),
                 new HexFormatter(1,0xFFFFF), "Format: 1 - FFFFF"));
         details.add(new RadioIdDetail(Protocol.MOTOROLA_TYPE_II, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),

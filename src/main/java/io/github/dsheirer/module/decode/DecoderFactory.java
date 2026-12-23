@@ -828,7 +828,7 @@ public class DecoderFactory
         else
         {
             //Control channel: data only, audio is on the traffic channels
-            modules.add(new EDACSDecoder(config.isEsk()));
+            modules.add(new EDACSDecoder(config.getAddressing(), config.getSignalRate(), config.isEsk()));
             EDACSTrafficChannelManager tcm = new EDACSTrafficChannelManager(config.getTrafficChannelPoolSize());
             tcm.createTrafficChannels(channel, config);
             modules.add(tcm);
@@ -1542,6 +1542,8 @@ public class DecoderFactory
                     copyEDACS.setTrafficChannelPoolSize(originalEDACS.getTrafficChannelPoolSize());
                     copyEDACS.setProVoiceVoiceMarker(originalEDACS.getProVoiceVoiceMarker());
                     copyEDACS.setEsk(originalEDACS.isEsk());
+                    copyEDACS.setAddressing(originalEDACS.getAddressing());
+                    copyEDACS.setSignalRate(originalEDACS.getSignalRate());
                     return copyEDACS;
                 default:
                     throw new IllegalArgumentException("Unrecognized decoder configuration type:" + config.getDecoderType());

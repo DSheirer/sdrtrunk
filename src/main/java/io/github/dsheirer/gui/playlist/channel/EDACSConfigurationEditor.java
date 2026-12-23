@@ -28,6 +28,8 @@ import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
@@ -69,6 +71,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
     private TextArea mLcnFrequencyEditor;
     private Label mLcnFrequencyProblemLabel;
     private ComboBox<VoiceMode> mVoiceModeComboBox;
+    private ComboBox<Addressing> mAddressingComboBox;
+    private ComboBox<SignalRate> mSignalRateComboBox;
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private TextField mVoiceMarkerTextField;
     private ToggleSwitch mEskButton;
@@ -105,7 +109,7 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         if(mDecoderPane == null)
         {
             mDecoderPane = new TitledPane();
-            mDecoderPane.setText("Decoder: EDACS Extended Addressing");
+            mDecoderPane.setText("Decoder: EDACS");
             mDecoderPane.setExpanded(false);
 
             VBox vbox = new VBox(5);
@@ -171,10 +175,26 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             GridPane.setConstraints(getEskButton(), 1, 3);
             voiceGrid.getChildren().add(getEskButton());
 
+            Label addressingLabel = new Label("Addressing");
+            GridPane.setHalignment(addressingLabel, HPos.RIGHT);
+            GridPane.setConstraints(addressingLabel, 0, 4);
+            voiceGrid.getChildren().add(addressingLabel);
+
+            GridPane.setConstraints(getAddressingComboBox(), 1, 4);
+            voiceGrid.getChildren().add(getAddressingComboBox());
+
+            Label signalRateLabel = new Label("Control Channel");
+            GridPane.setHalignment(signalRateLabel, HPos.RIGHT);
+            GridPane.setConstraints(signalRateLabel, 0, 5);
+            voiceGrid.getChildren().add(signalRateLabel);
+
+            GridPane.setConstraints(getSignalRateComboBox(), 1, 5);
+            voiceGrid.getChildren().add(getSignalRateComboBox());
+
             vbox.getChildren().add(voiceGrid);
 
-            Label scopeLabel = new Label("For EDACS Extended Addressing (EA) systems. EDACS Standard, Networked and " +
-                "narrowband systems are not supported.");
+            Label scopeLabel = new Label("Addressing and control channel rate can't be detected, so set them for the " +
+                "system. EDACS SCAT systems are not supported.");
             scopeLabel.setWrapText(true);
             scopeLabel.setPadding(new Insets(8, 0, 0, 0));
             vbox.getChildren().add(scopeLabel);
@@ -216,6 +236,36 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         }
 
         return mVoiceModeComboBox;
+    }
+
+    private ComboBox<Addressing> getAddressingComboBox()
+    {
+        if(mAddressingComboBox == null)
+        {
+            mAddressingComboBox = new ComboBox<>();
+            mAddressingComboBox.getItems().addAll(Addressing.values());
+            mAddressingComboBox.getSelectionModel().select(Addressing.EXTENDED);
+            mAddressingComboBox.setTooltip(new Tooltip("Standard and Networked systems use agency-fleet-subfleet (AFS) talkgroups"));
+            mAddressingComboBox.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mAddressingComboBox;
+    }
+
+    private ComboBox<SignalRate> getSignalRateComboBox()
+    {
+        if(mSignalRateComboBox == null)
+        {
+            mSignalRateComboBox = new ComboBox<>();
+            mSignalRateComboBox.getItems().addAll(SignalRate.values());
+            mSignalRateComboBox.getSelectionModel().select(SignalRate.WIDEBAND);
+            mSignalRateComboBox.setTooltip(new Tooltip("Data rate of the control channel"));
+            mSignalRateComboBox.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mSignalRateComboBox;
     }
 
     private TextField getVoiceMarkerTextField()
@@ -357,6 +407,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         getTrafficChannelPoolSizeSpinner().setDisable(config == null);
         getVoiceMarkerTextField().setDisable(config == null);
         getEskButton().setDisable(config == null);
+        getAddressingComboBox().setDisable(config == null);
+        getSignalRateComboBox().setDisable(config == null);
 
         if(config instanceof DecodeConfigEDACS decodeConfigEDACS)
         {
@@ -366,6 +418,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             getVoiceModeComboBox().getSelectionModel().select(decodeConfigEDACS.getVoiceMode());
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfigEDACS.getTrafficChannelPoolSize());
             getEskButton().setSelected(decodeConfigEDACS.isEsk());
+            getAddressingComboBox().getSelectionModel().select(decodeConfigEDACS.getAddressing());
+            getSignalRateComboBox().getSelectionModel().select(decodeConfigEDACS.getSignalRate());
         }
         else
         {
@@ -374,6 +428,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
             getVoiceModeComboBox().getSelectionModel().select(DecodeConfigEDACS.VOICE_MODE_DEFAULT);
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(DecodeConfigEDACS.TRAFFIC_CHANNEL_LIMIT_DEFAULT_EDACS);
             getEskButton().setSelected(false);
+            getAddressingComboBox().getSelectionModel().select(Addressing.EXTENDED);
+            getSignalRateComboBox().getSelectionModel().select(SignalRate.WIDEBAND);
         }
     }
 
@@ -396,6 +452,8 @@ public class EDACSConfigurationEditor extends ChannelConfigurationEditor
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setProVoiceVoiceMarker(getVoiceMarkerTextField().getText());
         config.setEsk(getEskButton().isSelected());
+        config.setAddressing(getAddressingComboBox().getSelectionModel().getSelectedItem());
+        config.setSignalRate(getSignalRateComboBox().getSelectionModel().getSelectedItem());
 
         getItem().setDecodeConfiguration(config);
     }

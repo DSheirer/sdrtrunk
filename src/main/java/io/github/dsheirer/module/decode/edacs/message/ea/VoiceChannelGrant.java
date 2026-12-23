@@ -20,11 +20,12 @@
 package io.github.dsheirer.module.decode.edacs.message.ea;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.edacs.message.IVoiceChannelGrant;
 
 /**
  * Base message for a voice call that is assigned to a working channel.
  */
-public abstract class VoiceChannelGrant extends EDACSExtendedAddressingMessage
+public abstract class VoiceChannelGrant extends EDACSExtendedAddressingMessage implements IVoiceChannelGrant
 {
     /**
      * Constructs an instance
@@ -37,24 +38,7 @@ public abstract class VoiceChannelGrant extends EDACSExtendedAddressingMessage
         super(frame, esk, timestamp);
     }
 
-    /**
-     * Logical channel number (LCN) of the working channel.  Values above 25 are call status values.
-     */
-    public abstract int getLcn();
-
-    /**
-     * Indicates if the call is digital voice (ProVoice) or analog voice.
-     */
-    public abstract boolean isDigital();
-
-    /**
-     * Indicates if this is an update for a call in progress or the assignment that starts the call.
-     */
-    public abstract boolean isUpdate();
-
-    /**
-     * Indicates if this message assigns the call to a working channel that can be followed.
-     */
+    @Override
     public boolean hasVoiceChannel()
     {
         return isChannel(getLcn());

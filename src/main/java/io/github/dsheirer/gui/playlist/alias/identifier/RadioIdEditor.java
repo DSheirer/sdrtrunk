@@ -254,6 +254,8 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
             "Format: 0 - FFFFFF"));
         mRadioDetails.add(new RadioDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFF),
             "Format: 1 - 1048575"));
+        mRadioDetails.add(new RadioDetail(Protocol.EDACS, IntegerFormat.FORMATTED, new IntegerFormatter(1,0xFFFFF),
+            "Format: 1 - 1048575"));
         mRadioDetails.add(new RadioDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFF),
             "Format: 1 - FFFFF"));
         mRadioDetails.add(new RadioDetail(Protocol.MDC1200, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),

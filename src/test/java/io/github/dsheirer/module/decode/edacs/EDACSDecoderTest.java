@@ -28,10 +28,15 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
+import io.github.dsheirer.module.decode.edacs.message.standard.StandardGroupCall;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
+import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.source.SourceEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -250,4 +255,78 @@ class EDACSDecoderTest
         assertEquals(-382, corrections.getLast(), 2);
     }
 
+    /**
+     * FM modulates bits at 50 kHz, with a transition of a third of a symbol between symbols, and decodes them.
+     */
+    private static List<IMessage> decodeModulated(EDACSDecoder decoder, boolean[] frame, SignalRate rate, double noise)
+    {
+        double sampleRate = 50000.0;
+        int length = (int)((FRAMES * frame.length + SYNC_LENGTH) * sampleRate / rate.getSymbolRate());
+        float[] i = new float[length];
+        float[] q = new float[length];
+        double phase = 0;
+        double frequency = 0;
+        double smoothing = Math.min(1.0, 3.0 * rate.getSymbolRate() / sampleRate);
+        Random random = new Random(1);
+
+        for(int x = 0; x < length; x++)
+        {
+            boolean bit = frame[(int)(x * rate.getSymbolRate() / sampleRate) % frame.length];
+            frequency += smoothing * ((bit ? -1 : 1) * rate.getNominalDeviation() - frequency);
+            phase += 2.0 * Math.PI * frequency / sampleRate;
+            i[x] = (float)(Math.cos(phase) + noise * random.nextGaussian());
+            q[x] = (float)(Math.sin(phase) + noise * random.nextGaussian());
+        }
+
+        List<IMessage> messages = new ArrayList<>();
+        decoder.setMessageListener(messages::add);
+        decoder.getSourceEventListener().receive(SourceEvent.sampleRateChange(sampleRate));
+
+        for(int x = 0; x + 2048 <= length; x += 2048)
+        {
+            decoder.receive(new ComplexSamples(Arrays.copyOfRange(i, x, x + 2048), Arrays.copyOfRange(q, x, x + 2048),
+                0));
+        }
+
+        return messages;
+    }
+
+    @Test
+    void decodesEachAddressingAndSignalRateFromAModulatedSignal()
+    {
+        //Standard digital group call: LCN 5, talkgroup 457, logical ID 9999
+        boolean[] standard = frame((2 << 25) | ((9999 >> 7) << 18) | (5 << 12) | 457, (9999 & 0x7F) << 17);
+        boolean[] extended = frame(DIGITAL_GROUP_CALL, SOURCE);
+
+        for(SignalRate rate : SignalRate.values())
+        {
+            for(double noise : new double[]{0.0, 0.2})
+            {
+                List<IMessage> messages = decodeModulated(new EDACSDecoder(Addressing.STANDARD, rate, false), standard,
+                    rate, noise);
+                assertTrue(messages.size() >= FRAMES - 3, rate + " Standard messages: " + messages.size());
+
+                for(IMessage message : messages)
+                {
+                    StandardGroupCall call = assertInstanceOf(StandardGroupCall.class, message);
+                    assertEquals(457, call.getGroup().getValue());
+                    assertEquals(9999, call.getSource().getValue());
+                }
+
+                messages = decodeModulated(new EDACSDecoder(Addressing.EXTENDED, rate, false), extended, rate, noise);
+                assertTrue(messages.size() >= FRAMES - 3, rate + " EA messages: " + messages.size());
+                assertEquals(1234, assertInstanceOf(DigitalGroupCall.class, messages.getFirst()).getGroup().getValue());
+            }
+        }
+    }
+
+    @Test
+    void doesNotDecodeAtTheOtherSignalRate()
+    {
+        boolean[] frame = frame(DIGITAL_GROUP_CALL, SOURCE);
+        assertEquals(0, decodeModulated(new EDACSDecoder(Addressing.EXTENDED, SignalRate.WIDEBAND, false), frame,
+            SignalRate.NARROWBAND, 0).size());
+        assertEquals(0, decodeModulated(new EDACSDecoder(Addressing.EXTENDED, SignalRate.NARROWBAND, false), frame,
+            SignalRate.WIDEBAND, 0).size());
+    }
 }
