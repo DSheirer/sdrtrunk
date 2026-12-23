@@ -18,15 +18,57 @@
  ******************************************************************************/
 package io.github.dsheirer.source.tuner.channel;
 
+import io.github.dsheirer.controller.channel.Channel.ChannelType;
+
 public class TunerChannel implements Comparable<TunerChannel>
 {
     private long mFrequency;
     private int mBandwidth;
+    private ChannelType mChannelType = ChannelType.TRAFFIC;
+    private String mOwner;
 
     public TunerChannel(long frequency, int bandwidth)
     {
         mFrequency = frequency;
         mBandwidth = bandwidth;
+    }
+
+    /**
+     * Channel type this tuner channel is carrying.  A standard channel is a configured control or conventional
+     * channel.  Tuners carrying a standard channel are the last choice for a retune to fit a traffic channel.
+     */
+    public ChannelType getChannelType()
+    {
+        return mChannelType;
+    }
+
+    public void setChannelType(ChannelType channelType)
+    {
+        mChannelType = channelType == null ? ChannelType.TRAFFIC : channelType;
+    }
+
+    public boolean isStandardChannel()
+    {
+        return mChannelType == ChannelType.STANDARD;
+    }
+
+    public boolean isTrafficChannel()
+    {
+        return mChannelType == ChannelType.TRAFFIC;
+    }
+
+    /**
+     * Playlist channel this tuner channel belongs to.  For a traffic channel this is the control channel that
+     * granted it.  Can be null.
+     */
+    public String getOwner()
+    {
+        return mOwner;
+    }
+
+    public void setOwner(String owner)
+    {
+        mOwner = owner;
     }
 
     public long getFrequency()

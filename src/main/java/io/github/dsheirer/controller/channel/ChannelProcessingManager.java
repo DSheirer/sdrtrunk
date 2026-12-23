@@ -37,8 +37,10 @@ import io.github.dsheirer.identifier.IdentifierUpdateNotification;
 import io.github.dsheirer.identifier.decoder.DecoderLogicalChannelNameIdentifier;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.ProcessingChain;
+import io.github.dsheirer.module.decode.DecodeQuality;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
+import io.github.dsheirer.module.decode.traffic.TrafficChannelManager;
 import io.github.dsheirer.module.log.EventLogManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.RecorderFactory;
@@ -57,6 +59,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
@@ -81,6 +84,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     private static final String TRAFFIC_NOT_ALLOWED_DESCRIPTION = "TRAFFIC CHANNELS NOT FOLLOWED";
     private volatile boolean mTrafficChannelsAllowed = true;
     private Map<Channel,ProcessingChain> mProcessingChainsMap = new ConcurrentHashMap<>();
+    private final Map<TrafficChannelManager,String> mTrafficChannelOwners = new ConcurrentHashMap<>();
     private Lock mLock = new ReentrantLock();
 
     private ChannelSourceEventErrorListener mSourceErrorListener = new ChannelSourceEventErrorListener();
@@ -396,6 +400,52 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     }
 
     /**
+     * Identifies a playlist channel across sessions, for its learned traffic frequencies and decode counts.  The
+     * decoder and configured frequencies are part of the key, so channels that share a name, system and site stay
+     * apart.
+     */
+    static String getTunerOwner(Channel channel)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.append(Objects.toString(channel.getSystem(), "")).append(" | ");
+        sb.append(Objects.toString(channel.getSite(), "")).append(" | ");
+        sb.append(Objects.toString(channel.getName(), ""));
+
+        if(channel.getDecodeConfiguration() != null)
+        {
+            sb.append(" | ").append(channel.getDecodeConfiguration().getDecoderType().name());
+        }
+
+        if(channel.getSourceConfiguration() instanceof SourceConfigTuner config)
+        {
+            sb.append(" | ").append(config.getFrequency());
+        }
+        else if(channel.getSourceConfiguration() instanceof SourceConfigTunerMultipleFrequency config &&
+            config.getFrequencies() != null)
+        {
+            sb.append(" | ").append(config.getFrequencies().stream().sorted().map(String::valueOf)
+                .reduce((a, b) -> a + "," + b).orElse(""));
+        }
+
+        return sb.toString();
+    }
+
+    /**
+     * Owner of the channel's tuner channel: the channel itself, or for a traffic channel the control channel whose
+     * traffic channel manager granted it.
+     */
+    private String getTunerOwner(ChannelStartProcessingRequest request)
+    {
+        if(!request.getChannel().isTrafficChannel())
+        {
+            return getTunerOwner(request.getChannel());
+        }
+
+        TrafficChannelManager trafficChannelManager = request.getTrafficChannelManager();
+        return trafficChannelManager != null ? mTrafficChannelOwners.get(trafficChannelManager) : null;
+    }
+
+    /**
      * Starts a channel processing
      * @param request containing channel and other details
      * @throws ChannelException if a source is not available for the channel
@@ -424,7 +474,8 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
             String threadName = "sdrtrunk channel [" + channel.getChannelID() + "/" +
                     channel.getDecodeConfiguration().getDecoderType().getShortDisplayString() + "]";
             source = mTunerManager.getSource(channel.getSourceConfiguration(),
-                channel.getDecodeConfiguration().getChannelSpecification(), threadName);
+                channel.getDecodeConfiguration().getChannelSpecification(), threadName, channel.getChannelType(),
+                getTunerOwner(request));
         }
         catch(SourceException se)
         {
@@ -508,6 +559,23 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
                 channelMetadata.clearSignalLevel();
             }
         }));
+        if(!channel.isTrafficChannel())
+        {
+            String owner = getTunerOwner(channel);
+
+            for(Module module: modules)
+            {
+                if(module instanceof TrafficChannelManager trafficChannelManager)
+                {
+                    mTrafficChannelOwners.put(trafficChannelManager, owner);
+                }
+            }
+
+            if(mSettings.getTunerSettings().isDecodeQualityLogging())
+            {
+                processingChain.addModule(DecodeQuality.monitor(owner));
+            }
+        }
 
         //Post preload data from the request to the event bus.  Modules that can handle preload data will annotate
         //their processor method with @Subscribe to receive each specific preload data content class.
@@ -728,6 +796,14 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
                 //the owning parent channel's traffic channel manager can cleanup it's accounting.
                 mChannelEventBroadcaster.broadcast(new ChannelEvent(channel, ChannelEvent.Event.NOTIFICATION_PROCESSING_STOP));
                 mChannelEventBroadcaster.removeListener(processingChain);
+
+                for(Module module: processingChain.getModules())
+                {
+                    if(module instanceof TrafficChannelManager trafficChannelManager)
+                    {
+                        mTrafficChannelOwners.remove(trafficChannelManager);
+                    }
+                }
 
                 //Unregister for event bus requests and notifications
                 processingChain.getEventBus().unregister(ChannelProcessingManager.this);

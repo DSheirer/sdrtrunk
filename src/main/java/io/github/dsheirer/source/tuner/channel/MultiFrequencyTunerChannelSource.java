@@ -19,6 +19,8 @@
 
 package io.github.dsheirer.source.tuner.channel;
 
+import io.github.dsheirer.controller.channel.Channel.ChannelType;
+
 import com.google.common.eventbus.Subscribe;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.SerializedListener;
@@ -56,6 +58,8 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
     private final SerializedListener<ComplexSamples> mComplexSamplesListener = new SerializedListener<>();
     private Listener<Heartbeat> mHeartbeatListener;
     private String mPreferredTuner;
+    private ChannelType mChannelType = ChannelType.TRAFFIC;
+    private String mOwner;
     private AtomicBoolean mChangingChannels = new AtomicBoolean();
     private boolean mStarted;
     private ConsumerSourceEventAdapter mConsumerSourceEventAdapter = new ConsumerSourceEventAdapter();
@@ -71,6 +75,8 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
         mFrequencies = frequencies;
         mChannelSpecification = channelSpecification;
         mPreferredTuner = preferredTuner;
+        mChannelType = tunerChannelSource.getTunerChannel().getChannelType();
+        mOwner = tunerChannelSource.getTunerChannel().getOwner();
     }
 
     /**
@@ -284,7 +290,10 @@ public class MultiFrequencyTunerChannelSource extends TunerChannelSource
      */
     private TunerChannel getTunerChannel(long frequency)
     {
-        return new TunerChannel(frequency, mChannelSpecification.getBandwidth());
+        TunerChannel tunerChannel = new TunerChannel(frequency, mChannelSpecification.getBandwidth());
+        tunerChannel.setChannelType(mChannelType);
+        tunerChannel.setOwner(mOwner);
+        return tunerChannel;
     }
 
     /**
