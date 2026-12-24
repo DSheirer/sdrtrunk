@@ -25,6 +25,7 @@ import io.github.dsheirer.module.analyze.CandidateGroup;
 import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.DgpsCandidate;
+import io.github.dsheirer.module.analyze.EDACSFlavor;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
@@ -261,7 +262,9 @@ public final class SurveyFingerprint
         {
             entry.setStatus(score >= IDENTIFIED_SCORE ? SurveyEntry.Status.IDENTIFIED : SurveyEntry.Status.POSSIBLE);
             String previousProtocol = entry.getProtocol();
-            entry.setProtocol(best.name());
+            //A short analysis may not find the addressing of an EDACS control channel that an earlier one did
+            boolean keepFlavor = EDACSFlavor.isMoreSpecific(previousProtocol, best.name());
+            entry.setProtocol(keepFlavor ? previousProtocol : best.name());
             entry.setConfidence(score);
 
             //A signal that fills the analysis passband isn't measured: its width is the detector's, which can span
@@ -274,6 +277,12 @@ public final class SurveyFingerprint
             }
 
             Map<String,String> details = new LinkedHashMap<>(best.detailValues());
+
+            if(keepFlavor)
+            {
+                entry.getDetails().forEach(details::putIfAbsent);
+            }
+
             //A short subsequent capture of the same station may miss its periodic position pages.
             String station = details.get(ProtocolDetails.REFERENCE_STATION);
             if(DgpsCandidate.NAME.equals(best.name()) && best.name().equals(previousProtocol) &&
@@ -617,10 +626,15 @@ public final class SurveyFingerprint
             return null;
         }
 
+        if(EDACSFlavor.parse(protocol) != null)
+        {
+            return "Control";
+        }
+
         return switch(protocol)
         {
             //These decoders follow only the control channel of their trunking systems
-            case "EDACS", "EDACS ESK", "Motorola Type II", "MPT-1327" -> "Control";
+            case "Motorola Type II", "MPT-1327" -> "Control";
             //Every repeater of these systems carries the trunking data with the voice
             case "LTR", "LTR-Net", "Passport" -> "Repeater";
             case "P25 Phase 2" -> "Traffic";

@@ -288,13 +288,23 @@ public abstract class ProtocolCandidate
      */
     public double getScore()
     {
-        if(mValidMessages == 0)
+        return getScore(mValidMessages, mInvalidMessages);
+    }
+
+    /**
+     * Score from 0 to 1 for message counts
+     * @param validMessages count
+     * @param invalidMessages count
+     */
+    protected double getScore(int validMessages, int invalidMessages)
+    {
+        if(validMessages == 0)
         {
             return 0.0;
         }
 
-        double score = 1.0 - Math.exp(-3.0 * mValidMessages / mConfidenceCount);
-        double validShare = (double)mValidMessages / (mValidMessages + mInvalidMessages);
+        double score = 1.0 - Math.exp(-3.0 * validMessages / mConfidenceCount);
+        double validShare = (double)validMessages / (validMessages + invalidMessages);
 
         if(validShare < FULL_VALID_SHARE)
         {

@@ -36,10 +36,7 @@ import io.github.dsheirer.module.decode.dmr.message.voice.VoiceMessage;
 import io.github.dsheirer.module.decode.dpmr.DPMRDecoder;
 import io.github.dsheirer.module.decode.dpmr.DecodeConfigDPMR;
 import io.github.dsheirer.module.decode.dstar.DecodeConfigDSTAR;
-import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
-import io.github.dsheirer.module.decode.edacs.EDACSDecoder;
-import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
-import io.github.dsheirer.module.decode.edacs.message.ea.UnknownMessage;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.module.decode.fleetsync2.Fleetsync2Decoder;
 import io.github.dsheirer.module.decode.lj1200.LJ1200Decoder;
 import io.github.dsheirer.module.decode.ltrnet.DecodeConfigLTRNet;
@@ -176,8 +173,8 @@ public final class CandidateFactory
             CandidateFactory::extractTetra));
         candidates.add(new BasebandCandidate("TETRA DMO", 20, () -> new TetraDecoder(tetraConfig(TetraMode.DMO)),
             CandidateFactory::extractTetra));
-        candidates.add(edacs("EDACS", false));
-        candidates.add(edacs("EDACS ESK", true));
+        candidates.add(new EDACSCandidate(SignalRate.WIDEBAND));
+        candidates.add(new EDACSCandidate(SignalRate.NARROWBAND));
         candidates.add(new BasebandCandidate("Motorola Type II", 30,
             () -> new MotorolaTypeIIDecoder(new DecodeConfigMotorolaTypeII()), CandidateFactory::extractMotorolaTypeII));
         //Identified by its frame synchronization, with the TETRAPOL decoder reporting the channel and network details
@@ -286,6 +283,13 @@ public final class CandidateFactory
             return new DecodeConfigTetrapol();
         }
 
+        EDACSFlavor edacs = EDACSFlavor.parse(candidateName);
+
+        if(edacs != null)
+        {
+            return edacs.createDecodeConfiguration();
+        }
+
         return switch(candidateName)
         {
             case "P25 Phase 1 C4FM" -> p25Phase1(Modulation.C4FM);
@@ -300,8 +304,6 @@ public final class CandidateFactory
             case "M17" -> new DecodeConfigM17();
             case "TETRA" -> tetraConfig(TetraMode.TMO);
             case "TETRA DMO" -> tetraConfig(TetraMode.DMO);
-            case "EDACS" -> edacsConfig(false);
-            case "EDACS ESK" -> edacsConfig(true);
             case "Motorola Type II" -> new DecodeConfigMotorolaTypeII();
             case "MPT-1327" -> mpt1327Config();
             case "LTR" -> ltrConfig();
@@ -315,13 +317,6 @@ public final class CandidateFactory
     {
         DecodeConfigP25Phase1 config = new DecodeConfigP25Phase1();
         config.setModulation(modulation);
-        return config;
-    }
-
-    private static DecodeConfigEDACS edacsConfig(boolean esk)
-    {
-        DecodeConfigEDACS config = new DecodeConfigEDACS();
-        config.setEsk(esk);
         return config;
     }
 
@@ -649,34 +644,5 @@ public final class CandidateFactory
         {
             details.add("System", mpt.getSiteID());
         }
-    }
-
-    /**
-     * Adds the EDACS area and site
-     */
-    private static void extractEDACS(IMessage message, ProtocolDetails details)
-    {
-        if(message instanceof SiteId siteId && siteId.isValid())
-        {
-            details.add(ProtocolDetails.CHANNEL_TYPE, "Control");
-            details.add("Area", String.valueOf(siteId.getArea()));
-            details.add("Site", String.valueOf(siteId.getSite()));
-        }
-    }
-
-    /**
-     * EDACS candidate.  Both ESK settings pass the parity checks of the other setting's messages, but the wrong setting
-     * reads nearly every message as an unknown type, so unknown messages aren't evidence.
-     */
-    private static ProtocolCandidate edacs(String name, boolean esk)
-    {
-        return new BasebandCandidate(name, 30, () -> new EDACSDecoder(esk), CandidateFactory::extractEDACS)
-        {
-            @Override
-            protected boolean isValid(IMessage message)
-            {
-                return message.isValid() && !(message instanceof UnknownMessage);
-            }
-        };
     }
 }

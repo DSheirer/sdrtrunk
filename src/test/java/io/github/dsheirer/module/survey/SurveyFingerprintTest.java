@@ -43,6 +43,29 @@ public class SurveyFingerprintTest
     }
 
     /**
+     * Test: a short analysis that can't tell the EDACS addressing keeps the flavor that an earlier one found
+     */
+    @Test
+    void shortAnalysisKeepsTheEdacsFlavor()
+    {
+        SurveyEntry entry = new SurveyEntry();
+        Map<String,String> details = Map.of("Channel Type", "Control", "Site", "19");
+        CandidateResult flavor = new CandidateResult("EDACS Standard", CandidateGroup.PROTOCOL, 1.0, 90, 0, null,
+            null, details);
+        CandidateResult plain = new CandidateResult("EDACS", CandidateGroup.PROTOCOL, 0.95, 30, 0, null, null,
+            Map.of("Channel Type", "Control"));
+        SurveyFingerprint.apply(entry, snapshot(12000, 20, plain), 1);
+        assertEquals("EDACS", entry.getProtocol());
+        SurveyFingerprint.apply(entry, snapshot(12000, 20, flavor), 2);
+        assertEquals("EDACS Standard", entry.getProtocol());
+        SurveyFingerprint.apply(entry, snapshot(12000, 20, plain), 3);
+        assertEquals("EDACS Standard", entry.getProtocol());
+        assertEquals("19", entry.getDetails().get("Site"));
+        assertEquals("Control", entry.getChannelType());
+        assertTrue(SurveySummary.isTrunkedProtocol(entry.getProtocol()));
+    }
+
+    /**
      * Test: a signal measured above the noise floor is found
      */
     @Test

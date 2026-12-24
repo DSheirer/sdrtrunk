@@ -37,6 +37,7 @@ import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
+import io.github.dsheirer.module.decode.edacs.message.ea.DataGroupCall;
 import io.github.dsheirer.module.decode.edacs.message.ea.DigitalGroupCall;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
@@ -118,6 +119,68 @@ class EDACSTrafficChannelManagerTest
     {
         IdentifierCollection ic = new IdentifierCollection(List.of(new EDACSTalkgroup(talkgroup)));
         manager.processChannelGrant(message(talkgroup, 0, timestamp, update), ic, channel);
+    }
+
+    private static void data(EDACSTrafficChannelManager manager, int talkgroup, long timestamp)
+    {
+        DataGroupCall message = new DataGroupCall(EDACSTestFrames.control((0x02 << 23) | (1 << 17) | talkgroup, 0),
+            false, timestamp);
+        manager.processDataCall(message, new IdentifierCollection(message.getIdentifiers()), lcn1());
+    }
+
+    @Test
+    void repeatedDataAssignmentsAreOneEvent()
+    {
+        List<IDecodeEvent> broadcasts = new ArrayList<>();
+        EDACSTrafficChannelManager manager = manager(Collections.newSetFromMap(new IdentityHashMap<>()));
+        manager.addDecodeEventListener(broadcasts::add);
+        long start = System.currentTimeMillis();
+
+        for(int x = 0; x < 10; x++)
+        {
+            data(manager, 530, start + (x * 200));
+        }
+
+        assertEquals(2, broadcasts.size(), "the event is broadcast at the start and then once a second");
+        assertSame(broadcasts.getFirst(), broadcasts.getLast());
+        assertEquals(1800, broadcasts.getFirst().getDuration());
+
+        //The call goes stale: one last broadcast, with the time of the last assignment as the end
+        manager.checkStaleCalls(start + 4000);
+        assertEquals(2, broadcasts.size());
+        manager.checkStaleCalls(start + 5000);
+        manager.checkStaleCalls(start + 6000);
+        assertEquals(3, broadcasts.size());
+        assertEquals(1800, broadcasts.getLast().getDuration());
+
+        //The same talkgroup again is another call, and so is another talkgroup
+        data(manager, 530, start + 6500);
+        data(manager, 531, start + 6600);
+        assertEquals(3, broadcasts.stream().distinct().count());
+    }
+
+    @Test
+    void voiceCallEndsTheDataCallOnItsWorkingChannel()
+    {
+        List<IDecodeEvent> broadcasts = new ArrayList<>();
+        EDACSTrafficChannelManager manager = manager(Collections.newSetFromMap(new IdentityHashMap<>()));
+        manager.addDecodeEventListener(broadcasts::add);
+        FakeChannelProcessingManager cpm = new FakeChannelProcessingManager(manager, false);
+        EventBus bus = new EventBus();
+        bus.register(cpm);
+        manager.setInterModuleEventBus(bus);
+
+        long start = System.currentTimeMillis();
+        data(manager, 530, start);
+        assertEquals(0, cpm.mStartRequests);
+        grant(manager, lcn1(), 530, start + 500);
+        assertEquals(1, cpm.mStartRequests);
+        assertEquals(List.of(DecodeEventType.DATA_CALL, DecodeEventType.DATA_CALL, DecodeEventType.CALL_GROUP),
+            broadcasts.stream().map(IDecodeEvent::getEventType).toList());
+
+        //The data call has ended, so the stale check does not broadcast it again
+        manager.checkStaleCalls(start + 3400);
+        assertEquals(3, broadcasts.size());
     }
 
     @Test

@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.survey;
 
+import io.github.dsheirer.module.analyze.EDACSFlavor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -60,8 +61,8 @@ public final class SurveySummary
     /**
      * Protocols that are trunked whatever their channel type
      */
-    private static final Set<String> TRUNKED_PROTOCOLS = Set.of("EDACS", "EDACS ESK", "LTR", "LTR-Net",
-        "Motorola Type II", "MPT-1327", "P25 Phase 2", "Passport", "TETRA");
+    private static final Set<String> TRUNKED_PROTOCOLS = Set.of("LTR", "LTR-Net", "Motorola Type II",
+        "MPT-1327", "P25 Phase 2", "Passport", "TETRA");
 
     private SurveySummary()
     {
@@ -231,7 +232,7 @@ public final class SurveySummary
      */
     public static boolean isTrunkedProtocol(String protocol)
     {
-        return protocol != null && TRUNKED_PROTOCOLS.contains(protocol);
+        return protocol != null && (TRUNKED_PROTOCOLS.contains(protocol) || EDACSFlavor.parse(protocol) != null);
     }
 
     /**

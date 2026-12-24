@@ -174,6 +174,56 @@ class EDACSDecoderStateTest
     }
 
     @Test
+    void extendedAddressingDataGroupCallIsAnEvent()
+    {
+        List<IDecodeEvent> events = new ArrayList<>();
+        mManager.addDecodeEventListener(events::add);
+        receive((0x02 << 23) | (5 << 17) | TALKGROUP, SOURCE);
+        assertEquals(1, events.size());
+        IDecodeEvent event = events.getFirst();
+        assertEquals(DecodeEventType.DATA_CALL, event.getEventType());
+        assertEquals("Data Channel Grant - LCN 5 - GROUP", event.getDetails());
+        assertEquals(851937500L, event.getChannelDescriptor().getDownlinkFrequency());
+        assertEquals(List.of(new EDACSTalkgroup(TALKGROUP)), event.getIdentifierCollection().getIdentifiers(Role.TO));
+        assertEquals(List.of(new EDACSRadio(SOURCE, Role.FROM)),
+            event.getIdentifierCollection().getIdentifiers(Role.FROM));
+
+        //Call queued status, no channel, and no talkgroup
+        receive((0x02 << 23) | (29 << 17) | TALKGROUP, SOURCE);
+        receive((0x02 << 23) | TALKGROUP, SOURCE);
+        receive((0x02 << 23) | (4 << 17), SOURCE);
+        assertEquals(1, events.size());
+        assertTrue(mStartRequests.isEmpty());
+    }
+
+    @Test
+    void standardDataCallIsAnEvent()
+    {
+        List<IDecodeEvent> events = new ArrayList<>();
+        mManager.addDecodeEventListener(events::add);
+
+        //From radio 5678 on port 43, then the reply to it on the same LCN
+        receiveStandard((5 << 25) | (1 << 24) | (1 << 23) | (5 << 20) | (4 << 15) | (1 << 14) | SOURCE, 3 << 20);
+        receiveStandard((5 << 25) | (1 << 24) | (5 << 20) | (4 << 15) | (1 << 14) | SOURCE, 3 << 20);
+
+        //A data call to a group, and one that is denied
+        receiveStandard((5 << 25) | (2 << 15) | 457, 0);
+        receiveStandard((5 << 25) | (31 << 15) | 457, 0);
+
+        List<IDecodeEvent> calls = events.stream().distinct().toList();
+        assertEquals(List.of("Data Channel Grant - LCN 4 - INDIVIDUAL FROM RADIO PORT 43",
+            "Data Channel Grant - LCN 4 - INDIVIDUAL TO RADIO PORT 43",
+            "Data Channel Grant - LCN 2 - GROUP TO RADIO PORT 0"),
+            calls.stream().map(IDecodeEvent::getDetails).toList());
+        assertTrue(calls.stream().allMatch(event -> event.getEventType() == DecodeEventType.DATA_CALL));
+        assertEquals(List.of(new EDACSRadio(SOURCE, Role.FROM)),
+            calls.getFirst().getIdentifierCollection().getIdentifiers(Role.FROM));
+        assertEquals(List.of(new EDACSRadio(SOURCE, Role.TO)),
+            calls.get(1).getIdentifierCollection().getIdentifiers(Role.TO));
+        assertTrue(mStartRequests.isEmpty());
+    }
+
+    @Test
     void doesNotFollowACallWithoutAChannel()
     {
         //LCN 29 is the call queued status and LCN 0 is not a channel
@@ -324,5 +374,75 @@ class EDACSDecoderStateTest
         assertTrue(summary.matches("(?s).*Control Channel LCN\\W+11\\b.*"), summary);
         assertTrue(summary.matches("(?s).*Site ID\\W+1\\b.*"), summary);
         assertTrue(summary.matches("(?s).*Area\\W+9\\b.*"), summary);
+    }
+
+    private void receiveStandard(int word1, int word2)
+    {
+        mDecoderState.receive(EDACSMessageFactory.createStandard(EDACSTestFrames.control(word1, word2), false,
+            System.currentTimeMillis()));
+    }
+
+    /**
+     * Standard digital group call assignment.
+     */
+    private void receiveStandardCall(int lcn, int talkgroup, int source)
+    {
+        receiveStandard((2 << 25) | ((source >> 7) << 18) | (lcn << 12) | talkgroup, (source & 0x7F) << 17);
+    }
+
+    @Test
+    void followsStandardCalls()
+    {
+        List<IDecodeEvent> events = new ArrayList<>();
+        mManager.addDecodeEventListener(events::add);
+        receiveStandardCall(1, 457, SOURCE);
+        receiveStandard((7 << 25) | (5 << 22) | (2 << 15) | 4321, SOURCE);
+        receiveStandard((7 << 25) | (1 << 22) | (4 << 15) | 458, 0);
+        assertEquals(3, mStartRequests.size());
+        assertEquals(List.of(DecodeEventType.CALL_GROUP, DecodeEventType.CALL_UNIT_TO_UNIT,
+            DecodeEventType.CALL_INTERCONNECT), events.stream().map(IDecodeEvent::getEventType).toList());
+
+        //The update for the group call does not name the radio, and is not another call
+        receiveStandard((7 << 25) | (3 << 22) | (3 << 20) | (1 << 15) | 457, 0);
+        assertEquals(3, mStartRequests.size());
+        assertEquals(List.of(new EDACSRadio(SOURCE, Role.FROM)),
+            events.getFirst().getIdentifierCollection().getIdentifiers(Role.FROM));
+    }
+
+    @Test
+    void joinsAStandardCallFromItsUpdate()
+    {
+        receiveStandard((7 << 25) | (3 << 22) | (3 << 20) | (1 << 15) | 457, 0);
+        assertEquals(1, mStartRequests.size());
+    }
+
+    @Test
+    void standardLoginIsARegisterEvent()
+    {
+        List<IDecodeEvent> events = new ArrayList<>();
+        mDecoderState.addDecodeEventListener(events::add);
+        receiveStandard((6 << 25) | (457 << 14) | SOURCE, 0);
+        assertEquals(1, events.size());
+        assertEquals(DecodeEventType.REGISTER, events.getFirst().getEventType());
+    }
+
+    @Test
+    void networkedSiteInformation()
+    {
+        int typeD = (7 << 25) | (7 << 22);
+        receiveStandard(typeD | (0x08 << 17) | (3 << 12) | 19, 0);
+        receiveStandard(typeD | (1 << 17) | (7 << 12) | (2 << 9) | (21 << 4), 0);
+        receiveStandard(typeD | (1 << 17) | (4 << 12) | (1 << 9) | (20 << 4), 0);
+        String summary = mDecoderState.getActivitySummary();
+        assertTrue(summary.contains("19"), summary);
+        assertTrue(summary.contains("20 (LCN 4), 21 (LCN 7)"), summary);
+        assertFalse(summary.contains("Area"), summary);
+
+        //The control channel is not a voice channel
+        receiveStandardCall(3, 457, SOURCE);
+        assertTrue(mStartRequests.isEmpty());
+
+        receiveStandard(typeD | (1 << 17), 0);
+        assertFalse(mDecoderState.getActivitySummary().contains("21 (LCN 7)"), "the site list was reset");
     }
 }

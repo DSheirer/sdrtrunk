@@ -114,9 +114,9 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.MPT1327);
         }
-        else if(protocol.startsWith("edacs") && RadioReferenceDecoder.isExtendedAddressing(protocol))
+        else if(protocol.startsWith("edacs") && RadioReferenceDecoder.isSupportedEDACS(protocol))
         {
-            //Only EDACS Extended Addressing is supported
+            //EDACS SCAT is not supported
             return EnumSet.of(DecoderType.EDACS);
         }
         else if(protocol.startsWith("motorola") && RadioReferenceDecoder.isMotorolaTypeIIVoice(site.voice()))

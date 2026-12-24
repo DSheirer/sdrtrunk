@@ -25,6 +25,7 @@ import io.github.dsheirer.channel.state.DecoderStateEvent.Event;
 import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.Channel.ChannelType;
+import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierClass;
 import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.message.IMessage;
@@ -33,16 +34,23 @@ import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
 import io.github.dsheirer.module.decode.edacs.message.EDACSMessage;
-import io.github.dsheirer.module.decode.edacs.message.ea.Login;
+import io.github.dsheirer.module.decode.edacs.message.IDataChannelGrant;
+import io.github.dsheirer.module.decode.edacs.message.IVoiceChannelGrant;
 import io.github.dsheirer.module.decode.edacs.message.ea.SiteId;
 import io.github.dsheirer.module.decode.edacs.message.ea.SystemInformation;
-import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
 import io.github.dsheirer.module.decode.edacs.message.provoice.VoiceMessage;
+import io.github.dsheirer.module.decode.edacs.message.standard.EDACSStandardMessage;
+import io.github.dsheirer.module.decode.edacs.message.standard.StandardAdjacentSite;
+import io.github.dsheirer.module.decode.edacs.message.standard.StandardSiteId;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.protocol.Protocol;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Decoder state for an EDACS control channel or ProVoice working (traffic) channel.
@@ -66,6 +74,13 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     private int mArea;
     private int mControlChannelLcn;
     private boolean mSiteIdDecoded;
+    private boolean mStandard;
+    private boolean mFailsoft;
+
+    /**
+     * Control channel LCN of each adjacent site of a Networked system, by site ID
+     */
+    private final Map<Integer,Integer> mAdjacentSites = new ConcurrentSkipListMap<>();
     private int mMessageCount;
 
     /**
@@ -105,16 +120,21 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
                 case ANALOG_GROUP_CALL:
                 case ALL_CALL:
                 case INDIVIDUAL_CALL:
-                    if(edacs instanceof VoiceChannelGrant grant)
+                case INTERCONNECT_CALL:
+                    if(edacs instanceof IVoiceChannelGrant grant)
                     {
                         processChannelGrant(grant);
                     }
                     break;
-                case LOGIN:
-                    if(edacs instanceof Login login)
+                case DATA_CALL:
+                case DATA_GROUP_CALL:
+                    if(edacs instanceof IDataChannelGrant grant)
                     {
-                        processLogin(login);
+                        processDataCall(grant);
                     }
+                    break;
+                case LOGIN:
+                    processLogin(edacs);
                     break;
                 case SYSTEM_INFORMATION:
                     if(edacs instanceof SystemInformation systemInformation)
@@ -127,6 +147,18 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
                     {
                         processSiteId(siteId);
                     }
+                    else if(edacs instanceof StandardSiteId siteId)
+                    {
+                        processSiteId(siteId);
+                    }
+                    break;
+                case ADJACENT_SITE:
+                    if(edacs instanceof StandardAdjacentSite adjacentSite)
+                    {
+                        processAdjacentSite(adjacentSite);
+                    }
+
+                    broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
                     break;
                 case PROVOICE_VOICE:
                     if(edacs instanceof VoiceMessage voice)
@@ -149,7 +181,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     /**
      * Voice call assignment or update on the control channel.
      */
-    private void processChannelGrant(VoiceChannelGrant message)
+    private void processChannelGrant(IVoiceChannelGrant message)
     {
         //The control channel stays in the CONTROL state.  The CALL state is for traffic channels.
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
@@ -160,16 +192,52 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         }
 
         int lcn = message.getLcn();
-        EDACSChannel edacsChannel = new EDACSChannel(lcn, mDecodeConfig != null ? mDecodeConfig.getFrequency(lcn) : 0);
 
-        MutableIdentifierCollection ic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
-        ic.remove(IdentifierClass.USER);
-        ic.update(message.getIdentifiers());
+        //A Standard site can assign a call to the channel that is the control channel, which carries data and not voice
+        //for as long as this decoder is decoding it
+        if(message instanceof EDACSStandardMessage && lcn == mControlChannelLcn)
+        {
+            return;
+        }
 
         if(mTrafficChannelManager != null)
         {
-            mTrafficChannelManager.processChannelGrant(message, ic, edacsChannel);
+            mTrafficChannelManager.processChannelGrant(message, getCallIdentifiers(message.getIdentifiers()),
+                getEDACSChannel(lcn));
         }
+    }
+
+    /**
+     * Data call assignment on the control channel.  The manager reports it as an event and does not follow it.
+     */
+    private void processDataCall(IDataChannelGrant message)
+    {
+        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
+
+        if(mTrafficChannelManager != null && message.hasDataChannel())
+        {
+            mTrafficChannelManager.processDataCall(message, getCallIdentifiers(message.getIdentifiers()),
+                getEDACSChannel(message.getLcn()));
+        }
+    }
+
+    /**
+     * Working channel with its frequency, or a frequency of 0 if the frequency of the LCN is not configured.
+     */
+    private EDACSChannel getEDACSChannel(int lcn)
+    {
+        return new EDACSChannel(lcn, mDecodeConfig != null ? mDecodeConfig.getFrequency(lcn) : 0);
+    }
+
+    /**
+     * Identifiers of this channel with the user identifiers of a call.
+     */
+    private MutableIdentifierCollection getCallIdentifiers(List<Identifier> identifiers)
+    {
+        MutableIdentifierCollection ic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
+        ic.remove(IdentifierClass.USER);
+        ic.update(identifiers);
+        return ic;
     }
 
     /**
@@ -260,7 +328,7 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     /**
      * A radio logged in to a talkgroup.
      */
-    private void processLogin(Login message)
+    private void processLogin(EDACSMessage message)
     {
         MutableIdentifierCollection ic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
         ic.remove(IdentifierClass.USER);
@@ -305,6 +373,34 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
         broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
     }
 
+    /**
+     * Site ID and control channel number of a Standard or Networked site.
+     */
+    private void processSiteId(StandardSiteId message)
+    {
+        mStandard = true;
+        mSiteId = message.getSite();
+        mFailsoft = message.isFailsoft();
+        mControlChannelLcn = message.getControlChannelLcn();
+        mSiteIdDecoded = true;
+        broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.CONTROL));
+    }
+
+    /**
+     * Adjacent site of a Networked system.
+     */
+    private void processAdjacentSite(StandardAdjacentSite message)
+    {
+        if(message.isReset())
+        {
+            mAdjacentSites.clear();
+        }
+        else if(message.getSite() != 0)
+        {
+            mAdjacentSites.put(message.getSite(), message.getControlChannelLcn());
+        }
+    }
+
     @Override
     public void init()
     {
@@ -315,10 +411,33 @@ public class EDACSDecoderState extends DecoderState implements IMessageListener
     {
         ActivitySummary summary = new ActivitySummary("EDACS");
         summary.section("Site");
-        summary.field("System ID", mSystemId != 0 ? String.format("0x%04X", mSystemId) : null);
+
+        //A Standard or Networked site doesn't send a system ID or an area
+        if(!mStandard)
+        {
+            summary.field("System ID", mSystemId != 0 ? String.format("0x%04X", mSystemId) : null);
+        }
+
         summary.field("Site ID", mSiteIdDecoded ? mSiteId : null);
-        summary.field("Area", mSiteIdDecoded ? mArea : null);
+
+        if(!mStandard)
+        {
+            summary.field("Area", mSiteIdDecoded ? mArea : null);
+        }
+
         summary.field("Control Channel LCN", mControlChannelLcn != 0 ? mControlChannelLcn : null);
+
+        if(mStandard)
+        {
+            summary.field("Failsoft", mFailsoft ? "Yes" : "No");
+        }
+
+        if(!mAdjacentSites.isEmpty())
+        {
+            summary.field("Adjacent Sites", mAdjacentSites.entrySet().stream()
+                .map(entry -> entry.getKey() + " (LCN " + entry.getValue() + ")").collect(Collectors.joining(", ")));
+        }
+
         summary.section("Messages");
         summary.field("Decoded", mMessageCount);
         return summary.toString();

@@ -25,6 +25,7 @@ import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSRadio;
 import io.github.dsheirer.module.decode.edacs.type.EDACSMessageType;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -74,6 +75,12 @@ public class IndividualCall extends VoiceChannelGrant
     public boolean isUpdate()
     {
         return getMessage().get(UPDATE_FLAG);
+    }
+
+    @Override
+    public DecodeEventType getCallEventType()
+    {
+        return DecodeEventType.CALL_UNIT_TO_UNIT;
     }
 
     /**

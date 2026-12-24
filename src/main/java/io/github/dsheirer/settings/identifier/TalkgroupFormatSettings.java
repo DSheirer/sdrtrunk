@@ -176,10 +176,11 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case LTR_NET:
             case MPT1327:
                 return IntegerFormat.DECIMAL_FORMATTED;
+            case EDACS:
+                return IntegerFormat.DECIMAL_FORMATTED_HEXADECIMAL;
             case AM:
             case APCO25:
             case DMR:
-            case EDACS:
             case FLEX:
             case MDC1200:
             case MOTOROLA_TYPE_II:
