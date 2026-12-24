@@ -50,6 +50,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.CompletionException;
@@ -108,7 +109,7 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
         /**
          * Rdio Scanner API does not currently expose a test method.
          */
-        if(response != null && response.toLowerCase().startsWith("incomplete call data: no talkgroup"))
+        if(response != null && response.toLowerCase(Locale.ROOT).startsWith("incomplete call data: no talkgroup"))
         {
             setBroadcastState(BroadcastState.CONNECTED);
         }
@@ -173,7 +174,7 @@ public class RdioScannerBroadcaster extends AbstractAudioBroadcaster<RdioScanner
             String response = testConnection(getBroadcastConfiguration());
             mLastConnectionAttempt = System.currentTimeMillis();
 
-            if(response != null && response.toLowerCase().startsWith("incomplete call data: no talkgroup"))
+            if(response != null && response.toLowerCase(Locale.ROOT).startsWith("incomplete call data: no talkgroup"))
             {
                 setBroadcastState(BroadcastState.CONNECTED);
             }
