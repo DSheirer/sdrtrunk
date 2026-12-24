@@ -1278,7 +1278,7 @@ public class PlutoTunerController extends TunerController
             return;
         }
 
-        mGainBandMaximum = maximum;
+        boolean applied = true;
 
         for(int receiver = 0; receiver < mReceivers.length; receiver++)
         {
@@ -1292,10 +1292,17 @@ public class PlutoTunerController extends TunerController
                 }
                 catch(IioException e)
                 {
+                    applied = false;
                     mLog.warn("PlutoSDR [" + getSerial() + "] - couldn't reapply the RX" + (receiver + 1) +
                             " manual gain of " + mGain[receiver] + " dB after a retune - " + e.getMessage());
                 }
             }
+        }
+
+        //After a failed write, the next retune tries again
+        if(applied)
+        {
+            mGainBandMaximum = maximum;
         }
     }
 
@@ -2203,6 +2210,12 @@ public class PlutoTunerController extends TunerController
             try
             {
                 int count = buffer.refill(samples);
+
+                //Stopped during the refill: these samples aren't for the listeners, or the stream, that came after
+                if(mStreamToken != token)
+                {
+                    break;
+                }
 
                 if(count > 0)
                 {
