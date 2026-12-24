@@ -29,6 +29,7 @@ import io.github.dsheirer.module.analyze.EDACSFlavor;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.analyze.IdenCandidate;
+import io.github.dsheirer.module.analyze.OpenSkyCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
 import io.github.dsheirer.module.analyze.ProtocolDetails;
@@ -480,7 +481,7 @@ public final class SurveyFingerprint
                  "M17", TetrapolCandidate.NAME ->
                 12_500.0;
             case "NXDN48", "dPMR" -> 6_250.0;
-            case HvdSmrCandidate.NAME, IdenCandidate.NAME -> 25_000.0;
+            case HvdSmrCandidate.NAME, IdenCandidate.NAME, OpenSkyCandidate.NAME -> 25_000.0;
             default -> Double.NaN;
         };
     }
@@ -647,7 +648,7 @@ public final class SurveyFingerprint
             case "P25 Phase 2" -> "Traffic";
             case "YSF", "dPMR", "M17" -> "Voice";
             case DgpsCandidate.NAME, Fsk4BurstCandidate.NAME, HvdSmrCandidate.NAME -> "Data";
-            case "TETRA", IdenCandidate.NAME -> "Trunked";
+            case "TETRA", IdenCandidate.NAME, OpenSkyCandidate.NAME -> "Trunked";
             case "TETRA DMO" -> "Direct Mode";
             default -> null;
         };

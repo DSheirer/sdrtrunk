@@ -23,6 +23,7 @@ import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.analyze.IdenCandidate;
+import io.github.dsheirer.module.analyze.OpenSkyCandidate;
 import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
@@ -236,6 +237,11 @@ public final class SurveyReference
         boolean controlListing = candidate.use() != null;
         boolean conventionalFm = mode.equals("fm") || mode.equals("fmn") || mode.equals("fmw") ||
             mode.equals("nfm");
+
+        if(OpenSkyCandidate.NAME.equals(protocol))
+        {
+            return mode.startsWith("opensky") && !mode.contains("4800") ? Agreement.FULL : Agreement.NONE;
+        }
 
         if(protocol.startsWith("P25 Phase 1"))
         {
