@@ -22,6 +22,7 @@ package io.github.dsheirer.module.survey;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
+import io.github.dsheirer.module.analyze.IdenCandidate;
 import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
@@ -329,6 +330,11 @@ public final class SurveyReference
         if(protocol.startsWith("EDACS"))
         {
             return mode.contains("edacs") ? Agreement.FULL : Agreement.NONE;
+        }
+
+        if(protocol.equals(IdenCandidate.NAME))
+        {
+            return mode.startsWith("iden") ? Agreement.FULL : Agreement.NONE;
         }
 
         if(protocol.equals(TetrapolCandidate.NAME))
