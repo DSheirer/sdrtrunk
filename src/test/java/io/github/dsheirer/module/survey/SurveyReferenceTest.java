@@ -20,11 +20,13 @@
 package io.github.dsheirer.module.survey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
+import io.github.dsheirer.module.analyze.OpenSkyCandidate;
 import io.github.dsheirer.module.survey.SurveyReference.Comparison;
 import io.github.dsheirer.module.survey.SurveyReference.Status;
 import io.github.dsheirer.service.radioreference.FrequencyCandidate;
@@ -212,6 +214,18 @@ public class SurveyReferenceTest
      * Test: the analyzer's data modes agree with listings of the service: as telemetry, or by the modulation that
      * carries it.  AIS's GMSK is only partly described by an FM listing.
      */
+    @Test
+    void openSkyMatchesTheDetectedRate()
+    {
+        SurveyEntry signal = entry(856_062_500, OpenSkyCandidate.NAME, null);
+        signal.setStatus(SurveyEntry.Status.IDENTIFIED);
+        assertTrue(SurveySummary.isTrunkedProtocol(signal.getProtocol()));
+        assertFalse(SurveyVoice.isVoiceCandidate(signal));
+        assertEquals(Status.MATCH, compare(signal, conventional(856_062_500, "OpenSky 9600 baud", null)).status());
+        assertEquals(Status.MISMATCH, compare(signal, conventional(856_062_500, "OpenSky 4800 baud", null)).status());
+        assertEquals(Status.MISMATCH, compare(signal, conventional(856_062_500, "P25", null)).status());
+    }
+
     @Test
     void dataModesMatchTelemetryOrTheirCarriersMode()
     {

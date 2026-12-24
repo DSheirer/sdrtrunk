@@ -27,6 +27,7 @@ import io.github.dsheirer.controller.channel.map.ChannelMapModel;
 import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.analyze.CandidateFactory;
+import io.github.dsheirer.module.analyze.OpenSkyCandidate;
 import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
@@ -170,6 +171,7 @@ public class SurveyVoice implements Listener<AudioSegment>
     static boolean isVoiceCandidate(SurveyEntry entry)
     {
         return entry.getStatus() == SurveyEntry.Status.IDENTIFIED &&
+            !OpenSkyCandidate.NAME.equals(entry.getProtocol()) && //Raw FM monitoring only
             (entry.getChannelType() == null || !NO_VOICE_CHANNEL_TYPES.contains(entry.getChannelType())) &&
             getDecodeConfiguration(entry) != null;
     }

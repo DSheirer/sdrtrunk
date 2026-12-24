@@ -182,6 +182,7 @@ public final class CandidateFactory
         candidates.add(new Fsk4BurstCandidate());
         candidates.add(new HvdSmrCandidate());
         candidates.add(new IdenCandidate());
+        candidates.add(new OpenSkyCandidate());
         candidates.add(new DgpsCandidate());
 
         //Primary protocols that decode the FM demodulated audio
@@ -251,8 +252,9 @@ public final class CandidateFactory
             return new DecodeConfigAM();
         }
 
-        //iDEN also gets a 25 kHz monitor for listening to the raw signal. There is no iDEN voice decoder.
-        if(IdenCandidate.NAME.equals(candidateName) || DataCandidate.Mode.AIS.label.equals(candidateName) ||
+        //iDEN and OpenSky use a 25 kHz monitor for the raw signal.
+        if(IdenCandidate.NAME.equals(candidateName) || OpenSkyCandidate.NAME.equals(candidateName) ||
+            DataCandidate.Mode.AIS.label.equals(candidateName) ||
             Fsk4BurstCandidate.NAME.equals(candidateName) || PagingCandidate.matches(candidateName))
         {
             DecodeConfigNBFM fm = new DecodeConfigNBFM();
