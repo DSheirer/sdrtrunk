@@ -32,7 +32,7 @@ import java.nio.ByteBuffer;
 
 /**
  * P25 HVD viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings, with a message
- * and a filter for each of the four slots in a frame
+ * for each of the four blocks in a frame
  */
 public class HvdViewer extends RecordingViewer
 {
@@ -41,7 +41,7 @@ public class HvdViewer extends RecordingViewer
      */
     public HvdViewer()
     {
-        super("P25 HVD", Setting.VIEWER_P25_HVD_LAST_DIRECTORY, 1, 2, 3, 4);
+        super("P25 HVD", Setting.VIEWER_P25_HVD_LAST_DIRECTORY);
     }
 
     @Override

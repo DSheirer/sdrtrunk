@@ -25,31 +25,46 @@ import io.github.dsheirer.protocol.Protocol;
 import java.util.List;
 
 /**
- * One raw 276-bit slot in transmission order. No error correction or CRC is known.
+ * One 276-bit block in transmission order, with the error corrected payload when it can be decoded.
  *
- * The timeslot is the slot's place in the frame, 1 to 4, so that the message views can show and filter each slot. The
- * channel itself is a single timeslot channel until more is known about the payload.
+ * It isn't known if the four blocks of a frame are TDMA timeslots, so every message is for timeslot 0 of a single timeslot
+ * channel, and has the block's place in the frame, 1 to 4, for the message views to show and filter.
  */
 public class HvdMessage extends Message
 {
-    private final int mTimeslot;
+    private final int mBlock;
     private final String mHex;
     private final int mSyncErrors;
+    private final HvdPayload mPayload;
 
-    HvdMessage(long timestamp, int timeslot, String hex, int syncErrors)
+    HvdMessage(long timestamp, int block, String hex, int syncErrors)
     {
         super(timestamp);
-        mTimeslot = timeslot;
+        mBlock = block;
         mHex = hex;
         mSyncErrors = syncErrors;
+        mPayload = HvdPayload.decode(hex);
     }
 
     @Override
     public int getTimeslot()
     {
-        return mTimeslot;
+        return 0;
     }
 
+    /** Place of the block in the frame, 1 to 4 */
+    public int getBlock()
+    {
+        return mBlock;
+    }
+
+    /** The error corrected payload, or null if the slot has too many errors. */
+    public HvdPayload getPayload()
+    {
+        return mPayload;
+    }
+
+    /** The slot as received, without error correction */
     public String getHex()
     {
         return mHex;
@@ -64,7 +79,7 @@ public class HvdMessage extends Message
     @Override
     public String toString()
     {
-        return "P25 HVD TS" + mTimeslot + " " + mHex + (mSyncErrors > 0 ? " SYNC BIT ERRORS:" + mSyncErrors : "");
+        return "P25 HVD BLOCK " + mBlock + " " + (mPayload != null ? mPayload : "**FEC FAILED** " + mHex) + (mSyncErrors > 0 ? " SYNC BIT ERRORS:" + mSyncErrors : "");
     }
 
     @Override
@@ -76,13 +91,12 @@ public class HvdMessage extends Message
     @Override
     public boolean isValid()
     {
-        //Validity here means a complete slot following detected frame sync.
-        return true;
+        return mPayload != null;
     }
 
     @Override
     public List<Identifier> getIdentifiers()
     {
-        return List.of();
+        return mPayload != null ? mPayload.getIdentifiers() : List.of();
     }
 }

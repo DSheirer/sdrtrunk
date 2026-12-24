@@ -119,6 +119,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.pdu.umbtc.isp.UMBTCTe
 import io.github.dsheirer.module.decode.p25.phase1.message.tdu.TDULCMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.Opcode;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.TSBKMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisHVDChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisGroupRegroupExplicitEncryptionCommand;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaAcknowledgeResponse;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaDenyResponse;
@@ -1541,6 +1542,14 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
                     break;
                 case MOTOROLA_OSP_GROUP_REGROUP_DELETE:
                     mPatchGroupManager.removePatchGroups(tsbk.getIdentifiers());
+                    break;
+
+                case HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT:
+                    mNetworkConfigurationMonitor.process(tsbk);
+                    if(mChannel.isStandardChannel() && tsbk instanceof L3HarrisHVDChannelAnnouncement hvd && hvd.hasChannel())
+                    {
+                        mTrafficChannelManager.processHVDChannelAnnouncement(hvd.getChannel(), hvd.getTimestamp());
+                    }
                     break;
 
                 //L3HARRIS PATCH GROUP OPCODES

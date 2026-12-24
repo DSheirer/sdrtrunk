@@ -298,6 +298,7 @@ public class DecoderFactory
                 modules.add(hvd);
                 HvdDecoderState hvdState = new HvdDecoderState();
                 hvd.addSyncListener(hvdState::syncDetected);
+                hvdState.setCurrentChannel(channelDescriptor);
                 modules.add(hvdState);
                 break;
             case P25_PHASE1:

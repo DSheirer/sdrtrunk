@@ -188,6 +188,7 @@ public enum Opcode
     HARRIS_ISP_UNKNOWN(-1, "HARRIS ISP UNKNOWN OPCODE", "HARRIS ISP UNKNOWN OPCODE"),
 
     //Vendor: L3Harris, Outbound Service Packet (OSP)
+    HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT(1, "HARRIS HVD", "HARRIS HVD CHANNEL ANNOUNCEMENT"),
     HARRIS_OSP_GRG_EXENC_CMD(48, "HARRIS REGROUP", "HARRIS GROUP REGROUP COMMAND WITH EXPLICIT ENCRYPTION"),
     HARRIS_OSP_UNKNOWN(-1, "HARRIS OSP UNKNOWN OPCODE", "HARRIS OSP UNKNOWN OPCODE"),
 
@@ -305,7 +306,7 @@ public enum Opcode
      * Harris opcodes
      */
     public static final EnumSet<Opcode> HARRIS = EnumSet.of(HARRIS_ISP_UNKNOWN, HARRIS_OSP_GRG_EXENC_CMD,
-            HARRIS_OSP_UNKNOWN);
+            HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT, HARRIS_OSP_UNKNOWN);
 
     /**
      * Unknown vendor ISP/OSP opcodes
@@ -434,6 +435,8 @@ public enum Opcode
                 {
                     switch(value)
                     {
+                        case 1:
+                            return HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT;
                         case 48:
                             return HARRIS_OSP_GRG_EXENC_CMD;
                         default:

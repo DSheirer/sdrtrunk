@@ -36,7 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Streaming P25 HVD raw timeslot decoder.
+ * Streaming P25 HVD block decoder.
  *
  * As a FeedbackDecoder, this decoder provides its symbols to the channel's symbol view and reports the carrier offset
  * measured at each frame sync, for automatic tuner PPM correction.

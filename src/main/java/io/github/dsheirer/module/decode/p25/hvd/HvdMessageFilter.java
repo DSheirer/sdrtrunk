@@ -27,7 +27,7 @@ import java.util.function.Function;
 /** P25 HVD slot messages in the channel message history, with an element for each slot of the frame. */
 public class HvdMessageFilter extends Filter<IMessage,String>
 {
-    private static final String TIMESLOT = "Timeslot ";
+    private static final String BLOCK = "Block ";
 
     public HvdMessageFilter()
     {
@@ -35,7 +35,7 @@ public class HvdMessageFilter extends Filter<IMessage,String>
 
         for(int slot = 1; slot <= HvdDemodulator.SLOTS; slot++)
         {
-            add(new FilterElement<>(TIMESLOT + slot));
+            add(new FilterElement<>(BLOCK + slot));
         }
     }
 
@@ -48,6 +48,6 @@ public class HvdMessageFilter extends Filter<IMessage,String>
     @Override
     public Function<IMessage,String> getKeyExtractor()
     {
-        return message -> message instanceof HvdMessage ? TIMESLOT + message.getTimeslot() : null;
+        return message -> message instanceof HvdMessage hvd ? BLOCK + hvd.getBlock() : null;
     }
 }
