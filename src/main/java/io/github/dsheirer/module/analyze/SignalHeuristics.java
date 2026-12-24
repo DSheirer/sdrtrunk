@@ -1110,8 +1110,9 @@ public class SignalHeuristics
         //Fingerprint
         BurstTracker.Burst burst = activity.burst();
         boolean tdma = burst != null && tdmaScore(burst) >= 0.5;
-        //A repeating HVD frame is stronger evidence than a generic 9600 baud modulation match (e.g. AIS).
-        if(protocol != null && HvdSmrCandidate.NAME.equals(protocol.name()) && protocol.score() > 0)
+        //Protocol-specific sync is stronger evidence than a generic modulation match.
+        if(protocol != null && protocol.score() > 0 &&
+            (HvdSmrCandidate.NAME.equals(protocol.name()) || IdenCandidate.NAME.equals(protocol.name())))
         {
             results.add(new HeuristicResult(Heuristic.FINGERPRINT, protocol.score(), "Consistent with " + protocol.name()));
         }

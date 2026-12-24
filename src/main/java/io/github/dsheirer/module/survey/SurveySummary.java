@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.module.analyze.EDACSFlavor;
+import io.github.dsheirer.module.analyze.IdenCandidate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -62,7 +63,7 @@ public final class SurveySummary
      * Protocols that are trunked whatever their channel type
      */
     private static final Set<String> TRUNKED_PROTOCOLS = Set.of("LTR", "LTR-Net", "Motorola Type II",
-        "MPT-1327", "P25 Phase 2", "Passport", "TETRA");
+        "MPT-1327", "P25 Phase 2", "Passport", "TETRA", IdenCandidate.NAME);
 
     private SurveySummary()
     {

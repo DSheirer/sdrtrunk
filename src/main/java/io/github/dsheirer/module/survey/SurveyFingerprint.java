@@ -28,6 +28,7 @@ import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.EDACSFlavor;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
+import io.github.dsheirer.module.analyze.IdenCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
 import io.github.dsheirer.module.analyze.ProtocolDetails;
@@ -427,6 +428,12 @@ public final class SurveyFingerprint
      */
     public static double getNominalBandwidth(String protocol)
     {
+        if(IdenCandidate.NAME.equals(protocol))
+        {
+            //Outer carrier centers are 13.5 kHz apart, plus one 4 kbaud subchannel.
+            return 17_500.0;
+        }
+
         if(HvdSmrCandidate.NAME.equals(protocol))
         {
             return 18_800.0;
@@ -473,7 +480,7 @@ public final class SurveyFingerprint
                  "M17", TetrapolCandidate.NAME ->
                 12_500.0;
             case "NXDN48", "dPMR" -> 6_250.0;
-            case HvdSmrCandidate.NAME -> 25_000.0;
+            case HvdSmrCandidate.NAME, IdenCandidate.NAME -> 25_000.0;
             default -> Double.NaN;
         };
     }
@@ -640,7 +647,7 @@ public final class SurveyFingerprint
             case "P25 Phase 2" -> "Traffic";
             case "YSF", "dPMR", "M17" -> "Voice";
             case DgpsCandidate.NAME, Fsk4BurstCandidate.NAME, HvdSmrCandidate.NAME -> "Data";
-            case "TETRA" -> "Trunked";
+            case "TETRA", IdenCandidate.NAME -> "Trunked";
             case "TETRA DMO" -> "Direct Mode";
             default -> null;
         };
