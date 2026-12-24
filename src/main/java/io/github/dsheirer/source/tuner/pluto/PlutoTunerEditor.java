@@ -397,8 +397,15 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                     DiscoveredTuner discoveredTuner = getDiscoveredTuner();
                     mPortModeCombo.setDisable(true);
                     ThreadPool.CACHED.submit(() -> {
-                        discoveredTuner.setEnabled(false);
-                        discoveredTuner.setEnabled(true);
+                        try
+                        {
+                            discoveredTuner.setEnabled(false);
+                            discoveredTuner.setEnabled(true);
+                        }
+                        catch(Throwable t)
+                        {
+                            LOG.error("PlutoSDR - error restarting the tuner to change ports", t);
+                        }
                     });
                 }
             });

@@ -373,8 +373,38 @@ public class TunerManager implements IDiscoveredTunerStatusListener
 
         if(wanted && port2 == null)
         {
-            startAndConfigureTuner(new DiscoveredPlutoPort2Tuner(port1,
-                    mSettings.getTunerSettings().getChannelizerType()));
+            DiscoveredPlutoPort2Tuner rx2 = new DiscoveredPlutoPort2Tuner(port1,
+                    mSettings.getTunerSettings().getChannelizerType());
+
+            //Port 2 is listed before it starts, so a failure to start shows as an error instead of no tuner at all
+            rx2.addTunerStatusListener(this);
+            mDiscoveredTunerModel.addDiscoveredTuner(rx2);
+
+            try
+            {
+                if(mTunerConfigurationManager.isDisabled(rx2))
+                {
+                    rx2.setEnabled(false);
+                    mLog.info("Tuner: " + rx2 + " - Added / Disabled");
+                }
+                else
+                {
+                    mLog.info("Tuner: " + rx2 + " - Added / Starting ...");
+                    tunerStatusUpdated(rx2, TunerStatus.DISABLED, TunerStatus.ENABLED);
+
+                    if(rx2.hasTuner())
+                    {
+                        rx2.getTuner().addTunerEventListener(mDiscoveredTunerModel);
+                    }
+
+                    mLog.info("Tuner: " + rx2 + " - Started, status [" + rx2.getTunerStatus() + "]");
+                }
+            }
+            catch(RuntimeException e)
+            {
+                mLog.error("PlutoSDR port 2 failed to start", e);
+                rx2.setErrorMessage("Port 2 failed to start - " + e);
+            }
         }
         else if(!wanted && port2 != null)
         {

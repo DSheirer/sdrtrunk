@@ -100,6 +100,11 @@ public class DiscoveredPlutoPort2Tuner extends DiscoveredTuner
                 setErrorMessage(se.getMessage());
                 mLog.error("Unable to start PlutoSDR port 2 - error: " + getErrorMessage());
             }
+            catch(RuntimeException re)
+            {
+                mLog.error("Unable to start PlutoSDR port 2", re);
+                setErrorMessage("Port 2 failed to start - " + re);
+            }
         }
     }
 

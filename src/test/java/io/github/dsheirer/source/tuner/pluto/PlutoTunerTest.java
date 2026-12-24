@@ -385,4 +385,13 @@ class PlutoTunerTest
     {
         assertInstanceOf(PlutoTunerConfiguration.class, TunerFactory.getTunerConfiguration(TunerType.PLUTOSDR, "id"));
     }
+
+    @Test
+    void portTwoControllerStartsAndSharesTheLockOfPortOne()
+    {
+        //The TunerController constructor uses the lock before the port 2 controller has its port 1
+        PlutoTunerController port1 = new PlutoTunerController(1, "2", null);
+        PlutoPort2TunerController port2 = new PlutoPort2TunerController(port1, null);
+        assertTrue(port1.getLock() == port2.getLock());
+    }
 }

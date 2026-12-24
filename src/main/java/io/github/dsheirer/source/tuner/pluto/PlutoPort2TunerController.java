@@ -68,11 +68,15 @@ public class PlutoPort2TunerController extends TunerController
 
     /**
      * The lock of port 1: both ports share one lock.
+     *
+     * Note: the TunerController constructor calls this before mPort1 is assigned, so it uses this controller's own
+     * lock until then.
      */
     @Override
     public ReentrantLock getLock()
     {
-        return mPort1.getLock();
+        PlutoTunerController port1 = mPort1;
+        return port1 != null ? port1.getLock() : super.getLock();
     }
 
     @Override
