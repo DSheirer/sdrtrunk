@@ -39,6 +39,7 @@ import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
+import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.log.EventLogManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.RecorderFactory;
@@ -533,9 +534,14 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
         //Inject the channel identifier for traffic channels and preload user identifiers
         if(channel.isTrafficChannel())
         {
+            //The band plan can describe two TDMA timeslots for an HVD channel, but it's decoded as a single timeslot 0.
+            boolean singleTimeslot = channel.getDecodeConfiguration() instanceof DecodeConfigP25HVD;
+
             if(request.hasChannelDescriptor() && request.hasIdentifierCollection())
             {
-                for(int timeslot = 0; timeslot < request.getChannelDescriptor().getTimeslotCount(); timeslot++)
+                int timeslotCount = singleTimeslot ? 1 : request.getChannelDescriptor().getTimeslotCount();
+
+                for(int timeslot = 0; timeslot < timeslotCount; timeslot++)
                 {
                     DecoderLogicalChannelNameIdentifier identifier =
                         DecoderLogicalChannelNameIdentifier.create(request.getChannelDescriptor().toString(),
@@ -558,7 +564,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
 
             for(Identifier userIdentifier : request.getIdentifierCollection().getIdentifiers(IdentifierClass.USER))
             {
-                if(request.getChannelDescriptor().getTimeslotCount() > 1)
+                if(!singleTimeslot && request.getChannelDescriptor().getTimeslotCount() > 1)
                 {
                     //Only broadcast an identifier update for the timeslot specified in the originating collection
                     IdentifierUpdateNotification notification = new IdentifierUpdateNotification(userIdentifier,

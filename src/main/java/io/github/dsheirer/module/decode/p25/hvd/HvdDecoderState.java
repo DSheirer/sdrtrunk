@@ -26,13 +26,15 @@ import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 
 /**
- * Shows the data channel state while frames are detected. There are no decode events, since the payload content isn't
- * known.
+ * Shows the data channel state while frames are detected. There are no decode events, since only the
+ * content of the idle message is known.
  */
 public class HvdDecoderState extends DecoderState
 {
     private int mFrames;
     private int mMessages;
+    private int mFailed;
+    private HvdPayload mIdle;
 
     /** A frame sync identifies this high speed data signal, before any of the frame's slots is complete. */
     public void syncDetected()
@@ -49,9 +51,19 @@ public class HvdDecoderState extends DecoderState
     @Override
     public void receive(IMessage message)
     {
-        if(message instanceof HvdMessage)
+        if(message instanceof HvdMessage hvd)
         {
             mMessages++;
+
+            if(hvd.getPayload() == null)
+            {
+                mFailed++;
+            }
+            else if(hvd.getPayload().getRfssStatus() != null)
+            {
+                mIdle = hvd.getPayload();
+            }
+
             //Slots follow a sync, and are the only indication of it when viewing a bitstream recording
             broadcastData();
         }
@@ -80,6 +92,20 @@ public class HvdDecoderState extends DecoderState
     @Override
     public String getActivitySummary()
     {
-        return "P25 HVD\nFrame syncs " + mFrames + "\nTimeslot messages " + mMessages;
+        StringBuilder sb = new StringBuilder();
+        sb.append("P25 HVD\nFrame syncs ").append(mFrames);
+        sb.append("\nBlock messages ").append(mMessages);
+        sb.append("\nUncorrectable messages ").append(mFailed);
+
+        if(mIdle != null)
+        {
+            sb.append("\nNAC ").append(mIdle.getNAC());
+            sb.append("\nSystem ").append(mIdle.getRfssStatus().getSystem());
+            sb.append("\nRFSS ").append(mIdle.getRfssStatus().getRFSS());
+            sb.append("\nSite ").append(mIdle.getRfssStatus().getSite());
+            sb.append("\nControl channel ").append(mIdle.getRfssStatus().getChannel());
+        }
+
+        return sb.toString();
     }
 }

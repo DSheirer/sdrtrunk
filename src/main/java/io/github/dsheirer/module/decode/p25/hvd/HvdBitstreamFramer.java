@@ -36,12 +36,21 @@ public class HvdBitstreamFramer
     private static final int MAX_ERRORS = 4;
     /** At the predicted frame boundary only. Random bits average 24 errors, and 14 or fewer 0.3% of the time. */
     private static final int MAX_PREDICTED_ERRORS = 14;
+    /**
+     * Symbols by which the recorded symbol clock can slip between frames. The sync word shifted by one symbol has 11
+     * errors, so a weak match at the predicted boundary can be a strong sync that is one symbol late.
+     */
+    private static final int MAX_SLIP = 1;
     private final Listener<IMessage> mMessages;
     private final HvdSlotAssembler mAssembler;
     private final long mStartTimestamp;
     private long mRegister;
     private long mPosition;
     private long mLastSync;
+    private final int[] mPendingDibits = new int[MAX_SLIP];
+    private int mPendingCount;
+    private int mPendingErrors;
+    private boolean mPending;
 
     /**
      * Constructs an instance
@@ -60,11 +69,10 @@ public class HvdBitstreamFramer
     {
         mPosition++;
         mRegister = (mRegister << 2 | dibit.getValue()) & SYNC_MASK;
-        long timestamp = mStartTimestamp + 1000L * mPosition / HvdDemodulator.BAUD;
 
         if(mAssembler.isActive())
         {
-            mAssembler.receive(dibit.getValue(), timestamp);
+            mAssembler.receive(dibit.getValue(), getTimestamp(mPosition));
             return;
         }
 
@@ -73,20 +81,69 @@ public class HvdBitstreamFramer
             return;
         }
 
-        long elapsed = mPosition - mLastSync;
-        boolean tracking = mLastSync > 0 && elapsed <= (long)HvdFramer.TRACKED_FRAMES * FRAME;
         int errors = Long.bitCount(mRegister ^ SYNC_WORD);
 
-        if(errors <= (tracking && elapsed % FRAME == 0 ? MAX_PREDICTED_ERRORS : MAX_ERRORS))
+        if(errors <= MAX_ERRORS)
         {
-            //The recorded symbol clock can slip by one symbol between frames
-            if(tracking && elapsed > FRAME + 1)
-            {
-                mMessages.receive(new SyncLossMessage(timestamp, (int)(2 * (elapsed - FRAME)), Protocol.P25_HVD));
-            }
-
-            mLastSync = mPosition;
-            mAssembler.start(errors);
+            mPending = false;
+            synchronize(errors, mPosition);
+            return;
         }
+
+        if(mPending)
+        {
+            mPendingDibits[mPendingCount++] = dibit.getValue();
+
+            if(mPendingCount == MAX_SLIP)
+            {
+                //There isn't a strong sync after the weak sync, so start the frame at the weak sync
+                mPending = false;
+                synchronize(mPendingErrors, mPosition - mPendingCount);
+
+                for(int x = 0; x < mPendingCount; x++)
+                {
+                    mAssembler.receive(mPendingDibits[x], getTimestamp(mPosition - mPendingCount + x + 1));
+                }
+            }
+            return;
+        }
+
+        long elapsed = mPosition - mLastSync;
+
+        if(isTracking(elapsed) && elapsed % FRAME == 0 && errors <= MAX_PREDICTED_ERRORS)
+        {
+            mPending = true;
+            mPendingCount = 0;
+            mPendingErrors = errors;
+        }
+    }
+
+    /**
+     * Starts a frame
+     * @param errors in the sync
+     * @param position of the last sync symbol
+     */
+    private void synchronize(int errors, long position)
+    {
+        long elapsed = position - mLastSync;
+
+        if(isTracking(elapsed) && elapsed > FRAME + MAX_SLIP)
+        {
+            mMessages.receive(new SyncLossMessage(getTimestamp(position), (int)(2 * (elapsed - FRAME)),
+                Protocol.P25_HVD));
+        }
+
+        mLastSync = position;
+        mAssembler.start(errors);
+    }
+
+    private boolean isTracking(long elapsed)
+    {
+        return mLastSync > 0 && elapsed <= (long)HvdFramer.TRACKED_FRAMES * FRAME;
+    }
+
+    private long getTimestamp(long position)
+    {
+        return mStartTimestamp + 1000L * position / HvdDemodulator.BAUD;
     }
 }

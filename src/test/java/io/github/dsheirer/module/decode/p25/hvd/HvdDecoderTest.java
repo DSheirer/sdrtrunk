@@ -45,7 +45,7 @@ import org.junit.jupiter.api.Test;
 class HvdDecoderTest
 {
     private static final String SYNC = "5575F5FF77FF";
-    private static final String[] SLOTS = {"0".repeat(69), "123".repeat(23), "ABC".repeat(23), "F".repeat(69)};
+    private static final String[] SLOTS = {"1".repeat(69), "123".repeat(23), "ABC".repeat(23), "F".repeat(69)};
     private static final String FRAME = SYNC + String.join("", SLOTS);
 
     @Test
@@ -87,8 +87,10 @@ class HvdDecoderTest
         {
             int slot = x % 4 + 1;
             IMessage message = messages.get(x);
-            assertEquals(slot, message.getTimeslot());
-            assertEquals("P25 HVD TS" + slot + " " + SLOTS[slot - 1], message.toString());
+            assertEquals(0, message.getTimeslot());
+            assertEquals(slot, assertInstanceOf(HvdMessage.class, message).getBlock());
+            assertEquals("Block " + slot, new HvdMessageFilter().getKeyExtractor().apply(message));
+            assertEquals("P25 HVD BLOCK " + slot + " **FEC FAILED** " + SLOTS[slot - 1], message.toString());
             assertTrue(DecoderFactory.getMessageFilters(modules).passes(message));
             state.receive(message);
         }
@@ -164,6 +166,45 @@ class HvdDecoderTest
             assertEquals(0, ((HvdMessage)messages.get(7)).getSyncErrors());
             assertEquals(1, ((HvdMessage)messages.get(9)).getSyncErrors());
         }
+    }
+
+    @Test
+    void followsSymbolClockSlips()
+    {
+        String[] frames = new String[7];
+        for(int x = 0; x < frames.length; x++)
+        {
+            frames[x] = symbols(HvdTestSignal.randomFrames(1, 10 + x));
+        }
+        //An extra symbol before the second frame, a symbol dropped from the end of the third frame, and an extra symbol
+        //before the fifth frame that also has a sync bit error. The sixth frame has 5 sync bit errors without a slip.
+        String weak = "33333" + frames[5].substring(5);
+        String symbols = frames[0] + "0" + frames[1] + frames[2].substring(0, 575) + frames[3] + "2" +
+            "0" + frames[4].substring(1) + weak + frames[6];
+        List<IMessage> messages = new ArrayList<>();
+        HvdBitstreamFramer framer = new HvdBitstreamFramer(messages::add, 0);
+        symbols.chars().forEach(c -> framer.receive(DIBITS[c - '0']));
+        List<String> expected = new ArrayList<>();
+        for(String frame: new String[]{frames[0], frames[1], frames[2].substring(0, 575) + "1", frames[3], frames[4],
+            frames[5], frames[6]})
+        {
+            for(int slot = 0; slot < 4; slot++)
+            {
+                expected.add(frame.substring(24 + 138 * slot, 162 + 138 * slot));
+            }
+        }
+        assertEquals(expected, slots(messages).stream().map(HvdDecoderTest::symbols).toList());
+        assertTrue(messages.stream().allMatch(HvdMessage.class::isInstance), "No sync loss");
+    }
+
+    private static final Dibit[] DIBITS = {Dibit.D00_PLUS_1, Dibit.D01_PLUS_3, Dibit.D10_MINUS_1, Dibit.D11_MINUS_3};
+
+    /** Converts hex digits to a digit 0-3 for each symbol */
+    private static String symbols(String hex)
+    {
+        StringBuilder sb = new StringBuilder();
+        hex.chars().map(c -> Character.digit(c, 16)).forEach(v -> sb.append(v >> 2).append(v & 3));
+        return sb.toString();
     }
 
     @Test

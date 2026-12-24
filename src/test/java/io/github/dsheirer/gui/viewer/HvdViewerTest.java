@@ -60,8 +60,8 @@ class HvdViewerTest
             int slot = x % 4;
             int start = x / 4 * 288 + 12 + 69 * slot;
             MessagePackage messagePackage = packages.get(x);
-            assertEquals(slot + 1, messagePackage.getTimeslot());
-            assertEquals("P25 HVD TS" + (slot + 1) + " " + SIGNAL.substring(start, start + 69),
+            assertEquals(0, messagePackage.getTimeslot());
+            assertEquals("P25 HVD BLOCK " + (slot + 1) + " **FEC FAILED** " + SIGNAL.substring(start, start + 69),
                 messagePackage.getMessage().toString());
             assertEquals(State.DATA, messagePackage.getChannelState());
             assertEquals(0, messagePackage.getDecodeEventCount());
