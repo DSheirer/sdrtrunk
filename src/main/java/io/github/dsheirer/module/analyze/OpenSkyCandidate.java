@@ -19,6 +19,13 @@
 
 package io.github.dsheirer.module.analyze;
 
+import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.opensky.OpenSkyDecoder;
+import io.github.dsheirer.module.decode.opensky.OpenSkyMessage;
+import io.github.dsheirer.module.decode.opensky.message.CallsignBroadcast;
+import io.github.dsheirer.module.decode.opensky.message.OpenSkyBroadcast;
+import io.github.dsheirer.module.decode.opensky.message.OpenSkyLinkMessage;
+import io.github.dsheirer.module.decode.opensky.message.SiteBroadcast;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDemodulator;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import java.util.Arrays;
@@ -28,6 +35,10 @@ import java.util.Arrays;
  * windows from a Rockwall, TX recording (2025-03-26), not protocol sync words. The same idle structure
  * occurs in the Signal Identification Wiki OpenSky example. Other waveform variants may go undetected.
  * The differential sampler is shared with HVD, but neither its P25 sync nor its framer is used.
+ *
+ * The OpenSky decoder runs alongside the detector to report the system, site, location and callsign from the site's
+ * own broadcasts.  Site messages are also evidence, since they're error corrected and the patterns are seldom sent on
+ * some busy channels.
  */
 public class OpenSkyCandidate extends ProtocolCandidate
 {
@@ -57,6 +68,9 @@ public class OpenSkyCandidate extends ProtocolCandidate
     private long mLastEvidence;
     private long mLastMatch;
     private int mLastPattern;
+    private double mSampleRate;
+    private OpenSkyDecoder mDecoder;
+    private boolean mDecoderInverted;
 
     public OpenSkyCandidate()
     {
@@ -72,6 +86,8 @@ public class OpenSkyCandidate extends ProtocolCandidate
     @Override
     protected void startDecoder(double sampleRate)
     {
+        stop();
+        mSampleRate = sampleRate;
         mPosition = 0;
         mLastMarker = 0;
         mLastEvidence = 0;
@@ -81,12 +97,79 @@ public class OpenSkyCandidate extends ProtocolCandidate
         Arrays.fill(mPositive, 0);
         Arrays.fill(mOuter, 0);
         mSampler = new HvdDemodulator(sampleRate, this::sample);
+        startDecoder(false);
     }
 
     @Override
     protected void process(ComplexSamples samples)
     {
         mSampler.process(samples.i(), samples.q());
+
+        if(mDecoder != null)
+        {
+            mDecoder.getComplexSamplesListener().receive(mDecoderInverted ? conjugate(samples) : samples);
+        }
+    }
+
+    /** Restores the polarity of a signal with an inverted spectrum, which the decoder doesn't support. */
+    private static ComplexSamples conjugate(ComplexSamples samples)
+    {
+        float[] q = samples.q().clone();
+
+        for(int x = 0; x < q.length; x++)
+        {
+            q[x] = -q[x];
+        }
+
+        return new ComplexSamples(samples.i(), q, samples.timestamp());
+    }
+
+    /** Starts the decoder, or restarts it when the polarity changes. */
+    private void startDecoder(boolean inverted)
+    {
+        if(mDecoder != null && mDecoderInverted == inverted)
+        {
+            return;
+        }
+
+        stop();
+
+        //The decoder needs a higher sample rate than the detector
+        if(mSampleRate > 2 * OpenSkyDecoder.getStopFrequency())
+        {
+            mDecoder = new OpenSkyDecoder();
+            mDecoder.setMessageListener(this::decoded);
+            mDecoder.setSampleRate(mSampleRate, false);
+            mDecoder.start();
+            mDecoderInverted = inverted;
+        }
+    }
+
+    /** Counts the site messages, and collects the details from the site's own broadcasts. */
+    private void decoded(IMessage message)
+    {
+        if(message instanceof OpenSkyMessage slot)
+        {
+            for(OpenSkyLinkMessage linkMessage: slot.getLinkMessages())
+            {
+                if(linkMessage instanceof OpenSkyBroadcast)
+                {
+                    receiveEvidence(ProtocolDetails.VENDOR, "Harris");
+                }
+
+                //Neighbor broadcasts have the same fields for other sites
+                if(linkMessage instanceof SiteBroadcast site)
+                {
+                    getDetails().add("System", Integer.toString(site.getSystem()));
+                    getDetails().add("Site", (site.getSite() + " " + site.getSiteName()).trim());
+                    getDetails().add(ProtocolDetails.SITE_LOCATION, site.getLocation());
+                }
+                else if(linkMessage instanceof CallsignBroadcast callsign)
+                {
+                    getDetails().add("Callsign", callsign.getCallsign());
+                }
+            }
+        }
     }
 
     private void sample(double i, double q)
@@ -119,7 +202,7 @@ public class OpenSkyCandidate extends ProtocolCandidate
                 if(match == mLastPattern && slots >= 1 && slots <= MAX_SLOTS &&
                     Math.abs(elapsed - slots * SLOT) <= TOLERANCE)
                 {
-                    detected();
+                    detected((match & 1) == 1);
                 }
                 mLastPattern = match;
                 mLastMatch = mPosition;
@@ -155,12 +238,12 @@ public class OpenSkyCandidate extends ProtocolCandidate
             mInverted = inverted;
             if(mMarkerCount >= 3)
             {
-                detected();
+                detected(inverted);
             }
         }
     }
 
-    private void detected()
+    private void detected(boolean inverted)
     {
         //An idle window and a marker in the same slot provide a single observation.
         if(mPosition - mLastEvidence >= SLOT - TOLERANCE)
@@ -168,12 +251,17 @@ public class OpenSkyCandidate extends ProtocolCandidate
             receiveEvidence("Waveform", "9600 baud 4FSK, repeating OpenSky pattern, 280-symbol slots");
             getDetails().add(ProtocolDetails.VENDOR, "Harris");
             mLastEvidence = mPosition;
+            startDecoder(inverted);
         }
     }
 
     @Override
     public void stop()
     {
-        //No resources to release.
+        if(mDecoder != null)
+        {
+            mDecoder.stop();
+            mDecoder = null;
+        }
     }
 }

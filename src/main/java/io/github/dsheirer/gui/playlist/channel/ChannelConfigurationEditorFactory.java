@@ -56,6 +56,7 @@ public class ChannelConfigurationEditorFactory
             case APRS:
                 return new APRSConfigurationEditor(playlistManager, tunerManager, settings, filterProcessor);
             case DGPS:
+            case OPENSKY:
             case P25_HVD:
                 return new DataChannelConfigurationEditor(decoderType, playlistManager, tunerManager, settings, filterProcessor);
             case DMR:
