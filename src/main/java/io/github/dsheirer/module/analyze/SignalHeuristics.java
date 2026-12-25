@@ -1113,7 +1113,7 @@ public class SignalHeuristics
         //Protocol-specific sync is stronger evidence than a generic modulation match.
         if(protocol != null && protocol.score() > 0 &&
             (HvdSmrCandidate.NAME.equals(protocol.name()) || IdenCandidate.NAME.equals(protocol.name()) ||
-                OpenSkyCandidate.NAME.equals(protocol.name())))
+                OpenSkyCandidate.NAME.equals(protocol.name()) || MixedP25.NAME.equals(protocol.name())))
         {
             results.add(new HeuristicResult(Heuristic.FINGERPRINT, protocol.score(), "Consistent with " + protocol.name()));
         }

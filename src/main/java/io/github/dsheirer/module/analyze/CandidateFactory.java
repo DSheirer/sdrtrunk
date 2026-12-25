@@ -79,6 +79,7 @@ import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderC4FM;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderLSM;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.hdu.HDUMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.standard.LCRFSSStatusBroadcast;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1Message;
 import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDUMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.PDUMessage;
@@ -91,6 +92,7 @@ import io.github.dsheirer.module.decode.p25.phase2.DecodeConfigP25Phase2;
 import io.github.dsheirer.module.decode.p25.phase2.P25P2DecoderHDQPSK;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureVendor;
+import io.github.dsheirer.module.decode.p25.phase2.sync.P25P2SoftSyncDetector;
 import io.github.dsheirer.module.decode.passport.DecodeConfigPassport;
 import io.github.dsheirer.module.decode.passport.PassportDecoder;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSDecoder;
@@ -149,10 +151,10 @@ public final class CandidateFactory
         candidates.add(new BasebandCandidate("P25 Phase 1 C4FM", 20, P25P1DecoderC4FM::new,
             CandidateFactory::extractP25Phase1)
             .setVariant("P25 Phase 1", HeuristicResult.Heuristic.FSK));
-        candidates.add(new BasebandCandidate("P25 Phase 1 LSM", 20, P25P1DecoderLSM::new,
+        candidates.add(new P25PSKCandidate("P25 Phase 1 LSM", 4800, 48, 0x5575F5FF77FFL, P25P1DecoderLSM::new,
             CandidateFactory::extractP25Phase1)
             .setVariant("P25 Phase 1", HeuristicResult.Heuristic.PSK));
-        candidates.add(new BasebandCandidate("P25 Phase 2", 20,
+        candidates.add(new P25PSKCandidate("P25 Phase 2", 6000, 40, P25P2SoftSyncDetector.SYNC_PATTERN,
             () -> new P25P2DecoderHDQPSK(new DecodeConfigP25Phase2()), CandidateFactory::extractP25Phase2));
         candidates.add(new BasebandCandidate("DMR", 20, () -> new DMRDecoder(new DecodeConfigDMR(), false),
             CandidateFactory::extractDMR));
@@ -298,7 +300,8 @@ public final class CandidateFactory
         {
             case "P25 Phase 1 C4FM" -> p25Phase1(Modulation.C4FM);
             case "P25 Phase 1 LSM" -> p25Phase1(Modulation.CQPSK);
-            case "P25 Phase 2" -> new DecodeConfigP25Phase2();
+            //A mixed traffic channel defaults to Phase 2 playback.
+            case MixedP25.PHASE_TWO, MixedP25.NAME -> new DecodeConfigP25Phase2();
             case "DMR" -> new DecodeConfigDMR();
             case "NXDN48" -> new DecodeConfigNXDN(TransmissionMode.M4800);
             case "NXDN96" -> new DecodeConfigNXDN(TransmissionMode.M9600);
@@ -499,6 +502,11 @@ public final class CandidateFactory
                     tdulc.getLinkControlWord().isValid())
             {
                 addP25Vendor(tdulc.getLinkControlWord().getVendor(), details);
+                //Adjacent site announcements also carry a site identifier. Prefer the serving RFSS status.
+                if(tdulc.getLinkControlWord() instanceof LCRFSSStatusBroadcast status)
+                {
+                    details.addDecisive("Site", status.getSite().toString());
+                }
             }
         }
         else if(message instanceof PDUMessage)

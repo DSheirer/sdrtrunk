@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.buffer.INativeBuffer;
+import io.github.dsheirer.module.analyze.MixedP25;
 import io.github.dsheirer.module.analyze.AnalysisSnapshot;
 import io.github.dsheirer.module.analyze.AnalysisState;
 import io.github.dsheirer.module.analyze.LiveSignalAnalysis;
@@ -2028,6 +2029,10 @@ public class SurveyEngine
     {
         return switch(entry.getStatus())
         {
+            //A subsequent capture can reveal the other phase on a P25 traffic frequency.
+            case IDENTIFIED -> MixedP25.isSinglePhase(entry.getProtocol()) &&
+                ("Traffic".equals(entry.getChannelType()) || "Voice".equals(entry.getChannelType())) &&
+                entry.getAnalyses() < MAXIMUM_ANALYSES && entry.getMissedAnalyses() < MAXIMUM_MISSED_ANALYSES;
             case DETECTED, POSSIBLE, UNIDENTIFIED -> entry.getAnalyses() < MAXIMUM_ANALYSES &&
                 entry.getMissedAnalyses() < MAXIMUM_MISSED_ANALYSES;
             default -> false;

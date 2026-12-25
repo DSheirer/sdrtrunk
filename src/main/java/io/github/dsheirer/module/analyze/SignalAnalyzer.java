@@ -444,12 +444,19 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         //a confirmed protocol (e.g. MPT-1327 on 1200 baud FFSK) priority over its waveform.
         int mostValid = 0;
         int mostWindows = 0;
+        boolean phaseOne = false;
+        boolean phaseTwo = false;
 
         for(ProtocolCandidate candidate: mCandidates)
         {
             if(candidate.getGroup() == CandidateGroup.PROTOCOL)
             {
                 int count = candidate.getResult().validMessages();
+                if(candidate.getScore() >= 0.8)
+                {
+                    phaseOne |= MixedP25.isPhaseOne(candidate.getName());
+                    phaseTwo |= MixedP25.PHASE_TWO.equals(candidate.getName());
+                }
 
                 if(candidate instanceof AFSKCandidate)
                 {
@@ -476,7 +483,9 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
             {
                 double share = (double)result.validMessages() / maximum;
 
-                if(share < RELATIVE_SHARE)
+                //The two phases share a frequency but can occupy very different fractions of the observation.
+                if(share < RELATIVE_SHARE && !(phaseOne && phaseTwo && result.score() >= 0.8 &&
+                    MixedP25.isSinglePhase(result.name())))
                 {
                     result = withScore(result, result.score() * share / RELATIVE_SHARE, result.details());
                 }
@@ -620,8 +629,7 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         //Highest score first, keeping the factory order for equal scores
         results.sort(Comparator.comparingDouble(CandidateResult::score).reversed());
 
-        CandidateResult protocol = results.stream().filter(result -> result.group() == CandidateGroup.PROTOCOL)
-            .findFirst().orElse(null);
+        CandidateResult protocol = MixedP25.best(results);
         List<HeuristicResult> heuristics = mHeuristics != null ? mHeuristics.getResults(
             new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband, protocol)) : Collections.emptyList();
         SignalCenterer.Measurement measurement = mState == AnalysisState.ACQUIRING ? mCenterer.measure() :
