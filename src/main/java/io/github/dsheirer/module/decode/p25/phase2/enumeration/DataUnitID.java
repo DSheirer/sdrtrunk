@@ -87,6 +87,14 @@ public enum DataUnitID
     }
 
     /**
+     * Indicates if this DUID is a voice frame, either VOICE-2 or VOICE-4
+     */
+    public boolean isVoice()
+    {
+        return this == VOICE_4 || this == VOICE_2;
+    }
+
+    /**
      * Indicates if this DUID is a LCCH
      * @return
      */
@@ -188,6 +196,16 @@ public enum DataUnitID
 
             for(DataUnitID duid: VALID_VALUES)
             {
+                //Only voice, SACCH, FACCH and LCCH get the benefit of the doubt on a two-error word; DATCH and
+                //reserved types are not weighed at all.  A false DATCH during a call switches the timeslot to data
+                //and ends the recording, and a reserved codeword that is equally close would otherwise win or
+                //create a tie that blocks a real recovery.  LCCH is kept because this same decode runs on a Phase 2
+                //control channel, where every signaling burst is an LCCH, so a two-error LCCH must stay recoverable.
+                if(!(duid.isVoice() || duid.isSACCH() || duid.isFACCH() || duid.isLCCH()))
+                {
+                    continue;
+                }
+
                 int mask = value ^ duid.getValueWithParity();
 
                 if(Integer.bitCount(mask) == 2)
