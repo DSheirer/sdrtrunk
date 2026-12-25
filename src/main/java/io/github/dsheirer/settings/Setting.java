@@ -249,6 +249,7 @@ public enum Setting
     VIEWER_MPT1327_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.mpt1327"),
     VIEWER_NXDN_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.nxdn"),
     VIEWER_NXDN_LAST_FILE(Node.VIEWER, "last.selected.file.nxdn"),
+    VIEWER_OPENSKY_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.opensky"),
     VIEWER_P25_HVD_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25hvd"),
     VIEWER_P25P1_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25p1"),
     VIEWER_P25P2_AUTO_DETECT_SCRAMBLE(Node.VIEWER, "auto.detect.scramble.p25p2"),

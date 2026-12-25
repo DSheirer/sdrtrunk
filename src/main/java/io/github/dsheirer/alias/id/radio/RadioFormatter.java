@@ -52,6 +52,7 @@ public class RadioFormatter
         mFormatterMap.put(Protocol.MDC1200, new MDC1200RadioFormatter());
         mFormatterMap.put(Protocol.MOTOROLA_TYPE_II, new MotorolaTypeIITalkgroupFormatter());
         mFormatterMap.put(Protocol.NXDN, new NXDNTalkgroupFormatter());
+        mFormatterMap.put(Protocol.OPENSKY, new DMRTalkgroupFormatter());
         PagerCapcodeFormatter capcodeFormatter = new PagerCapcodeFormatter();
         mFormatterMap.put(Protocol.FLEX, capcodeFormatter);
         mFormatterMap.put(Protocol.POCSAG, capcodeFormatter);

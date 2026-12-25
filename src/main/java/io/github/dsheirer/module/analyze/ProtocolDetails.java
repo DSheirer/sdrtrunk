@@ -56,13 +56,14 @@ public class ProtocolDetails
      * Display order of the details: the larger network units first (system before site), then the access codes
      */
     private static final List<String> LABEL_ORDER = List.of("WACN", "MCC", "MNC", "System", "Network", "Area", "Site",
-        "NAC", "RAN", "Colour Code", "LRA", "Main Carrier", "Callsign", "Channel Type", "Vendor");
+        "Site Location", "NAC", "RAN", "Colour Code", "LRA", "Main Carrier", "Callsign", "Channel Type", "Vendor");
 
     /**
      * Label of the channel's role, e.g. control or voice
      */
     public static final String CHANNEL_TYPE = "Channel Type";
     public static final String REFERENCE_STATION = "Reference Station";
+    public static final String SITE_LOCATION = "Site Location";
     public static final String SOURCE_LOCATION = "Source Location";
 
     /**

@@ -14,6 +14,7 @@ A cross-platform java application for decoding, monitoring, recording and stream
 [![Decoder: APCO25 Phase 1](https://img.shields.io/badge/Decoder-APCO25%20Phase%201-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-1)
 [![Decoder: APCO25 Phase 2](https://img.shields.io/badge/Decoder-APCO25%20Phase%202-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-2)
 [![Decoder: APCO25 HVD](https://img.shields.io/badge/Decoder-APCO25%20HVD-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-hvd)
+[![Decoder: OpenSky](https://img.shields.io/badge/Decoder-OpenSky-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#opensky)
 [![Decoder: DMR](https://img.shields.io/badge/Decoder-DMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dmr)
 [![Decoder: dPMR](https://img.shields.io/badge/Decoder-dPMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dpmr)
 [![Decoder: D-STAR](https://img.shields.io/badge/Decoder-D--STAR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#d-star)

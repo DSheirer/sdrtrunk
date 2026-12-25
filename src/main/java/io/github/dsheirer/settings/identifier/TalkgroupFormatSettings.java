@@ -41,6 +41,7 @@ import io.github.dsheirer.settings.identifier.talkgroup.PassportTalkgroupFormatt
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -153,6 +154,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case MOTOROLA_TYPE_II:
             case NBFM:
             case NXDN:
+            case OPENSKY:
             case PASSPORT:
             case POCSAG:
             case DPMR:
@@ -178,6 +180,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
                 return IntegerFormat.DECIMAL_FORMATTED;
             case EDACS:
                 return IntegerFormat.DECIMAL_FORMATTED_HEXADECIMAL;
+            case OPENSKY:
+                //The radio ID is sent as decimal digits
+                return EnumSet.of(IntegerFormat.DECIMAL);
             case AM:
             case APCO25:
             case DMR:
@@ -206,6 +211,7 @@ public class TalkgroupFormatSettings extends AbstractSettings
         {
             case FLEX:
             case MDC1200:
+            case OPENSKY:
             case PASSPORT:
             case POCSAG:
             case YSF:
@@ -360,6 +366,9 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case NXDN:
                 return NXDNTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.NXDN),
                         isTalkgroupFixedWidth(Protocol.NXDN));
+            case OPENSKY:
+                return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.OPENSKY),
+                    isTalkgroupFixedWidth(Protocol.OPENSKY));
             case DPMR:
                 return DMRTalkgroupFormatter.format(talkgroupIdentifier, getTalkgroupFormat(Protocol.DPMR),
                     isTalkgroupFixedWidth(Protocol.DPMR));

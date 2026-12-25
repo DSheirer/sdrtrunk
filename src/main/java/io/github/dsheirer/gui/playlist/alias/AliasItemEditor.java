@@ -864,6 +864,12 @@ public class AliasItemEditor extends Editor<Alias>
             nxdnMenu.getItems().add(new SeparatorMenuItem());
             nxdnMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
 
+            Menu openSkyMenu = new ProtocolMenu(Protocol.OPENSKY);
+            openSkyMenu.getItems().add(new AddTalkgroupItem(Protocol.OPENSKY));
+            openSkyMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.OPENSKY));
+            openSkyMenu.getItems().add(new AddRadioIdItem(Protocol.OPENSKY));
+            openSkyMenu.getItems().add(new AddRadioIdRangeItem(Protocol.OPENSKY));
+
             Menu passportMenu = new ProtocolMenu(Protocol.PASSPORT);
             passportMenu.getItems().add(new AddTalkgroupItem(Protocol.PASSPORT));
             passportMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.PASSPORT));
@@ -900,7 +906,7 @@ public class AliasItemEditor extends Editor<Alias>
             lojackMenu.getItems().add(new AddLojackItem());
 
             mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, dpmrMenu, dstarMenu, edacsMenu, fleetsyncMenu, flexMenu,
-                ltrMenu, m17Menu, mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
+                ltrMenu, m17Menu, mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, openSkyMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
                 tetrapolMenu, ysfMenu, new SeparatorMenuItem(), lojackMenu);
         }
 

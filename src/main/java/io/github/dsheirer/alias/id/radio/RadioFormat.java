@@ -43,6 +43,9 @@ public enum RadioFormat
     MOTOROLA_TYPE_II("*****", 0, 0xFFFF, "0 to 65,535",
         "<html>Motorola Type II radio id valid range is 0 to 65,535"),
     NXDN("*****", 1, 0xFFFF, "1 to 65,535", "NXDN valid range is 1 to 65,535"),
+    OPENSKY("*******", 1, 9999999, "1 to 9,999,999",
+        "<html>OpenSky radio id valid range is 1 to 9,999,999.  This is the last seven digits of the<br>unit ID " +
+        "(ie. 2000376 for unit 214-200-0376)"),
     PASSPORT("********", 0, 0x7FFFFF, "0 to 8,388,607",
         "<html>PASSPORT valid range is 0 to 8,388,607"),
     POCSAG("*******", 0, 0x1FFFFF, "0 to 2,097,151",
@@ -161,6 +164,8 @@ public enum RadioFormat
                 return MOTOROLA_TYPE_II;
             case NXDN:
                 return NXDN;
+            case OPENSKY:
+                return OPENSKY;
             case PASSPORT:
                 return PASSPORT;
             case POCSAG:

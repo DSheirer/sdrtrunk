@@ -147,6 +147,11 @@ import io.github.dsheirer.module.decode.pager.PagerDecoderState;
 import io.github.dsheirer.module.decode.pager.PagerMessageFilter;
 import io.github.dsheirer.module.decode.p25.audio.P25P1AudioModule;
 import io.github.dsheirer.module.decode.p25.audio.P25P2AudioModule;
+import io.github.dsheirer.module.decode.opensky.DecodeConfigOpenSky;
+import io.github.dsheirer.module.decode.opensky.OpenSkyAudioModule;
+import io.github.dsheirer.module.decode.opensky.OpenSkyDecoder;
+import io.github.dsheirer.module.decode.opensky.OpenSkyDecoderState;
+import io.github.dsheirer.module.decode.opensky.OpenSkyMessageFilter;
 import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDecoder;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDecoderState;
@@ -292,6 +297,26 @@ public class DecoderFactory
                 break;
             case PASSPORT:
                 processPassport(channel, modules, aliasList, (DecodeConfigPassport) decodeConfig);
+                break;
+            case OPENSKY:
+                OpenSkyDecoder openSky = new OpenSkyDecoder();
+                modules.add(openSky);
+
+                for(int timeslot: decodeConfig.getTimeslots())
+                {
+                    OpenSkyDecoderState openSkyState = new OpenSkyDecoderState(timeslot);
+                    openSky.addSyncListener(openSkyState::syncDetected);
+                    openSkyState.setCurrentChannel(channelDescriptor);
+                    modules.add(openSkyState);
+                }
+
+                //The audio modules must follow the decoder states, which control the squelch for each message
+                for(int timeslot: decodeConfig.getTimeslots())
+                {
+                    OpenSkyAudioModule openSkyAudio = new OpenSkyAudioModule(settings, aliasList, timeslot);
+                    configureJMBEAudioModule(openSkyAudio, (DecodeConfigOpenSky)decodeConfig);
+                    modules.add(openSkyAudio);
+                }
                 break;
             case P25_HVD:
                 HvdDecoder hvd = new HvdDecoder();
@@ -1260,6 +1285,10 @@ public class DecoderFactory
             case NXDN:
                 filters.add(new NXDNMessageFilterSet());
                 break;
+            case OPENSKY:
+                filters.add(new OpenSkyMessageFilter());
+                filters.add(new SyncLossMessageFilter());
+                break;
             case P25_HVD:
                 filters.add(new HvdMessageFilter());
                 filters.add(new SyncLossMessageFilter());
@@ -1344,6 +1373,8 @@ public class DecoderFactory
                 return new DecodeConfigMotorolaTypeII();
             case PASSPORT:
                 return new DecodeConfigPassport();
+            case OPENSKY:
+                return new DecodeConfigOpenSky();
             case P25_HVD:
                 return new DecodeConfigP25HVD();
             case P25_PHASE1:
@@ -1495,6 +1526,10 @@ public class DecoderFactory
                     DecodeConfigDSTAR copyDSTAR = new DecodeConfigDSTAR();
                     transferJMBESettings((DecodeConfigDSTAR)config, copyDSTAR);
                     return copyDSTAR;
+                case OPENSKY:
+                    DecodeConfigOpenSky copyOpenSky = new DecodeConfigOpenSky();
+                    transferJMBESettings((DecodeConfigOpenSky)config, copyOpenSky);
+                    return copyOpenSky;
                 case P25_HVD:
                     return new DecodeConfigP25HVD();
                 case P25_PHASE1:

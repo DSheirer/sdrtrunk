@@ -331,6 +331,8 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new IntegerFormatter(1,0xFFFF),"Format: 1 - 65,535"));
         details.add(new RadioIdDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFF),
                 new HexFormatter(1,0xFFFF),"Format: 1 - FFFF"));
+        details.add(new RadioIdDetail(Protocol.OPENSKY, IntegerFormat.DECIMAL, new IntegerFormatter(1,9999999),
+                new IntegerFormatter(1,9999999), "Format: 1 - 9999999 (last 7 digits of unit ID)"));
         details.add(new RadioIdDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0x7FFFFF),
                 new IntegerFormatter(0,0x7FFFFF), "Format: 0 - 8388607"));
         details.add(new RadioIdDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x7FFFFF),

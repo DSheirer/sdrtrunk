@@ -58,7 +58,7 @@ public class DataChannelConfigurationEditor extends ChannelConfigurationEditor
 
     /**
      * Constructs an instance
-     * @param type DGPS or P25 HVD
+     * @param type DGPS, OpenSky or P25 HVD
      * @param playlistManager for playlists
      * @param tunerManager for tuners
      * @param settings for preferences
@@ -104,10 +104,15 @@ public class DataChannelConfigurationEditor extends ChannelConfigurationEditor
             gridPane.setHgap(10);
             gridPane.setVgap(10);
 
-            Label helpLabel = new Label(mType == DecoderType.P25_HVD ?
-                "Displays the four raw payload slots of each P25 HVD frame, in hexadecimal, on a 25 kHz channel." :
-                "Decodes the station number, position and correction records from differential " +
-                "GPS (Trimble CMR) reference stations on a 25 kHz channel.");
+            Label helpLabel = new Label(switch(mType)
+            {
+                case P25_HVD -> "Displays the four raw payload slots of each P25 HVD frame, in hexadecimal, on a " +
+                    "25 kHz channel.";
+                case OPENSKY -> "Displays each OpenSky slot, site broadcasts, data link frames and calls on a " +
+                    "25 kHz channel with four timeslots.  Decodes AMBE+2 voice.  Calls that use the older vocoder are silent.";
+                default -> "Decodes the station number, position and correction records from differential " +
+                    "GPS (Trimble CMR) reference stations on a 25 kHz channel.";
+            });
             gridPane.add(helpLabel, 0, 0);
 
             mDecoderPane.setContent(gridPane);
