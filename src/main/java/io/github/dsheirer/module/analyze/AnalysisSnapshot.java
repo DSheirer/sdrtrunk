@@ -39,18 +39,10 @@ public record AnalysisSnapshot(AnalysisState state, long elapsedMillis, double c
                                String message, long channelFrequency)
 {
     /**
-     * Highest scoring protocol candidate, or null when none has scored
+     * Best protocol, combining confirmed P25 phases, or null when none has scored
      */
     public CandidateResult getBestProtocol()
     {
-        for(CandidateResult result: candidates)
-        {
-            if(result.group() == CandidateGroup.PROTOCOL && result.score() > 0)
-            {
-                return result;
-            }
-        }
-
-        return null;
+        return MixedP25.best(candidates);
     }
 }

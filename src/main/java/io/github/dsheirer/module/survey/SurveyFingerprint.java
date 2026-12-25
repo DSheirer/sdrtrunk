@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.survey;
 
+import io.github.dsheirer.module.analyze.MixedP25;
 import io.github.dsheirer.module.analyze.AnalysisSnapshot;
 import io.github.dsheirer.module.analyze.CandidateFactory;
 import io.github.dsheirer.module.analyze.CandidateGroup;
@@ -151,8 +152,42 @@ public final class SurveyFingerprint
         restoreStatus(entry);
     }
 
+    /** Retain confirmed traffic modes between captures of the same channel. */
+    private static boolean mergePhases(SurveyEntry entry, CandidateResult next)
+    {
+        String previous = entry.getProtocol();
+        boolean mixed = MixedP25.NAME.equals(previous);
+        if(!MixedP25.isSinglePhase(next.name()) || (!mixed && (!MixedP25.isSinglePhase(previous) ||
+            MixedP25.isPhaseOne(previous) == MixedP25.isPhaseOne(next.name()))) ||
+            "Control".equals(entry.getChannelType()) ||
+            "Control".equals(next.detailValues().get(ProtocolDetails.CHANNEL_TYPE)) ||
+            !MixedP25.compatible(entry.getDetails(), next.detailValues()))
+        {
+            return false;
+        }
+
+        Map<String,String> details = new LinkedHashMap<>(entry.getDetails());
+        next.detailValues().forEach(details::putIfAbsent);
+        details.remove(ProtocolDetails.CHANNEL_TYPE);
+        String vendor = details.remove(ProtocolDetails.VENDOR);
+        if(vendor != null)
+        {
+            entry.setVendors(vendor);
+        }
+        if(!mixed)
+        {
+            details.put(MixedP25.MODES, MixedP25.modes(MixedP25.isPhaseOne(previous) ? previous : next.name()));
+            entry.setConfidence(Math.min(entry.getConfidence(), next.score()));
+        }
+        entry.setDetails(details);
+        entry.setProtocol(MixedP25.NAME);
+        entry.setChannelType("Traffic");
+        return true;
+    }
+
     private static void applyAnalysis(SurveyEntry entry, AnalysisSnapshot snapshot, long time)
     {
+        long previousFrequency = entry.getFrequency();
         entry.setAnalyses(entry.getAnalyses() + 1);
         entry.setLastAnalyzed(time);
 
@@ -262,6 +297,13 @@ public final class SurveyFingerprint
 
         if(best != null && score >= POSSIBLE_SCORE)
         {
+            if(score >= IDENTIFIED_SCORE && entry.getConfidence() >= IDENTIFIED_SCORE &&
+                previousFrequency == entry.getFrequency() && mergePhases(entry, best))
+            {
+                entry.setStatus(SurveyEntry.Status.IDENTIFIED);
+                return;
+            }
+
             entry.setStatus(score >= IDENTIFIED_SCORE ? SurveyEntry.Status.IDENTIFIED : SurveyEntry.Status.POSSIBLE);
             String previousProtocol = entry.getProtocol();
             //A short analysis may not find the addressing of an EDACS control channel that an earlier one did
@@ -477,7 +519,7 @@ public final class SurveyFingerprint
 
         return switch(protocol)
         {
-            case "P25 Phase 1 C4FM", "P25 Phase 1 LSM", "P25 Phase 2", "DMR", "NXDN96", "NXDN Type-D", "YSF",
+            case "P25 Phase 1 C4FM", "P25 Phase 1 LSM", "P25 Phase 2", MixedP25.NAME, "DMR", "NXDN96", "NXDN Type-D", "YSF",
                  "M17", TetrapolCandidate.NAME ->
                 12_500.0;
             case "NXDN48", "dPMR" -> 6_250.0;
@@ -645,7 +687,7 @@ public final class SurveyFingerprint
             case "Motorola Type II", "MPT-1327" -> "Control";
             //Every repeater of these systems carries the trunking data with the voice
             case "LTR", "LTR-Net", "Passport" -> "Repeater";
-            case "P25 Phase 2" -> "Traffic";
+            case "P25 Phase 2", MixedP25.NAME -> "Traffic";
             case "YSF", "dPMR", "M17" -> "Voice";
             case DgpsCandidate.NAME, Fsk4BurstCandidate.NAME, HvdSmrCandidate.NAME -> "Data";
             case "TETRA", IdenCandidate.NAME, OpenSkyCandidate.NAME -> "Trunked";

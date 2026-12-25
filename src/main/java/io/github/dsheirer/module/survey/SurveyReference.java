@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.survey;
 
+import io.github.dsheirer.module.analyze.MixedP25;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.HvdSmrCandidate;
@@ -259,7 +260,7 @@ public final class SurveyReference
             return Agreement.NONE;
         }
 
-        if(protocol.startsWith("P25 Phase 2"))
+        if(protocol.startsWith("P25 Phase 2") || MixedP25.NAME.equals(protocol))
         {
             if(mode.contains("phase ii"))
             {
