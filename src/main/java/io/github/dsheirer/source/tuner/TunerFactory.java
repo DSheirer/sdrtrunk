@@ -295,7 +295,8 @@ public class TunerFactory
         switch(tunerClass)
         {
             case AIRSPY:
-                return new AirspyTuner(new AirspyTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
+                return new AirspyTuner(new AirspyTunerController(bus, portAddress, tunerErrorListener,
+                    channelizerType == ChannelizerType.FAST_CONVOLUTION), tunerErrorListener, channelizerType);
             case AIRSPY_HF:
                 return new AirspyHfTuner(new AirspyHfTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             case BLADERF:
@@ -319,7 +320,8 @@ public class TunerFactory
             case HACKRF:
                 return new HackRFTuner(new HackRFTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             case HYDRASDR:
-                return new HydraSdrTuner(new HydraSdrTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
+                return new HydraSdrTuner(new HydraSdrTunerController(bus, portAddress, tunerErrorListener,
+                    channelizerType == ChannelizerType.FAST_CONVOLUTION), tunerErrorListener, channelizerType);
             case LIMESDR:
                 return new LimeSdrTuner(new LimeSdrTunerController(bus, portAddress, tunerErrorListener), tunerErrorListener, channelizerType);
             case RTL2832:

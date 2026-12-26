@@ -25,6 +25,7 @@ import io.github.dsheirer.airspy.AirspyException;
 import io.github.dsheirer.airspy.SampleBuffer;
 import io.github.dsheirer.airspy.SampleType;
 import io.github.dsheirer.buffer.FloatNativeBuffer;
+import io.github.dsheirer.buffer.RealNativeBufferAssembler;
 import io.github.dsheirer.buffer.INativeBuffer;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.source.SourceException;
@@ -74,7 +75,12 @@ public class AirspyTunerController extends TunerController
     //Complex samples from libairspy are half the amplitude (-6 dB) of the analytic signal for a real input.  Restoring
     //this keeps spectrum levels and squelch thresholds consistent with the previous Java sample converter.
     private static final float SAMPLE_SCALE = 2.0f;
+    //INT16_REAL samples are the 12-bit ADC samples, offset to signed and shifted left 4 bits: this scale gives the
+    //same amplitude as the FLOAT32_IQ samples scaled by SAMPLE_SCALE
+    private static final float REAL_SAMPLE_SCALE = 1.0f / 32768.0f;
     private final int mBus;
+    private final boolean mRealSampleOutput;
+    private final RealNativeBufferAssembler mRealAssembler = new RealNativeBufferAssembler(REAL_SAMPLE_SCALE);
     private final String mPortAddress;
     private AirspyDevice mDevice;
     private AirspyDeviceInformation mDeviceInfo;
@@ -97,7 +103,22 @@ public class AirspyTunerController extends TunerController
      */
     public AirspyTunerController(int bus, String portAddress, ITunerErrorListener tunerErrorListener)
     {
+        this(bus, portAddress, tunerErrorListener, false);
+    }
+
+    /**
+     * Constructs an instance
+     * @param bus usb
+     * @param portAddress usb
+     * @param tunerErrorListener to receive error notifications from this controller
+     * @param realSampleOutput to stream the Airspy's real samples (INT16_REAL) instead of libairspy's complex samples,
+     * for the overlap-save channelizer, which does the real to complex conversion in its FFT
+     */
+    public AirspyTunerController(int bus, String portAddress, ITunerErrorListener tunerErrorListener,
+                                 boolean realSampleOutput)
+    {
         super(tunerErrorListener);
+        mRealSampleOutput = realSampleOutput;
         mBus = bus;
         mPortAddress = portAddress;
         setMinimumFrequency(MINIMUM_TUNABLE_FREQUENCY_HZ);
@@ -110,6 +131,12 @@ public class AirspyTunerController extends TunerController
     public TunerType getTunerType()
     {
         return TunerType.AIRSPY_R820T;
+    }
+
+    @Override
+    public boolean isRealSampleOutput()
+    {
+        return mRealSampleOutput;
     }
 
     @Override
@@ -144,6 +171,13 @@ public class AirspyTunerController extends TunerController
             if(mSampleRates.isEmpty())
             {
                 mSampleRates.add(DEFAULT_SAMPLE_RATE);
+            }
+
+            //Real samples are at twice the complex sample rate.  libairspy still takes the complex sample rate (it
+            //looks the rate up in the device's complex rate table), so the rates above stay as they are.
+            if(mRealSampleOutput)
+            {
+                mDevice.setSampleType(SampleType.INT16_REAL);
             }
 
             setFrequency(FREQUENCY_DEFAULT);
@@ -276,6 +310,13 @@ public class AirspyTunerController extends TunerController
     {
         try
         {
+            if(mRealSampleOutput)
+            {
+                broadcast(mRealAssembler.next(buffer.copyShorts(), buffer.droppedSamples() > 0,
+                    System.currentTimeMillis(), mSamplesPerMillisecond));
+                return true;
+            }
+
             float[] samples = buffer.copyFloats();
 
             for(int x = 0; x < samples.length; x++)
@@ -300,6 +341,7 @@ public class AirspyTunerController extends TunerController
     {
         if(!mStreaming)
         {
+            mRealAssembler.reset();
             execute(device -> device.startRx(this::receive));
             mStreaming = mDevice != null;
         }
