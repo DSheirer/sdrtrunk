@@ -34,6 +34,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.channel.TunerChannel;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.frequency.FrequencyController;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.source.tuner.frequency.FrequencyController.Tunable;
 import io.github.dsheirer.source.tuner.frequency.TunerFrequencyErrorManager;
 import java.text.DecimalFormat;
@@ -54,6 +55,8 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     private ReentrantLock mBufferListenerLock = new ReentrantLock();
     private ReentrantLock mLock = new ReentrantLock();
     protected Broadcaster<INativeBuffer> mNativeBufferBroadcaster = new Broadcaster();
+    private volatile boolean mChannelRotationHeld;
+    private volatile boolean mFrequencyHeld;
     private final TunerNoiseFloorEstimator mNoiseFloorEstimator = new TunerNoiseFloorEstimator(this::getFrequency,
         this::getSampleRate, this::getUsableBandwidth);
     protected FrequencyController mFrequencyController;
@@ -103,6 +106,14 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     public void setSampleDropMonitorTunerName(String tunerName)
     {
         mSampleDropMonitorTunerName = tunerName;
+    }
+
+    /**
+     * Sample drop monitor for this tuner, or null when not supported.  Visible for testing.
+     */
+    SampleDropMonitor getSampleDropMonitor()
+    {
+        return mSampleDropMonitor;
     }
 
     /**
@@ -341,10 +352,15 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
      * Sets the center frequency of the local oscillator.
      *
      * @param frequency in hertz
-     * @throws SourceException - if the tuner has any issues
+     * @throws SourceException - if the tuner has any issues, or the frequency is held and the frequency changes
      */
     public void setFrequency(long frequency) throws SourceException
     {
+        if(mFrequencyHeld && frequency != getFrequency())
+        {
+            throw new SourceException("The tuner frequency is held while the gain optimizer measures the tuner");
+        }
+
         try
         {
             getLock().lock();
@@ -668,6 +684,13 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
 
         try
         {
+            //Tuners stop the sample stream when the last listener is removed and start it again for the first
+            //listener, so the time the stream was stopped isn't dropped samples.
+            if(mSampleDropMonitor != null && !mNativeBufferBroadcaster.hasListeners())
+            {
+                mSampleDropMonitor.reset();
+            }
+
             mNativeBufferBroadcaster.addListener(listener);
         }
         finally
@@ -737,6 +760,50 @@ public abstract class TunerController implements Tunable, ISourceEventProcessor,
     public TunerNoiseFloorEstimator getNoiseFloorEstimator()
     {
         return mNoiseFloorEstimator;
+    }
+
+    /**
+     * Holds or releases frequency rotation of the multi-frequency channels that this tuner sources, so that they
+     * stay on their current frequency and tuner, e.g. while the gain optimizer measures them.
+     */
+    public void setChannelRotationHeld(boolean held)
+    {
+        mChannelRotationHeld = held;
+    }
+
+    /**
+     * Indicates if frequency rotation of the channels that this tuner sources is held.
+     */
+    public boolean isChannelRotationHeld()
+    {
+        return mChannelRotationHeld;
+    }
+
+    /**
+     * Holds or releases the tuner's center frequency, e.g. while the gain optimizer measures the tuner's channels.
+     * While held, setFrequency() refuses a frequency change and the channel source managers refuse channels that would
+     * need a retune, so the tuner manager sources them from another tuner.
+     */
+    public void setFrequencyHeld(boolean held)
+    {
+        mFrequencyHeld = held;
+    }
+
+    /**
+     * Indicates if the tuner's center frequency is held.
+     */
+    public boolean isFrequencyHeld()
+    {
+        return mFrequencyHeld;
+    }
+
+    /**
+     * Manual gain settings of this tuner as an ordered ladder of steps, for the gain optimizer.
+     * @return gain ladder, or null if the tuner doesn't support gain optimization.  Defaults to null.
+     */
+    public GainLadder getGainLadder()
+    {
+        return null;
     }
 
     /**

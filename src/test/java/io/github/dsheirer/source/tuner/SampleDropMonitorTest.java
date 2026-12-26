@@ -143,4 +143,26 @@ public class SampleDropMonitorTest
         stream.run(20);
         assertEquals(0, stream.dropped());
     }
+
+    @Test
+    void shortStopWithoutResetCountsAsDrop()
+    {
+        //The stream is stopped and restarted within the restart gap: without a reset the stopped time is a deficit
+        Stream stream = new Stream(0, 0);
+        stream.run(20);
+        stream.pause(1.0);
+        stream.run(20);
+        assertTrue(stream.dropped() > 0.9 * SAMPLE_RATE, "Dropped " + stream.dropped());
+    }
+
+    @Test
+    void shortStopWithResetIsNotADrop()
+    {
+        Stream stream = new Stream(0, 0);
+        stream.run(20);
+        stream.pause(1.0);
+        stream.mMonitor.reset();
+        stream.run(20);
+        assertEquals(0, stream.dropped());
+    }
 }

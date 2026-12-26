@@ -29,6 +29,7 @@ import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
+import io.github.dsheirer.module.decode.p25.phase1.P25P1NacGate;
 import io.github.dsheirer.module.decode.p25.phase1.Modulation;
 import io.github.dsheirer.module.decode.squelch.SquelchDecoderConfig;
 import io.github.dsheirer.rrapi.type.Site;
@@ -48,12 +49,6 @@ import org.slf4j.LoggerFactory;
 public final class RadioReferenceChannelFactory
 {
     private static final Logger mLog = LoggerFactory.getLogger(RadioReferenceChannelFactory.class);
-
-    /**
-     * P25 NACs that accept any NAC ($F7E receive, $F7F repeater) and are never used as a filter.
-     */
-    private static final int NAC_RECEIVE_ANY = 0xF7E;
-    private static final int NAC_REPEAT_ANY = 0xF7F;
 
     private RadioReferenceChannelFactory()
     {
@@ -158,7 +153,7 @@ public final class RadioReferenceChannelFactory
         }
 
         if(decodeConfiguration instanceof DecodeConfigP25Phase1 && parsed.type() == RadioReferenceTone.Type.NAC &&
-            (parsed.accessCode() == NAC_RECEIVE_ANY || parsed.accessCode() == NAC_REPEAT_ANY))
+            (parsed.accessCode() == P25P1NacGate.NAC_RECEIVE_ANY || parsed.accessCode() == P25P1NacGate.NAC_REPEAT_ANY))
         {
             mLog.info("Radio Reference import [" + name + "] at [" + frequency + "] - NAC [" + parsed +
                 "] accepts any NAC - no filter applied");

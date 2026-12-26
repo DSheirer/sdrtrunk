@@ -28,6 +28,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.TunerNoiseFloorEstimator;
 import io.github.dsheirer.source.tuner.frequency.ChannelFrequencyErrorManager;
 import io.github.dsheirer.source.tuner.frequency.TunerFrequencyErrorManager;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,6 +45,7 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
     private volatile long mStartTimestamp;
     private volatile String mTunerName;
     private volatile TunerNoiseFloorEstimator mNoiseFloorEstimator;
+    private volatile BooleanSupplier mChannelRotationHold;
 
     /**
      * Tuner Channel Source is a Digital Drop Channel (DDC) abstract class that defines the minimum functionality
@@ -78,6 +80,16 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
     public long getFrequency()
     {
         return mTunerChannel.getFrequency();
+    }
+
+    /**
+     * Indicates if this source applies the channel filter of the consumer's channel specification
+     * (ChannelSpecification.getChannelFilter()) at the current sample rate, so that the consumer can skip its own.
+     * @return false by default
+     */
+    public boolean isChannelFiltered()
+    {
+        return false;
     }
 
     /**
@@ -160,6 +172,25 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
         mNoiseFloorEstimator = noiseFloorEstimator;
     }
 
+    /**
+     * Sets the supplier that indicates when the tuner that sources this channel holds frequency rotation, such as
+     * while the tuner's gain optimizer runs.
+     */
+    public void setChannelRotationHold(BooleanSupplier channelRotationHold)
+    {
+        mChannelRotationHold = channelRotationHold;
+    }
+
+    /**
+     * Indicates if the tuner that sources this channel holds frequency rotation, so that a multi-frequency channel
+     * stays on this channel's frequency and tuner.
+     */
+    public boolean isChannelRotationHeld()
+    {
+        BooleanSupplier hold = mChannelRotationHold;
+        return hold != null && hold.getAsBoolean();
+    }
+
     public void setStartTimestamp(long timestamp)
     {
         mStartTimestamp = timestamp;
@@ -172,7 +203,7 @@ public abstract class TunerChannelSource extends ComplexSource implements ISourc
     {
         mChannelFrequencyErrorManager.start();
 
-        //Broadcast current frequency and sample rate so consumer can configure correctly
+        //Broadcast current frequency so consumer can configure correctly.  The processing chain sends the sample rate.
         broadcastConsumerSourceEvent(SourceEvent.frequencyChange(this, getFrequency(), "Startup"));
         broadcastProducerSourceEvent(SourceEvent.startSampleStreamRequest(this,
             mStartTimestamp > 0 ? mStartTimestamp : System.currentTimeMillis()));

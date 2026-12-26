@@ -62,6 +62,17 @@ public class RadioReferencePlaylistActionsTest
             channels);
     }
 
+    /**
+     * Creates a Motorola site with a control channel, for a system with the voice type
+     */
+    private static SiteRecord motorolaSite(String voice)
+    {
+        SiteRecord site = site("Motorola Type II Smartnet", "Control");
+        return new SiteRecord(site.systemId(), site.systemName(), site.protocol(), voice, site.siteId(),
+            site.siteNumber(), site.description(), site.county(), site.latitude(), site.longitude(),
+            site.rangeKilometers(), site.nac(), site.rfss(), site.zone(), site.channels());
+    }
+
     private static Channel channel(DecoderType decoderType, long... frequencies)
     {
         Channel channel = new Channel("Test");
@@ -96,10 +107,20 @@ public class RadioReferencePlaylistActionsTest
         assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(site("DMR Tier III", "Control"))
             .contains(DecoderType.DMR));
         assertTrue(RadioReferencePlaylistActions.isSupported(site("NXDN NEXEDGE 4800", "Control")));
-        assertFalse(RadioReferencePlaylistActions.isSupported(site("Motorola Type II Smartnet", "Control")),
-            "Motorola control channels aren't decoded");
+        assertTrue(RadioReferencePlaylistActions.getSiteDecoderTypes(motorolaSite("Analog"))
+            .contains(DecoderType.MOTOROLA_TYPE_II));
+        assertTrue(RadioReferencePlaylistActions.isSupported(
+            motorolaSite("Analog and APCO-25 Common Air Interface")));
+        assertFalse(RadioReferencePlaylistActions.isSupported(motorolaSite("APCO-25 Common Air Interface Exclusive")),
+            "Motorola control channel with APCO25 voice channels only");
+        assertFalse(RadioReferencePlaylistActions.isSupported(motorolaSite(null)), "voice type not known");
+        assertFalse(RadioReferencePlaylistActions.isSupported(site("OpenSky Standard", "Control")),
+            "OpenSky control channels aren't decoded");
         assertFalse(RadioReferencePlaylistActions.isSupported(site("Project 25 Phase I", "", "")),
             "no control channel listed");
+        assertEquals(java.util.EnumSet.of(DecoderType.TETRA),
+            RadioReferencePlaylistActions.getSiteDecoderTypes(site("TETRA Standard", "Control")));
+        assertTrue(RadioReferencePlaylistActions.isSupported(site("TETRA Standard", "Control")));
     }
 
     @Test
@@ -112,8 +133,8 @@ public class RadioReferencePlaylistActionsTest
         assertEquals(List.of(851_000_000L, 851_250_000L, 851_500_000L),
             RadioReferencePlaylistActions.getSiteFrequencies(ltr));
 
-        assertEquals("Motorola Type II Smartnet isn't supported",
-            RadioReferencePlaylistActions.getUnsupportedReason(site("Motorola Type II Smartnet", "Control")));
+        assertEquals("OpenSky Standard isn't supported",
+            RadioReferencePlaylistActions.getUnsupportedReason(site("OpenSky Standard", "Control")));
         assertEquals("Radio Reference lists no control channel",
             RadioReferencePlaylistActions.getUnsupportedReason(site("Project 25 Phase I", "", "")));
     }
@@ -194,8 +215,59 @@ public class RadioReferencePlaylistActionsTest
             null, null, null, null);
         FrequencyCandidate dstar = new FrequencyCandidate(145_000_000, "Ham", null, "D-STAR", null, null, false, "x",
             null, null, null, null);
+        FrequencyCandidate telemetry = new FrequencyCandidate(154_000_000, "Data", null, "TELM", null, null, false, "x",
+            null, null, null, null);
         assertEquals(DecoderType.NBFM, RadioReferencePlaylistActions.getDecoderType(fmn));
-        assertNull(RadioReferencePlaylistActions.getDecoderType(dstar));
+        assertEquals(DecoderType.DSTAR, RadioReferencePlaylistActions.getDecoderType(dstar));
+        assertNull(RadioReferencePlaylistActions.getDecoderType(telemetry));
+        FrequencyCandidate tetra = new FrequencyCandidate(411_887_500, "Transit", null, "TETRA", null, null, false,
+            "x", null, null, null, null);
+        assertEquals(DecoderType.TETRA, RadioReferencePlaylistActions.getDecoderType(tetra));
+    }
+
+    @Test
+    void tetraSystem()
+    {
+        Type type = new Type();
+        type.setTypeId(1);
+        type.setName("TETRA");
+        Flavor flavor = new Flavor();
+        flavor.setFlavorId(2);
+        flavor.setName("Standard");
+        Voice voice = new Voice();
+        voice.setVoiceId(3);
+        voice.setName("Digital");
+        RadioReferenceDecoder decoder = new RadioReferenceDecoder(null, Map.of(1, type), Map.of(2, flavor),
+            Map.of(3, voice), Map.of());
+
+        io.github.dsheirer.rrapi.type.System system = new io.github.dsheirer.rrapi.type.System();
+        system.setSystemId(7);
+        system.setName("Transit TETRA");
+        system.setTypeId(1);
+        system.setFlavorId(2);
+        system.setVoiceId(3);
+
+        assertTrue(decoder.hasSupportedProtocol(system));
+        assertEquals(io.github.dsheirer.protocol.Protocol.TETRA, decoder.getProtocol(system));
+
+        io.github.dsheirer.rrapi.type.Talkgroup talkgroup = new io.github.dsheirer.rrapi.type.Talkgroup();
+        talkgroup.setDecimalValue(1001);
+        talkgroup.setAlphaTag("Dispatch");
+        assertTrue(decoder.getIdentifier(talkgroup, system) instanceof
+            io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier);
+        assertEquals(io.github.dsheirer.protocol.Protocol.TETRA,
+            decoder.getTalkgroupAliasId(talkgroup, system).getProtocol());
+        assertEquals(1001, decoder.getTalkgroupAliasId(talkgroup, system).getValue());
+
+        Site site = new Site();
+        site.setSiteNumber(1);
+        site.setDescription("Downtown");
+        site.setSiteFrequencies(List.of(frequency(411.8875, "d"), frequency(412.1375, "")));
+
+        Channel channel = RadioReferenceChannelFactory.trunkedSite(decoder, system, new SystemInformation(), site);
+        assertEquals(DecoderType.TETRA, channel.getDecodeConfiguration().getDecoderType());
+        assertEquals(List.of(411_887_500L),
+            RadioReferencePlaylistActions.getFrequencies(channel.getSourceConfiguration()));
     }
 
     @Test
@@ -254,7 +326,51 @@ public class RadioReferencePlaylistActionsTest
         RadioReferenceDecoder motorolaDecoder = new RadioReferenceDecoder(null, Map.of(1, motorola),
             Map.of(2, phase2), Map.of(3, voice), Map.of());
         assertNull(RadioReferenceChannelFactory.trunkedSite(motorolaDecoder, system, new SystemInformation(), site),
-            "Motorola Type II control channel");
+            "Motorola Type II control channel with APCO25 voice channels");
+    }
+
+    @Test
+    void motorolaTypeIIAnalogSiteChannel()
+    {
+        Type motorola = new Type();
+        motorola.setTypeId(1);
+        motorola.setName("Motorola");
+        Flavor smartnet = new Flavor();
+        smartnet.setFlavorId(2);
+        smartnet.setName("Type II Smartnet");
+        Voice analog = new Voice();
+        analog.setVoiceId(3);
+        analog.setName("Analog");
+        RadioReferenceDecoder decoder = new RadioReferenceDecoder(null, Map.of(1, motorola), Map.of(2, smartnet),
+            Map.of(3, analog), Map.of());
+
+        io.github.dsheirer.rrapi.type.System system = new io.github.dsheirer.rrapi.type.System();
+        system.setSystemId(43);
+        system.setName("Analog Smartnet");
+        system.setTypeId(1);
+        system.setFlavorId(2);
+        system.setVoiceId(3);
+
+        Site site = new Site();
+        site.setSiteNumber(1);
+        site.setDescription("Simulcast");
+        site.setSiteFrequencies(List.of(frequency(856.7125, ""), frequency(854.5625, "d"), frequency(855.2125, "a")));
+
+        Channel channel = RadioReferenceChannelFactory.trunkedSite(decoder, system, new SystemInformation(), site);
+
+        assertEquals(DecoderType.MOTOROLA_TYPE_II, channel.getDecodeConfiguration().getDecoderType());
+        assertEquals(List.of(854_562_500L, 855_212_500L),
+            RadioReferencePlaylistActions.getFrequencies(channel.getSourceConfiguration()), "control, then alternate");
+
+        Voice mixed = new Voice();
+        mixed.setVoiceId(3);
+        mixed.setName("Analog and APCO-25 Common Air Interface");
+        RadioReferenceDecoder mixedDecoder = new RadioReferenceDecoder(null, Map.of(1, motorola), Map.of(2, smartnet),
+            Map.of(3, mixed), Map.of());
+        Channel mixedChannel = RadioReferenceChannelFactory.trunkedSite(mixedDecoder, system, new SystemInformation(),
+            site);
+        assertEquals(DecoderType.MOTOROLA_TYPE_II, mixedChannel.getDecodeConfiguration().getDecoderType(),
+            "analog calls of a mixed analog and APCO25 system are followed");
     }
 
     private static SiteFrequency frequency(double megahertz, String use)

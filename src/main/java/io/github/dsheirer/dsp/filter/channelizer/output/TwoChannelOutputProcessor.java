@@ -71,7 +71,7 @@ public class TwoChannelOutputProcessor extends ChannelOutputProcessor
     @Override
     public void setFrequencyOffset(long frequencyOffset)
     {
-        enqueueUpdate(() -> mMixerAssembler.getMixer().setFrequency(frequencyOffset));
+        enqueueUpdate(() -> mMixerAssembler.setFrequency(frequencyOffset));
     }
 
     @Override

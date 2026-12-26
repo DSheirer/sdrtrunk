@@ -20,8 +20,10 @@ package io.github.dsheirer.alias;
 
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.alias.id.AliasID;
+import io.github.dsheirer.alias.id.ITetraNetworkAlias;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.alias.id.dcs.Dcs;
+import io.github.dsheirer.alias.id.callsign.Callsign;
 import io.github.dsheirer.alias.id.esn.Esn;
 import io.github.dsheirer.alias.id.priority.Priority;
 import io.github.dsheirer.alias.id.radio.P25FullyQualifiedRadio;
@@ -29,10 +31,12 @@ import io.github.dsheirer.alias.id.radio.Radio;
 import io.github.dsheirer.alias.id.radio.RadioRange;
 import io.github.dsheirer.alias.id.status.UnitStatusID;
 import io.github.dsheirer.alias.id.status.UserStatusID;
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.P25FullyQualifiedTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.alias.id.tone.TonesID;
+import io.github.dsheirer.identifier.ITimeslotDependentIdentifier;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.dcs.DCSIdentifier;
@@ -48,6 +52,8 @@ import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.identifier.tone.ToneIdentifier;
 import io.github.dsheirer.identifier.tone.ToneSequence;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraRadioIdentifier;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -75,6 +81,7 @@ public class AliasList
     private Map<Protocol,RadioAliasList> mRadioProtocolMap = new EnumMap<>(Protocol.class);
     private Map<DCSCode,Alias> mDCSCodeAliasMap = new EnumMap<>(DCSCode.class);
     private Map<String,Alias> mESNMap = new HashMap<>();
+    private Map<String,Alias> mCallsignMap = new HashMap<>();
     private Map<Integer,Alias> mUnitStatusMap = new HashMap<>();
     private Map<Integer,Alias> mUserStatusMap = new HashMap<>();
     private Map<ToneSequence,Alias> mToneSequenceMap = new HashMap<>();
@@ -134,6 +141,8 @@ public class AliasList
                 switch(id.getType())
                 {
                     case TALKGROUP:
+                    case DMR_TIMESLOT_TALKGROUP:
+                    case TETRA_TALKGROUP:
                     case NXDN_TYPE_D_TALKGROUP:
                         Talkgroup talkgroup = (Talkgroup)id;
 
@@ -189,6 +198,7 @@ public class AliasList
                         break;
                     case RADIO_ID:
                     case NXDN_TYPE_D_RADIO_ID:
+                    case TETRA_RADIO_ID:
                         Radio radio = (Radio)id;
 
                         RadioAliasList radioAliasList = mRadioProtocolMap.get(radio.getProtocol());
@@ -219,6 +229,14 @@ public class AliasList
                         if(id instanceof Dcs dcs)
                         {
                             mDCSCodeAliasMap.put(dcs.getDCSCode(), alias);
+                        }
+                        break;
+                    case CALLSIGN:
+                        String callsign = ((Callsign)id).getNormalizedCallsign();
+
+                        if(callsign != null)
+                        {
+                            mCallsignMap.put(callsign, alias);
                         }
                         break;
                     case ESN:
@@ -315,6 +333,7 @@ public class AliasList
 
         Collection<Alias> collection = Collections.singleton(alias);
         mESNMap.values().removeAll(collection);
+        mCallsignMap.values().removeAll(collection);
         mUnitStatusMap.values().removeAll(collection);
         mUserStatusMap.values().removeAll(collection);
         mToneSequenceMap.values().removeAll(collection);
@@ -345,6 +364,15 @@ public class AliasList
         }
 
         overlapAliases.stream().forEach(alias -> addAlias(alias));
+    }
+
+    /**
+     * Lookup alias by callsign, without regard to case.
+     */
+    public Alias getCallsignAlias(String callsign)
+    {
+        String normalized = Callsign.normalize(callsign);
+        return normalized != null ? mCallsignMap.get(normalized) : null;
     }
 
     /**
@@ -471,11 +499,23 @@ public class AliasList
                 case RADIO:
                     RadioIdentifier radio = (RadioIdentifier)identifier;
 
+                    //A pseudo identity is a random temporary address that could match an unrelated radio's alias
+                    if(radio.isPseudo())
+                    {
+                        return Collections.emptyList();
+                    }
+
                     RadioAliasList radioAliasList = mRadioProtocolMap.get(identifier.getProtocol());
 
                     if(radioAliasList != null)
                     {
                         return toList(radioAliasList.getAlias(radio));
+                    }
+                    break;
+                case CALLSIGN:
+                    if(identifier.getValue() instanceof String callsign)
+                    {
+                        return toList(getCallsignAlias(callsign));
                     }
                     break;
                 case ESN:
@@ -528,6 +568,49 @@ public class AliasList
         }
 
         return Collections.emptyList();
+    }
+
+    /**
+     * Alias for a talkgroup that is identified by its stored values instead of an identifier instance, for example a
+     * talkgroup from the call database.
+     * @param protocol of the talkgroup
+     * @param value of the talkgroup
+     * @param fullyQualifiedAddress (wacn.system.id) of a fully qualified talkgroup, or null
+     * @return alias or null
+     */
+    public Alias getTalkgroupAlias(Protocol protocol, int value, String fullyQualifiedAddress)
+    {
+        return getTalkgroupAlias(protocol, value, fullyQualifiedAddress, 0);
+    }
+
+    /**
+     * Alias for a talkgroup that is identified by its stored values instead of an identifier instance, for example a
+     * talkgroup from the call database.
+     * @param protocol of the talkgroup
+     * @param value of the talkgroup
+     * @param fullyQualifiedAddress (wacn.system.id) of a fully qualified talkgroup, or null
+     * @param timeslot of the call (DMR), or 0: an alias limited to that timeslot takes precedence over an alias for any
+     * timeslot.
+     * @return alias or null
+     */
+    public Alias getTalkgroupAlias(Protocol protocol, int value, String fullyQualifiedAddress, int timeslot)
+    {
+        TalkgroupAliasList talkgroupAliasList = protocol != null ? mTalkgroupProtocolMap.get(protocol) : null;
+        return talkgroupAliasList != null ? talkgroupAliasList.getAlias(value, fullyQualifiedAddress, timeslot) : null;
+    }
+
+    /**
+     * Alias for a radio that is identified by its stored values instead of an identifier instance, for example a
+     * radio from the call database.
+     * @param protocol of the radio
+     * @param value of the radio
+     * @param fullyQualifiedAddress (wacn.system.id) of a fully qualified radio, or null
+     * @return alias or null
+     */
+    public Alias getRadioAlias(Protocol protocol, int value, String fullyQualifiedAddress)
+    {
+        RadioAliasList radioAliasList = protocol != null ? mRadioProtocolMap.get(protocol) : null;
+        return radioAliasList != null ? radioAliasList.getAlias(value, fullyQualifiedAddress) : null;
     }
 
     private static List<Alias> toList(Alias alias)
@@ -659,6 +742,8 @@ public class AliasList
     {
         private Map<String,Alias> mFullyQualifiedTalkgroupAliasMap = new HashMap<>();
         private Map<Integer,Alias> mTalkgroupAliasMap = new TreeMap<>();
+        //Talkgroup aliases limited to one timeslot (DMR), by timeslot, then talkgroup value
+        private Map<Integer,Map<Integer,Alias>> mTimeslotTalkgroupAliasMap = new HashMap<>();
         private Map<TalkgroupRange, Alias> mTalkgroupRangeAliasMap = new HashMap<>();
 
         public TalkgroupAliasList()
@@ -670,11 +755,69 @@ public class AliasList
             //Attempt to do a fully qualified identifier match only
             if(identifier instanceof FullyQualifiedTalkgroupIdentifier fqti)
             {
-                return mFullyQualifiedTalkgroupAliasMap.get(fqti.getFullyQualifiedTalkgroupAddress());
+                return getAlias(fqti.getValue(), fqti.getFullyQualifiedTalkgroupAddress());
+            }
+
+            //Match a TETRA network specific alias first
+            if(identifier instanceof TetraTalkgroupIdentifier tetra && tetra.isFullyQualified())
+            {
+                Alias alias = mFullyQualifiedTalkgroupAliasMap.get(tetra.getMcc() + "." + tetra.getMnc() + "." +
+                    tetra.getValue());
+
+                if(alias != null)
+                {
+                    return alias;
+                }
+            }
+
+            int timeslot = identifier instanceof ITimeslotDependentIdentifier timeslotIdentifier ?
+                timeslotIdentifier.getTimeslot() : 0;
+            return getAlias(identifier.getValue(), null, timeslot);
+        }
+
+        /**
+         * Alias for a talkgroup value, or for a fully qualified talkgroup address.
+         * @param value of the talkgroup
+         * @param fullyQualifiedAddress (wacn.system.id) for a fully qualified talkgroup, which is matched exclusively,
+         * or null.
+         */
+        public Alias getAlias(int value, String fullyQualifiedAddress)
+        {
+            return getAlias(value, fullyQualifiedAddress, 0);
+        }
+
+        /**
+         * Alias for a talkgroup value, or for a fully qualified talkgroup address.
+         * @param value of the talkgroup
+         * @param fullyQualifiedAddress (wacn.system.id) for a fully qualified talkgroup, which is matched exclusively,
+         * or null.
+         * @param timeslot the talkgroup was used on (DMR), or 0: an alias limited to that timeslot takes precedence
+         * over an alias for any timeslot.
+         */
+        public Alias getAlias(int value, String fullyQualifiedAddress, int timeslot)
+        {
+            if(fullyQualifiedAddress != null)
+            {
+                return mFullyQualifiedTalkgroupAliasMap.get(fullyQualifiedAddress);
             }
 
             //Attempt to match the talkgroup value
-            int value = identifier.getValue();
+
+            //An alias limited to the talkgroup's timeslot takes precedence over an alias for any timeslot
+            if(timeslot > 0)
+            {
+                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.get(timeslot);
+
+                if(timeslotMap != null)
+                {
+                    Alias timeslotAlias = timeslotMap.get(value);
+
+                    if(timeslotAlias != null)
+                    {
+                        return timeslotAlias;
+                    }
+                }
+            }
 
             Alias mapValue = mTalkgroupAliasMap.get(value);
             if (mapValue != null)
@@ -696,7 +839,20 @@ public class AliasList
 
         public void add(Talkgroup talkgroup, Alias alias)
         {
-            if(talkgroup instanceof P25FullyQualifiedTalkgroup fqt)
+            if(talkgroup instanceof ITetraNetworkAlias tetra && tetra.isNetworkSpecific())
+            {
+                Alias existing = mFullyQualifiedTalkgroupAliasMap.get(tetra.getHashKey());
+
+                if(existing != null && !existing.equals(alias))
+                {
+                    talkgroup.setOverlap(true);
+                }
+                else
+                {
+                    mFullyQualifiedTalkgroupAliasMap.put(tetra.getHashKey(), alias);
+                }
+            }
+            else if(talkgroup instanceof P25FullyQualifiedTalkgroup fqt)
             {
                 //Detect collisions
                 if(mFullyQualifiedTalkgroupAliasMap.containsKey(fqt.getHashKey()))
@@ -722,6 +878,31 @@ public class AliasList
                     mFullyQualifiedTalkgroupAliasMap.put(fqt.getHashKey(), alias);
                 }
             }
+            else if(talkgroup instanceof DMRTimeslotTalkgroup timeslotTalkgroup)
+            {
+                Map<Integer,Alias> timeslotMap = mTimeslotTalkgroupAliasMap.computeIfAbsent(timeslotTalkgroup.getTimeslot(),
+                    timeslot -> new TreeMap<>());
+
+                //Detect talkgroup collisions within the timeslot and set overlap flag for both
+                Alias existing = timeslotMap.get(talkgroup.getValue());
+
+                if(existing != null && !existing.equals(alias))
+                {
+                    talkgroup.setOverlap(true);
+
+                    for(AliasID aliasID: existing.getAliasIdentifiers())
+                    {
+                        if(aliasID instanceof DMRTimeslotTalkgroup existingTalkgroup &&
+                            existingTalkgroup.getValue() == timeslotTalkgroup.getValue() &&
+                            existingTalkgroup.getTimeslot() == timeslotTalkgroup.getTimeslot())
+                        {
+                            aliasID.setOverlap(true);
+                        }
+                    }
+                }
+
+                timeslotMap.put(talkgroup.getValue(), alias);
+            }
             else
             {
                 //Detect talkgroup collisions and set overlap flag for both
@@ -735,7 +916,8 @@ public class AliasList
 
                         for(AliasID aliasID: existing.getAliasIdentifiers())
                         {
-                            if(aliasID instanceof Talkgroup && ((Talkgroup)aliasID).getValue() == talkgroup.getValue())
+                            if(aliasID instanceof Talkgroup && ((Talkgroup)aliasID).getValue() == talkgroup.getValue() &&
+                                !(aliasID instanceof DMRTimeslotTalkgroup))
                             {
                                 aliasID.setOverlap(true);
                             }
@@ -767,7 +949,9 @@ public class AliasList
          */
         public void remove(Alias alias)
         {
+            mFullyQualifiedTalkgroupAliasMap.values().removeAll(Collections.singleton(alias));
             mTalkgroupAliasMap.values().removeAll(Collections.singleton(alias));
+            mTimeslotTalkgroupAliasMap.values().forEach(map -> map.values().removeAll(Collections.singleton(alias)));
             mTalkgroupRangeAliasMap.values().removeAll(Collections.singleton(alias));
         }
     }
@@ -790,11 +974,38 @@ public class AliasList
             //Match fully qualified identifier only.
             if(identifier instanceof FullyQualifiedRadioIdentifier fqri)
             {
-                return mFullyQualifiedRadioAliasMap.get(fqri.getFullyQualifiedRadioAddress());
+                return getAlias(fqri.getValue(), fqri.getFullyQualifiedRadioAddress());
+            }
+
+            //Match a TETRA network specific alias first
+            if(identifier instanceof TetraRadioIdentifier tetra && tetra.isFullyQualified())
+            {
+                Alias alias = mFullyQualifiedRadioAliasMap.get(tetra.getMcc() + "." + tetra.getMnc() + "." +
+                    tetra.getValue());
+
+                if(alias != null)
+                {
+                    return alias;
+                }
+            }
+
+            return getAlias(identifier.getValue(), null);
+        }
+
+        /**
+         * Alias for a radio value, or for a fully qualified radio address.
+         * @param value of the radio
+         * @param fullyQualifiedAddress (wacn.system.id) for a fully qualified radio, which is matched exclusively, or
+         * null.
+         */
+        public Alias getAlias(int value, String fullyQualifiedAddress)
+        {
+            if(fullyQualifiedAddress != null)
+            {
+                return mFullyQualifiedRadioAliasMap.get(fullyQualifiedAddress);
             }
 
             //Attempt to match against the radio identifier
-            int value = identifier.getValue();
 
             Alias mapValue = mRadioAliasMap.get(value);
             if(mapValue != null)
@@ -816,7 +1027,20 @@ public class AliasList
 
         public void add(Radio radio, Alias alias)
         {
-            if(radio instanceof P25FullyQualifiedRadio fqr)
+            if(radio instanceof ITetraNetworkAlias tetra && tetra.isNetworkSpecific())
+            {
+                Alias existing = mFullyQualifiedRadioAliasMap.get(tetra.getHashKey());
+
+                if(existing != null && !existing.equals(alias))
+                {
+                    radio.setOverlap(true);
+                }
+                else
+                {
+                    mFullyQualifiedRadioAliasMap.put(tetra.getHashKey(), alias);
+                }
+            }
+            else if(radio instanceof P25FullyQualifiedRadio fqr)
             {
                 //Detect collisions
                 if(mFullyQualifiedRadioAliasMap.containsKey(fqr.getHashKey()))
@@ -887,6 +1111,7 @@ public class AliasList
          */
         public void remove(Alias alias)
         {
+            mFullyQualifiedRadioAliasMap.values().removeAll(Collections.singleton(alias));
             mRadioAliasMap.values().removeAll(Collections.singleton(alias));
             mRadioRangeAliasMap.values().removeAll(Collections.singleton(alias));
         }

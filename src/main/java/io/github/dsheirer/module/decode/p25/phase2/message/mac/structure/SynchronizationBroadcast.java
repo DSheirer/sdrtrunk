@@ -82,7 +82,7 @@ public class SynchronizationBroadcast extends MacStructure
         sb.append(" LEAP-SECOND CORRECTION:").append(getLeapSecondCorrection()).append("mS");
         if(isMicroslotsLockedToMinuteRollover())
         {
-            sb.append(" MICROSLOT-MINUTE ROLLOVER:SLOW");
+            sb.append(" MICROSLOT-MINUTE ROLLOVER:LOCKED");
         }
         else
         {
@@ -150,7 +150,7 @@ public class SynchronizationBroadcast extends MacStructure
      */
     public boolean isValidLocalTimeOffset()
     {
-        return !getMessage().get(VL_LOCAL_TIME_OFFSET_VALID_FLAG + getOffset());
+        return getMessage().get(VL_LOCAL_TIME_OFFSET_VALID_FLAG + getOffset());
     }
 
     /**

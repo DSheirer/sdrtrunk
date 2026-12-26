@@ -79,6 +79,7 @@ public class HackRFTunerEditor extends TunerEditor<HackRFTuner,HackRFTunerConfig
         gain.addRow("LNA", getLnaGainCombo());
         gain.addRow("VGA", getVgaGainCombo());
         gain.addControl(getAmplifierCheckBox());
+        addOptimizeGainRow(gain);
 
         TunerSection options = addSection("Options");
         options.addControl(getBiasTCheckBox());
@@ -261,6 +262,17 @@ public class HackRFTunerEditor extends TunerEditor<HackRFTuner,HackRFTunerConfig
     private static void appendInfo(StringBuilder sb, String label, String value)
     {
         sb.append("<b>").append(label).append(": </b>").append(value != null ? value : "Unknown").append("<br>");
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            getConfiguration().setLNAGain(getTuner().getController().getLNAGain());
+            getConfiguration().setVGAGain(getTuner().getController().getVGAGain());
+            saveConfiguration();
+        }
     }
 
     @Override

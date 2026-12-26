@@ -35,14 +35,25 @@ public enum RadioFormat
         "<html>APCO25 valid range is 0 to 16,777,215"),
     DMR("********", 0, 0xFFFFFF, "0 to 16,777,215",
         "<html>DMR unit id valid range is 0 to 16,777,215"),
+    EDACS("*******", 1, 0xFFFFF, "1 to 1,048,575",
+        "<html>EDACS radio id valid range is 1 to 1,048,575"),
     FLEX("**********", 1, Integer.MAX_VALUE, "1 to 2,147,483,647",
         "<html>FLEX capcode valid range is 1 to 2,147,483,647", Labels.CAPCODE),
     MDC1200("*****", 1, 0xFFFF, "1 to 65,535", "MDC-1200 valid range is 1 to 65,535"),
+    MOTOROLA_TYPE_II("*****", 0, 0xFFFF, "0 to 65,535",
+        "<html>Motorola Type II radio id valid range is 0 to 65,535"),
     NXDN("*****", 1, 0xFFFF, "1 to 65,535", "NXDN valid range is 1 to 65,535"),
+    OPENSKY("*******", 1, 9999999, "1 to 9,999,999",
+        "<html>OpenSky radio id valid range is 1 to 9,999,999.  This is the last seven digits of the<br>unit ID " +
+        "(ie. 2000376 for unit 214-200-0376)"),
     PASSPORT("********", 0, 0x7FFFFF, "0 to 8,388,607",
         "<html>PASSPORT valid range is 0 to 8,388,607"),
     POCSAG("*******", 0, 0x1FFFFF, "0 to 2,097,151",
         "<html>POCSAG capcode valid range is 0 to 2,097,151", Labels.CAPCODE),
+    TETRA("********", 0, 0xFFFFFF, "0 to 16,777,215",
+        "<html>TETRA ISSI valid range is 0 to 16,777,215"),
+    TETRAPOL("*********", 0, 999999999, "0 to 999,999,999",
+        "<html>TETRAPOL RFSI address (RRR-F-SS-III) valid range is 0 to 999,999,999"),
     UNKNOWN("********", 1, 0xFFFFFF, "1 to 16,777,215",
         "<html>Unknown protocol valid value range is 1-16,777,215");
 
@@ -143,16 +154,26 @@ public enum RadioFormat
                 return APCO25;
             case DMR:
                 return DMR;
+            case EDACS:
+                return EDACS;
             case FLEX:
                 return FLEX;
             case MDC1200:
                 return MDC1200;
+            case MOTOROLA_TYPE_II:
+                return MOTOROLA_TYPE_II;
             case NXDN:
                 return NXDN;
+            case OPENSKY:
+                return OPENSKY;
             case PASSPORT:
                 return PASSPORT;
             case POCSAG:
                 return POCSAG;
+            case TETRA:
+                return TETRA;
+            case TETRAPOL:
+                return TETRAPOL;
             default:
                 return UNKNOWN;
         }

@@ -19,12 +19,19 @@
 
 package io.github.dsheirer.module.decode.traffic;
 
+import io.github.dsheirer.alias.Alias;
+import io.github.dsheirer.alias.AliasList;
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.patch.PatchGroup;
+import io.github.dsheirer.identifier.patch.PatchGroupIdentifier;
+import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.identifier.alias.TalkerAliasManager;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
 import io.github.dsheirer.source.config.SourceConfiguration;
+import java.util.List;
 
 /**
  * Traffic Channel Manager base class
@@ -32,6 +39,7 @@ import io.github.dsheirer.source.config.SourceConfiguration;
 public abstract class TrafficChannelManager extends Module
 {
     private long mCurrentControlFrequency;
+    private AliasList mAliasList;
 
     /**
      * Constructs an instance.
@@ -47,6 +55,58 @@ public abstract class TrafficChannelManager extends Module
     public TalkerAliasManager getTalkerAliasManager()
     {
         return null;
+    }
+
+    /**
+     * Sets the alias list for the channel, used to identify talkgroups and radios with a Do Not Follow alias.
+     * @param aliasList for the channel, or null
+     */
+    public void setAliasList(AliasList aliasList)
+    {
+        mAliasList = aliasList;
+    }
+
+    /**
+     * Indicates if a channel grant to the identifier should not be followed, because the identifier's alias is set to
+     * Do Not Follow.  A patch group is followed when the patch group or any of its patched talkgroups is followed.  An
+     * identifier with no alias is followed.
+     * @param to identifier of the channel grant
+     * @return true if a traffic channel should not be allocated for the grant
+     */
+    protected boolean isDoNotFollow(Identifier to)
+    {
+        if(mAliasList == null || to == null)
+        {
+            return false;
+        }
+
+        if(to instanceof PatchGroupIdentifier patchGroupIdentifier)
+        {
+            PatchGroup patchGroup = patchGroupIdentifier.getValue();
+
+            if(patchGroup == null || isFollowed(patchGroup.getPatchGroup()))
+            {
+                return false;
+            }
+
+            for(TalkgroupIdentifier patchedTalkgroup: patchGroup.getPatchedTalkgroupIdentifiers())
+            {
+                if(isFollowed(patchedTalkgroup))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return !isFollowed(to);
+    }
+
+    private boolean isFollowed(Identifier identifier)
+    {
+        List<Alias> aliases = mAliasList.getAliases(identifier);
+        return aliases.isEmpty() || aliases.stream().noneMatch(Alias::isDoNotFollow);
     }
 
     /**

@@ -22,9 +22,10 @@ package io.github.dsheirer.module.decode.p25.phase1.message.lc.standard;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
-import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
+import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
+import io.github.dsheirer.module.decode.p25.identifier.telephone.APCO25TelephoneNumber;
 import io.github.dsheirer.module.decode.p25.phase1.message.lc.VoiceLinkControlMessage;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -68,13 +69,13 @@ public class LCTelephoneInterconnectVoiceChannelUser extends VoiceLinkControlMes
     }
 
     /**
-     * To/From radio identifier communicating with a landline
+     * Radio communicating with a landline: the Source/Target Address (TIA-102.AABF-D 7.3.6), so its role is ANY.
      */
     public Identifier getAddress()
     {
         if(mAddress == null)
         {
-            mAddress = APCO25Talkgroup.create(getInt(ADDRESS));
+            mAddress = APCO25RadioIdentifier.createAny(getInt(ADDRESS));
         }
 
         return mAddress;
@@ -88,7 +89,9 @@ public class LCTelephoneInterconnectVoiceChannelUser extends VoiceLinkControlMes
     {
         if(mIdentifiers == null)
         {
-            mIdentifiers = Collections.singletonList(getAddress());
+            mIdentifiers = new ArrayList<>();
+            mIdentifiers.add(getAddress());
+            mIdentifiers.add(APCO25TelephoneNumber.createInterconnectTo());
         }
 
         return mIdentifiers;

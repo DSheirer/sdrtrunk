@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
@@ -683,6 +684,11 @@ public class AliasConfigurationEditor extends SplitPane implements IAliasListRef
             streamColumn.setCellValueFactory(new PropertyValueFactory<>("streamable"));
             streamColumn.setCellFactory(new IconCell(FontAwesome.VOLUME_UP, Color.DARKBLUE));
 
+            TableColumn<Alias, Boolean> doNotFollowColumn = new TableColumn("Do Not Follow");
+            doNotFollowColumn.setCellValueFactory(param -> param.getValue() == null ? null :
+                Bindings.createBooleanBinding(param.getValue()::isDoNotFollow, param.getValue().aliasIds()).asObject());
+            doNotFollowColumn.setCellFactory(new IconCell(FontAwesome.CHECK, Color.DARKGREEN));
+
             TableColumn<Alias, Integer> idsColumn = new TableColumn("IDs");
             idsColumn.setCellValueFactory(new IdentifierCountCell());
 
@@ -718,7 +724,7 @@ public class AliasConfigurationEditor extends SplitPane implements IAliasListRef
 
 
             mAliasTableView.getColumns().addAll(nameColumn, groupColumn, colorColumn, iconColumn, priorityColumn,
-                    recordColumn, streamColumn, idsColumn, errorsColumn);
+                    recordColumn, streamColumn, doNotFollowColumn, idsColumn, errorsColumn);
 
             mAliasTableView.setPlaceholder(getPlaceholderLabel());
             mAliasTableView.setItems(getAliasSortedList());

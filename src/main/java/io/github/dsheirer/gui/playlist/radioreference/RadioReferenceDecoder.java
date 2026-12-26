@@ -22,6 +22,11 @@ package io.github.dsheirer.gui.playlist.radioreference;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
+import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSStandardTalkgroup;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -36,11 +41,15 @@ import io.github.dsheirer.identifier.talkgroup.UnknownTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.dmr.channel.TimeslotFrequency;
 import io.github.dsheirer.module.decode.dmr.identifier.DMRTalkgroup;
+import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
+import io.github.dsheirer.module.decode.moto.identifier.MotorolaTypeIITalkgroup;
+import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.module.decode.mpt1327.identifier.MPT1327Talkgroup;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.identifier.NXDNTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.passport.identifier.PassportTalkgroup;
+import io.github.dsheirer.module.decode.tetra.identifier.TetraTalkgroupIdentifier;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.identifier.talkgroup.LTRTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MPT1327TalkgroupFormatter;
@@ -67,6 +76,10 @@ import org.slf4j.LoggerFactory;
 public class RadioReferenceDecoder
 {
     private static final Logger mLog = LoggerFactory.getLogger(RadioReferenceDecoder.class);
+
+    //Downlink frequencies in MHz of the 900 MHz trunking band
+    private static final double NINE_HUNDRED_BAND_MINIMUM = 935.0;
+    private static final double NINE_HUNDRED_BAND_MAXIMUM = 941.0;
 
     private Settings mSettings;
     private Map<Integer,Flavor> mFlavorMap;
@@ -161,12 +174,20 @@ public class RadioReferenceDecoder
                 return APCO25Talkgroup.create(value);
             case DMR:
                 return DMRTalkgroup.create(value);
+            case EDACS:
+                Flavor flavor = getFlavor(system);
+                return flavor != null && !isExtendedAddressing(flavor.getName()) ? new EDACSStandardTalkgroup(value) :
+                    new EDACSTalkgroup(value);
             case LTR:
                 return LTRTalkgroup.create(value);
             case MPT1327:
                 return MPT1327Talkgroup.createTo(value);
+            case MOTOROLA_TYPE_II:
+                return new MotorolaTypeIITalkgroup(value);
             case NXDN:
                 return NXDNTalkgroupIdentifier.createTo(value);
+            case TETRA:
+                return TetraTalkgroupIdentifier.createTo(value);
             case PASSPORT:
                 return PassportTalkgroup.create(value);
             default:
@@ -314,6 +335,26 @@ public class RadioReferenceDecoder
     public boolean isLTR(System system)
     {
         return getType(system) != null && getType(system).getName().toLowerCase().contentEquals("ltr");
+    }
+
+    /**
+     * Indicates if the voice type is one that the Motorola Type II decoder follows: analog, or analog mixed with
+     * APCO25.  The decoder follows the analog calls of a mixed system and reports the APCO25 calls without
+     * decoding them.  A system that is exclusively APCO25 voice is handled as a hybrid system.
+     */
+    private static boolean isMotorolaTypeIIVoice(Voice voice)
+    {
+        return voice != null && isMotorolaTypeIIVoice(voice.getName());
+    }
+
+    /**
+     * Indicates if the voice type name is one that the Motorola Type II decoder follows.
+     * @param voiceName of the radio reference voice type, which can be null
+     */
+    static boolean isMotorolaTypeIIVoice(String voiceName)
+    {
+        return voiceName != null && (voiceName.contentEquals("Analog") || voiceName.contentEquals("Analog/FM") ||
+            voiceName.contentEquals("Analog and APCO-25 Common Air Interface"));
     }
 
     /**
@@ -489,8 +530,11 @@ public class RadioReferenceDecoder
             case "Project 25":
                 return Protocol.APCO25;
             case "Motorola":
-                if(voice.getName().contentEquals("Analog and APCO-25 Common Air Interface") ||
-                    voice.getName().contentEquals("APCO-25 Common Air Interface Exclusive"))
+                if(isMotorolaTypeIIVoice(voice))
+                {
+                    return Protocol.MOTOROLA_TYPE_II;
+                }
+                else if(voice.getName().contentEquals("APCO-25 Common Air Interface Exclusive"))
                 {
                     return Protocol.APCO25;
                 }
@@ -498,7 +542,14 @@ public class RadioReferenceDecoder
             case "NXDN":
                 return Protocol.NXDN;
             case "EDACS":
+                //EDACS SCAT is not supported
+                if(flavor == null || !isSupportedEDACS(flavor.getName()))
+                {
+                    break;
+                }
+                return Protocol.EDACS;
             case "TETRA":
+                return Protocol.TETRA;
             case "Midland CMS":
             case "OpenSky":
             case "iDEN":
@@ -565,8 +616,11 @@ public class RadioReferenceDecoder
                     }
                     break;
                 case "Motorola":
-                    if(voice.getName().contentEquals("Analog and APCO-25 Common Air Interface") ||
-                        voice.getName().contentEquals("APCO-25 Common Air Interface Exclusive"))
+                    if(isMotorolaTypeIIVoice(voice))
+                    {
+                        return DecoderType.MOTOROLA_TYPE_II;
+                    }
+                    else if(voice.getName().contentEquals("APCO-25 Common Air Interface Exclusive"))
                     {
                         return DecoderType.P25_PHASE1;
                     }
@@ -575,7 +629,14 @@ public class RadioReferenceDecoder
                     return DecoderType.NXDN;
 
                 case "EDACS":
+                    //EDACS SCAT is not supported
+                    if(flavor == null || !isSupportedEDACS(flavor.getName()))
+                    {
+                        break;
+                    }
+                    return DecoderType.EDACS;
                 case "TETRA":
+                    return DecoderType.TETRA;
                 case "Midland CMS":
                 case "OpenSky":
                 case "iDEN":
@@ -642,6 +703,64 @@ public class RadioReferenceDecoder
                 List<ChannelFrequency> channelMap = getChannelMap(systemInformation, site);
                 nxdn.setChannelMap(channelMap);
                 return nxdn;
+            case EDACS:
+                //The RadioReference site frequencies carry the logical channel number (LCN) of each frequency
+                DecodeConfigEDACS edacs = new DecodeConfigEDACS();
+
+                //EDACS Security Key (ESK) can't be detected from the control channel, and without the setting the
+                //messages of an ESK system are decoded as other messages.  The system flavor says if it is used.
+                Flavor edacsFlavor = getFlavor(systemInformation);
+                edacs.setEsk(edacsFlavor != null && isEsk(edacsFlavor.getName()));
+
+                //The addressing and the control channel rate can't be detected either
+                if(edacsFlavor != null)
+                {
+                    edacs.setAddressing(isExtendedAddressing(edacsFlavor.getName()) ? Addressing.EXTENDED :
+                        Addressing.STANDARD);
+                    edacs.setSignalRate(isNarrowband(edacsFlavor.getName()) ? SignalRate.NARROWBAND :
+                        SignalRate.WIDEBAND);
+                }
+
+                if(site != null)
+                {
+                    int maximumLcn = 0;
+
+                    for(SiteFrequency siteFrequency : site.getSiteFrequencies())
+                    {
+                        maximumLcn = Math.max(maximumLcn, siteFrequency.getLogicalChannelNumber());
+                    }
+
+                    if(maximumLcn > 0)
+                    {
+                        long[] lcnFrequencies = new long[maximumLcn];
+
+                        for(SiteFrequency siteFrequency : site.getSiteFrequencies())
+                        {
+                            int lcn = siteFrequency.getLogicalChannelNumber();
+
+                            if(lcn > 0)
+                            {
+                                lcnFrequencies[lcn - 1] = siteFrequency.getFrequencyHz();
+                            }
+                        }
+
+                        StringBuilder sb = new StringBuilder();
+
+                        for(int x = 0; x < maximumLcn; x++)
+                        {
+                            if(x > 0)
+                            {
+                                sb.append(",");
+                            }
+
+                            sb.append(lcnFrequencies[x]);
+                        }
+
+                        edacs.setLcnFrequencies(sb.toString());
+                    }
+                }
+
+                return edacs;
             case P25_PHASE1:
                 DecodeConfiguration p1config = DecoderFactory.getDecodeConfiguration(decoderType);
 
@@ -705,8 +824,107 @@ public class RadioReferenceDecoder
 
                 config.setScrambleParameters(new ScrambleParameters(wacn, system, nac));
                 return config;
+            case MOTOROLA_TYPE_II:
+                DecodeConfigMotorolaTypeII typeII = new DecodeConfigMotorolaTypeII();
+                typeII.setBandplanType(getMotorolaTypeIIBandplanType(site));
+                return typeII;
             default:
                 return DecoderFactory.getDecodeConfiguration(decoderType);
         }
+    }
+
+    /**
+     * Sets the site number of a Motorola Type II channel configuration from the radio reference site, so that the
+     * calls of another site that is received on the same control channel frequency are not followed.
+     * @param config to update, which is changed only when it is a Motorola Type II configuration
+     * @param site from radio reference
+     * @param importSite true to set the site number, false to leave it at any site
+     */
+    public static void setMotorolaTypeIISite(DecodeConfiguration config, Site site, boolean importSite)
+    {
+        if(importSite && site != null && config instanceof DecodeConfigMotorolaTypeII typeII)
+        {
+            typeII.setSite(site.getSiteNumber());
+        }
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is one that the EDACS decoder supports: Standard,
+     * Networked, Narrowband or Extended Addressing (EA).  EDACS SCAT is not supported.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for a supported system
+     */
+    public static boolean isSupportedEDACS(String name)
+    {
+        if(name == null)
+        {
+            return false;
+        }
+
+        String lower = name.toLowerCase();
+        return !lower.contains("scat") && (isExtendedAddressing(name) || isNarrowband(name) ||
+            lower.contains("standard") || lower.contains("networked"));
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for a system with 4800 baud control channels.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for a narrowband system
+     */
+    public static boolean isNarrowband(String name)
+    {
+        return name != null && name.toLowerCase().contains("narrowband");
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for an Extended Addressing (EA) system.  EDACS
+     * Standard and Networked systems use other control channel messages.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an Extended Addressing system
+     */
+    public static boolean isExtendedAddressing(String name)
+    {
+        if(name == null)
+        {
+            return false;
+        }
+
+        String lower = name.toLowerCase();
+        return lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*");
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for a system that uses EDACS Security Key (ESK),
+     * for example Extended Addressing w/ESK.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an ESK system
+     */
+    public static boolean isEsk(String name)
+    {
+        return name != null && name.toLowerCase().matches(".*\\besk\\b.*");
+    }
+
+    /**
+     * Selects the Motorola Type II band plan from the frequencies of the site.  A site in the 800 MHz band gets the
+     * rebanded plan: radio reference does not indicate which of the 800 MHz plans a system uses, and the user can
+     * change it in the channel editor.
+     * @param site with frequencies
+     * @return band plan type
+     */
+    static BandplanType getMotorolaTypeIIBandplanType(Site site)
+    {
+        if(site != null && site.getSiteFrequencies() != null)
+        {
+            for(SiteFrequency siteFrequency : site.getSiteFrequencies())
+            {
+                if(NINE_HUNDRED_BAND_MINIMUM <= siteFrequency.getFrequency() &&
+                    siteFrequency.getFrequency() <= NINE_HUNDRED_BAND_MAXIMUM)
+                {
+                    return BandplanType.NINE_HUNDRED;
+                }
+            }
+        }
+
+        return BandplanType.EIGHT_HUNDRED_REBANDED;
     }
 }

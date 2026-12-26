@@ -21,6 +21,7 @@ package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.audio.AudioSegment;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.event.DecodeEventSnapshot;
@@ -40,6 +41,7 @@ public class MessagePackage
     private AudioSegment mAudioSegment;
     private int mBitCounter;
     private int mElapsed;
+    private State mChannelState;
 
     /**
      * Constructs an instance
@@ -75,6 +77,20 @@ public class MessagePackage
     public IMessage getMessage()
     {
         return mMessage;
+    }
+
+    /**
+     * Channel state of the message's timeslot after the message was processed, as the Now Playing view shows it
+     * @return state or null when the viewer doesn't track channel state
+     */
+    public State getChannelState()
+    {
+        return mChannelState;
+    }
+
+    public void setChannelState(State state)
+    {
+        mChannelState = state;
     }
 
     /**

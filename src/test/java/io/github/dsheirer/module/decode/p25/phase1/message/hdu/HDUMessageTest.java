@@ -34,6 +34,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -177,6 +178,103 @@ public class HDUMessageTest
         }
 
         assertFields(getHDU(words), "nine words with four parity bit errors");
+    }
+
+    /**
+     * Four errors in the hex bits of a Golay word, which Golay(18,6,8) detects but can't correct.  Fifteen such words
+     * are more hex bit errors than the errors-only decoder corrects (8), and within the erasure capability with one
+     * parity symbol to spare (15 <= 16 - 1).
+     */
+    @Test
+    public void correctsFifteenDetectedWordsAsErasures()
+    {
+        for(int first = 0; first <= 21; first++)
+        {
+            int[] words = getGolayWords();
+
+            for(int x = first; x < first + 15; x++)
+            {
+                words[x] ^= 0x3C000;
+            }
+
+            assertFields(getHDU(words), "fifteen erasures from word " + first);
+        }
+    }
+
+    /**
+     * Golay words with the specified words replaced with the codeword for another hex bit (undetected hex bit errors)
+     * and the erasure words detected as uncorrectable.
+     */
+    private static int[] getWords(int[] errorWords, int[] erasureWords)
+    {
+        int[] hexBits = getHexBits();
+        int[] words = getGolayWords();
+
+        for(int x : errorWords)
+        {
+            words[x] = Golay18Test.encode(hexBits[x] ^ 0x15);
+        }
+
+        for(int x : erasureWords)
+        {
+            words[x] ^= 0x3C000;
+        }
+
+        return words;
+    }
+
+    /**
+     * Undetected hex bit errors and erasures that leave one parity symbol to spare: 2 x 3 + 9 = 15 and
+     * 2 x 5 + 5 = 15.
+     */
+    @Test
+    public void correctsErrorsAndErasures()
+    {
+        assertFields(getHDU(getWords(new int[]{2, 17, 30}, new int[]{0, 4, 8, 12, 20, 24, 28, 33, 35})),
+                "three errors and nine erasures");
+        assertFields(getHDU(getWords(new int[]{2, 9, 17, 26, 30}, new int[]{0, 8, 20, 28, 33})),
+                "five errors and five erasures");
+    }
+
+    /**
+     * Undetected hex bit errors and erasures that use all of the parity symbols (2 x 3 + 10 = 16 and
+     * 2 x 5 + 6 = 16) are rejected rather than decoded.
+     */
+    @Test
+    public void rejectsErrorsAndErasuresWithoutParityToSpare()
+    {
+        int[][][] patterns = {{{2, 17, 30}, {0, 4, 8, 12, 15, 20, 24, 28, 33, 35}},
+                {{2, 9, 17, 26, 30}, {0, 8, 15, 20, 28, 33}}};
+
+        for(int[][] pattern : patterns)
+        {
+            String label = pattern[0].length + " errors and " + pattern[1].length + " erasures";
+            HDUMessage hdu = getHDU(getWords(pattern[0], pattern[1]));
+            assertFalse(hdu.isValid(), label);
+            assertFalse(hdu.getHeaderData().isValid(), label);
+        }
+    }
+
+    /**
+     * Sixteen erasures leave no parity symbol to check the decode and seventeen are beyond the code.  Both are rejected
+     * rather than decoded.
+     */
+    @Test
+    public void rejectsErasuresWithoutParityToSpare()
+    {
+        for(int count = 16; count <= 17; count++)
+        {
+            int[] words = getGolayWords();
+
+            for(int x = 0; x < count; x++)
+            {
+                words[x * 36 / count] ^= 0x3C000;
+            }
+
+            HDUMessage hdu = getHDU(words);
+            assertFalse(hdu.isValid(), count + " erasures");
+            assertFalse(hdu.getHeaderData().isValid(), count + " erasures");
+        }
     }
 
     /**

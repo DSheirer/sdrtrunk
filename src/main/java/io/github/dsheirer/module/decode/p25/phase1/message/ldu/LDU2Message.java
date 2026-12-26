@@ -23,7 +23,7 @@ import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.edac.Hamming10;
-import io.github.dsheirer.edac.ReedSolomon_24_16_9_P25;
+import io.github.dsheirer.edac.ReedSolomonErasureDecoder;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import java.util.ArrayList;
@@ -62,8 +62,8 @@ public class LDU2Message extends LDUMessage
     private static final IntField RS_HEX_6 = IntField.length6(1228);
     private static final IntField RS_HEX_7 = IntField.length6(1238);
 
-    //Reed-Solomon(24,16,9) code protects the encryption sync word.  Maximum correctable errors are floor(9/2) = 4
-    private static final ReedSolomon_24_16_9_P25 REED_SOLOMON_24_16_9_P25 = new ReedSolomon_24_16_9_P25();
+    //Reed-Solomon(24,16,9) code protects the encryption sync word.  Corrects v errors and e erasures where 2v + e <= 8
+    private static final ReedSolomonErasureDecoder REED_SOLOMON_24_16_9 = ReedSolomonErasureDecoder.p25_24_16_9();
 
     private EncryptionSyncParameters mEncryptionSyncParameters;
     private List<Identifier> mIdentifiers;
@@ -98,19 +98,24 @@ public class LDU2Message extends LDUMessage
      */
     private void createEncryptionSyncParameters()
     {
-        /* Hamming( 10,6,3 ) error detection and correction */
-        for(int index : GOLAY_WORD_STARTS)
+        /* Hamming( 10,6,3 ) error detection and correction.  A word with detected but uncorrectable errors is an
+         * erasure for the Reed-Solomon decoder.  Hex bit x is at index 23 - x. */
+        int[] erasures = new int[24];
+        int erasureCount = 0;
+
+        for(int x = 0; x < GOLAY_WORD_STARTS.length; x++)
         {
-            int errors = Hamming10.checkAndCorrect(getMessage(), index);
+            if(Hamming10.checkAndCorrect(getMessage(), GOLAY_WORD_STARTS[x]) == 2)
+            {
+                erasures[erasureCount++] = 23 - x;
+            }
         }
 
         /* Reed-Solomon( 24,16,9 ) error detection and correction
          * Check the Reed-Solomon parity bits. The RS decoder expects the code
-         * words and reed solomon parity hex codewords in reverse order.
-         *
-         * Since this is a truncated RS(63) codes, we pad the code with zeros */
-        int[] input = new int[63];
-        int[] output = new int[63];
+         * words and reed solomon parity hex codewords in reverse order. */
+        int[] input = new int[24];
+        int[] output = new int[24];
 
         input[0] = getMessage().getInt(RS_HEX_7);
         input[1] = getMessage().getInt(RS_HEX_6);
@@ -137,9 +142,9 @@ public class LDU2Message extends LDUMessage
         input[21] = getMessage().getInt(CW_HEX_2);
         input[22] = getMessage().getInt(CW_HEX_1);
         input[23] = getMessage().getInt(CW_HEX_0);
-        /* indexes 24 - 62 are defaulted to zero */
 
-        boolean irrecoverableErrors = REED_SOLOMON_24_16_9_P25.decode(input, output);
+        boolean irrecoverableErrors = REED_SOLOMON_24_16_9.decodeWithErasureFallback(input, output, erasures,
+            erasureCount);
 
         BinaryMessage binaryMessage = new BinaryMessage(96);
 
@@ -147,11 +152,7 @@ public class LDU2Message extends LDUMessage
 
         for(int x = 23; x >= 8; x--)
         {
-            if(output[x] != -1)
-            {
-                binaryMessage.load(pointer, 6, output[x]);
-            }
-
+            binaryMessage.load(pointer, 6, output[x]);
             pointer += 6;
         }
 
@@ -164,7 +165,7 @@ public class LDU2Message extends LDUMessage
         else
         {
             //If we corrected any bit errors, update the original message with the bit error count
-            for(int x = 0; x < 23; x++)
+            for(int x = 0; x < 24; x++)
             {
                 if(output[x] != input[x])
                 {

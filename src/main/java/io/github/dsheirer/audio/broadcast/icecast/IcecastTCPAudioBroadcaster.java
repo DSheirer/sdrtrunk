@@ -31,6 +31,7 @@ import io.github.dsheirer.util.ThreadPool;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
+import java.security.NoSuchAlgorithmException;
 import java.nio.channels.UnresolvedAddressException;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
@@ -163,6 +164,19 @@ public class IcecastTCPAudioBroadcaster extends IcecastAudioBroadcaster
                     LoggingFilter loggingFilter = new LoggingFilter(IcecastTCPAudioBroadcaster.class);
                     loggingFilter.setMessageSentLogLevel(LogLevel.NONE);
                     mSocketConnector.getFilterChain().addLast("logger", loggingFilter);
+                }
+
+                try
+                {
+                    addTlsFilter(mSocketConnector.getFilterChain());
+                }
+                catch(NoSuchAlgorithmException nsae)
+                {
+                    mLog.error("Unable to create TLS context for Icecast stream", nsae);
+                    mSocketConnector = null;
+                    mConnecting.set(false);
+                    setBroadcastState(BroadcastState.DISCONNECTED);
+                    return false;
                 }
 
                 mSocketConnector.getFilterChain().addLast("codec",

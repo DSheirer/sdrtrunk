@@ -21,10 +21,15 @@ package io.github.dsheirer.module.decode.dmr.message.data.lc;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.module.decode.dmr.DMRCrcMaskManager;
+import io.github.dsheirer.module.decode.dmr.bptc.BPTCBase;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.FullLCMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.GroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaRasGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaUnitToUnitVoiceChannelUser;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -124,6 +129,18 @@ public class LCMessageFactoryTest
         return message;
     }
 
+    /**
+     * 77-bit embedded full link control whose 5-bit checksum leaves the residual, as BPTC delivers it with the
+     * corrected bit count (BPTCBase.ERRORS_NOT_CORRECTED when BPTC can't correct it).
+     */
+    private static CorrectedBinaryMessage embeddedLc(int[] data, int residual, int correctedBitCount)
+    {
+        CorrectedBinaryMessage message = embeddedLc(data);
+        message.setInt(message.getInt(CHECKSUM_5) ^ residual, CHECKSUM_5);
+        message.setCorrectedBitCount(correctedBitCount);
+        return message;
+    }
+
     //Standard group voice channel user: FLCO 0, FID 0, service options 0, group 0x001234, source 0x56789A
     private static int[] groupVoice()
     {
@@ -172,5 +189,121 @@ public class LCMessageFactoryTest
         CorrectedBinaryMessage embedded = embeddedLc(groupVoice());
         embedded.setByte(24, (byte)(embedded.getByte(24) ^ 0x01));
         assertFalse(decode(embedded, false).isValid(), "Embedded link control with a bad checksum should be invalid");
+    }
+
+    /**
+     * Motorola FLCO 32 (RAS) is FLCO 0 with the 0x20 bit set, with a 24-bit talkgroup and source.  Bytes from an
+     * encrypted call on a Capacity Max site with RAS (lwvmobile/dsd-fme#384): the voice header carries FLCO 0 and the
+     * embedded link control FLCO 32, with the IDs of the call's grant, talkgroup 5790916 and source 2720633.
+     */
+    @Test
+    public void motorolaOpcode32Has24BitIds()
+    {
+        FullLCMessage header = decode(fullLc(new int[]{0x00, 0x10, 0x40, 0x58, 0x5C, 0xC4, 0x29, 0x83, 0x79},
+                VOICE_HEADER_MASK), false);
+        assertEquals(LCOpcode.FULL_MOTOROLA_GROUP_VOICE_CHANNEL_USER, header.getOpcode());
+        MotorolaGroupVoiceChannelUser group = assertInstanceOf(MotorolaGroupVoiceChannelUser.class, header);
+        assertTrue(group.isValid());
+        assertEquals(5790916, group.getTalkgroup().getValue());
+        assertEquals(2720633, group.getRadio().getValue());
+
+        FullLCMessage embedded = decode(embeddedLc(new int[]{0x20, 0x10, 0x40, 0x58, 0x5C, 0xC4, 0x29, 0x83, 0x79}),
+                false);
+        assertEquals(LCOpcode.FULL_MOTOROLA_RAS_GROUP_VOICE_CHANNEL_USER, embedded.getOpcode());
+        MotorolaRasGroupVoiceChannelUser flagged = assertInstanceOf(MotorolaRasGroupVoiceChannelUser.class,
+                embedded);
+        assertTrue(flagged.isValid());
+        assertEquals(5790916, flagged.getTalkgroup().getValue());
+        assertEquals(2720633, flagged.getRadio().getValue());
+        assertTrue(flagged.getServiceOptions().isEncrypted());
+
+        FullLCMessage terminator = decode(fullLc(new int[]{0x20, 0x10, 0x00, 0x58, 0x5C, 0xC4, 0x29, 0x83, 0x79},
+                TERMINATOR_MASK), true);
+        MotorolaRasGroupVoiceChannelUser clear = assertInstanceOf(MotorolaRasGroupVoiceChannelUser.class,
+                terminator);
+        assertTrue(clear.isValid());
+        assertEquals(5790916, clear.getTalkgroup().getValue());
+        assertEquals(2720633, clear.getRadio().getValue());
+        assertFalse(clear.getServiceOptions().isEncrypted());
+    }
+
+    /**
+     * Motorola FLCO 3, and FLCO 35 (RAS) with the 0x20 bit set, are unit-to-unit voice channel users with a 24-bit
+     * target and source radio.
+     */
+    @Test
+    public void motorolaUnitToUnitHas24BitIds()
+    {
+        FullLCMessage header = decode(fullLc(new int[]{0x03, 0x10, 0x00, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC},
+                VOICE_HEADER_MASK), false);
+        assertInstanceOf(MotorolaUnitToUnitVoiceChannelUser.class, header);
+        assertTrue(header.isValid());
+
+        FullLCMessage terminator = decode(fullLc(new int[]{0x03, 0x10, 0x00, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC},
+                TERMINATOR_MASK), true);
+        assertEquals(LCOpcode.FULL_MOTOROLA_UNIT_TO_UNIT_VOICE_CHANNEL_USER, terminator.getOpcode());
+        MotorolaUnitToUnitVoiceChannelUser clear = assertInstanceOf(MotorolaUnitToUnitVoiceChannelUser.class,
+                terminator);
+        assertTrue(clear.isValid());
+        assertEquals(0x123456, clear.getTargetRadio().getValue());
+        assertEquals(0x789ABC, clear.getSourceRadio().getValue());
+        assertFalse(clear.getServiceOptions().isEncrypted());
+
+        FullLCMessage embedded = decode(embeddedLc(new int[]{0x23, 0x10, 0x40, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC}),
+                false);
+        assertEquals(LCOpcode.FULL_MOTOROLA_RAS_UNIT_TO_UNIT_VOICE_CHANNEL_USER, embedded.getOpcode());
+        MotorolaUnitToUnitVoiceChannelUser flagged = assertInstanceOf(MotorolaUnitToUnitVoiceChannelUser.class,
+                embedded);
+        assertTrue(flagged.isValid());
+        assertEquals(0x123456, flagged.getTargetRadio().getValue());
+        assertEquals(0x789ABC, flagged.getSourceRadio().getValue());
+        assertTrue(flagged.getServiceOptions().isEncrypted());
+    }
+
+    /**
+     * An alternate (ie RAS) embedded link control residual is learned from clean words, valid from its second sighting,
+     * and then also accepted on words that BPTC corrected, while it is recent.
+     */
+    @Test
+    public void cleanEmbeddedResidualIsLearned()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(false));
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 0), 0L, 0, false).isValid(),
+            "First sighting of an alternate residual should be invalid");
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 0), 1L, 0, false).isValid(),
+            "Second clean sighting of an alternate residual should be valid");
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 2), 2L, 0, false).isValid(),
+            "A learned residual should pass a word that BPTC corrected");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 6, 2), 3L, 0, false).isValid(),
+            "Another residual should not pass a word that BPTC corrected");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 2), 1L + 180_000L, 0, false).isValid(),
+            "A residual not seen for over 2 minutes should not pass a word that BPTC corrected");
+    }
+
+    /**
+     * Ignoring CRC checksums (ie RAS) accepts embedded link control with any residual, corrected or not.
+     */
+    @Test
+    public void ignoreCrcAcceptsCorrectedEmbeddedLinkControl()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(true));
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 0), 0L, 0, false).isValid());
+        assertTrue(factory.createFull(embeddedLc(groupVoice(), 5, 2), 1L, 0, false).isValid());
+    }
+
+    /**
+     * Corrupted embedded link control, whether BPTC corrected it or couldn't, doesn't teach the mask manager its
+     * residual, so a repeated residual from corrupted words doesn't pass.
+     */
+    @Test
+    public void corruptedEmbeddedResidualIsNotLearned()
+    {
+        LCMessageFactory factory = new LCMessageFactory(new DMRCrcMaskManager(false));
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 2), 0L, 0, false).isValid());
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, BPTCBase.ERRORS_NOT_CORRECTED), 1L, 0, false).isValid());
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 1), 2L, 0, false).isValid(),
+            "A residual seen only on corrupted words should not pass a corrected word");
+        assertFalse(factory.createFull(embeddedLc(groupVoice(), 5, 0), 3L, 0, false).isValid(),
+            "A residual seen only on corrupted words should not pass a clean word on its first sighting");
     }
 }

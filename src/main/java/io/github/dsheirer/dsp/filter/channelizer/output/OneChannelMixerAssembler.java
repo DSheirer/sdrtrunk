@@ -65,11 +65,7 @@ public class OneChannelMixerAssembler extends MixerAssembler
     {
         ComplexSamples buffer = mSampleAssembler.getBufferAndReset(timestamp);
 
-        if(getMixer().hasFrequency())
-        {
-            buffer = getMixer().mix(buffer);
-        }
-
+        buffer = mix(buffer);
         buffer = getGain().apply(buffer);
 
         return buffer;

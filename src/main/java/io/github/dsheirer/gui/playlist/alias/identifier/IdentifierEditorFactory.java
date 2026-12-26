@@ -22,8 +22,10 @@ package io.github.dsheirer.gui.playlist.alias.identifier;
 import io.github.dsheirer.alias.id.AliasIDType;
 import io.github.dsheirer.alias.id.radio.NXDNTypeDRadio;
 import io.github.dsheirer.alias.id.radio.NXDNTypeDRadioRange;
+import io.github.dsheirer.alias.id.radio.TetraRadio;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.NXDNTypeDTalkgroupRange;
+import io.github.dsheirer.alias.id.talkgroup.TetraTalkgroup;
 import io.github.dsheirer.settings.Settings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +43,8 @@ public class IdentifierEditorFactory
         {
             case DCS:
                 return new DcsEditor();
+            case CALLSIGN:
+                return new CallsignEditor();
             case ESN:
                 return new EsnEditor();
             case LOJACK:
@@ -57,11 +61,18 @@ public class IdentifierEditorFactory
                 return new P25FullyQualifiedRadioIdEditor(settings);
             case P25_FULLY_QUALIFIED_TALKGROUP:
                 return new P25FullyQualifiedTalkgroupEditor(settings);
+            case TETRA_RADIO_ID:
+                return new TetraIdentifierEditor<TetraRadio>("Radio ID", TetraRadio::setMcc, TetraRadio::setMnc,
+                    TetraRadio::setValue, TetraRadio::getValue);
+            case TETRA_TALKGROUP:
+                return new TetraIdentifierEditor<TetraTalkgroup>("Talkgroup", TetraTalkgroup::setMcc,
+                    TetraTalkgroup::setMnc, TetraTalkgroup::setValue, TetraTalkgroup::getValue);
             case RADIO_ID:
                 return new RadioIdEditor(settings);
             case RADIO_ID_RANGE:
                 return new RadioIdRangeEditor(settings);
             case TALKGROUP:
+            case DMR_TIMESLOT_TALKGROUP:
                 return new TalkgroupEditor(settings);
             case TALKGROUP_RANGE:
                 return new TalkgroupRangeEditor(settings);

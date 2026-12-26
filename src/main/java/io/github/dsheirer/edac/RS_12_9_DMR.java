@@ -121,12 +121,20 @@ public class RS_12_9_DMR
 
             if(correctedSymbolIndex >= 0)
             {
+                //Remove the mask from a corrected parity symbol before writing it back to the message
+                int correctedValue = codeword[correctedSymbolIndex];
+
+                if(correctedSymbolIndex >= 9)
+                {
+                    correctedValue ^= (mask & 0xFF);
+                }
+
                 //Get the previous symbol value and xor to calculate the bit error correction pattern
                 int previousValue = (0xFF & cbm.getByte(correctedSymbolIndex * 8));
-                int correctionPattern = previousValue ^ codeword[correctedSymbolIndex];
+                int correctionPattern = previousValue ^ correctedValue;
 
                 //Apply the correction to the original message
-                cbm.setByte(8 * correctedSymbolIndex, (byte)(0xFF & codeword[correctedSymbolIndex]));
+                cbm.setByte(8 * correctedSymbolIndex, (byte)(0xFF & correctedValue));
 
                 //Set the corrected bit count to the number of ones in the correction pattern from the corrected symbol.
                 cbm.setCorrectedBitCount(Integer.bitCount(correctionPattern));
@@ -501,6 +509,15 @@ public class RS_12_9_DMR
                 errorMask = galoisMultiplication(num, galoisInverse(denom));
                 int index = CODEWORD_SIZE - i - 1;
                 codeword[index] ^= errorMask;
+
+                //RS(12,9,4) can only correct one symbol.  A two symbol error can still produce an error locator
+                //root inside the codeword, so verify the corrected codeword and undo the change if it isn't valid.
+                if(hasErrors(calculateSyndrome(codeword)))
+                {
+                    codeword[index] ^= errorMask;
+                    return ERRORS_CANT_BE_CORRECTED;
+                }
+
                 return index;
             }
 

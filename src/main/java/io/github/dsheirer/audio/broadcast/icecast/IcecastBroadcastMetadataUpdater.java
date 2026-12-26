@@ -85,7 +85,7 @@ public class IcecastBroadcastMetadataUpdater implements IBroadcastMetadataUpdate
 
         try
         {
-            sb.append("http://");
+            sb.append(mIcecastConfiguration.isTls() ? "https://" : "http://");
             sb.append(mIcecastConfiguration.getHost());
             sb.append(":");
             sb.append(mIcecastConfiguration.getPort());

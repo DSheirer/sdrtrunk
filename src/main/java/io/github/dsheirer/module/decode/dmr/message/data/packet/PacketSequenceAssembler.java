@@ -196,6 +196,23 @@ public class PacketSequenceAssembler
     }
 
     /**
+     * Checks the CRC-9 of a data block when the current packet sequence for the timeslot has a valid confirmed data
+     * header, and marks the block invalid when it fails.  Unconfirmed data blocks carry no CRC-9 and are not checked.
+     * Invoke before the data block is dispatched, so that the block is logged with the CRC result, and then process
+     * it.
+     * @param dataBlock to check
+     */
+    public void checkCRC(DataBlock dataBlock)
+    {
+        PacketSequence packetSequence = (dataBlock.getTimeslot() == 1 ? mTimeslot1Sequence : mTimeslot2Sequence);
+
+        if(packetSequence != null && packetSequence.isConfirmedData())
+        {
+            dataBlock.checkConfirmedCRC();
+        }
+    }
+
+    /**
      * Processes a data block.
      * @param dataBlock to process
      */

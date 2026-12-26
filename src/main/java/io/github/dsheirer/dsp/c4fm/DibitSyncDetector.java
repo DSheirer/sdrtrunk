@@ -14,8 +14,8 @@ public class DibitSyncDetector
     private final long mPattern;
     private final long mMask;
     private final int mDibitLength;
-    private Dibit[] mPatternDibits;
-    private float[] mPatternSymbols;
+    private final Dibit[] mPatternDibits;
+    private final float[] mPatternSymbols;
     private final Map<Integer, ReferenceSyncWaveform> mReferenceWaveformMap = new TreeMap<>();
 
     /*
@@ -28,6 +28,11 @@ public class DibitSyncDetector
         mPattern = pattern;
         mMask = (long)(Math.pow(2, dibitLength * 2) - 1);
         mDibitLength = dibitLength;
+        //Created here rather than on first use, so the sync detectors' per-symbol calculate() doesn't carry the
+        //lazy initialization branch.  Each new detector instance takes that branch once, which deoptimizes the
+        //compiled method that all sync detectors share and leaves the branch compiled into every correlation loop.
+        mPatternDibits = toDibits(pattern, dibitLength);
+        mPatternSymbols = toSymbols(mPatternDibits);
     }
 
     @Override
@@ -71,11 +76,6 @@ public class DibitSyncDetector
      */
     public Dibit[] getPatternDibits()
     {
-        if(mPatternDibits == null)
-        {
-            mPatternDibits = toDibits(mPattern, mDibitLength);
-        }
-
         return mPatternDibits;
     }
 
@@ -85,11 +85,6 @@ public class DibitSyncDetector
      */
     public float[] getPatternSymbols()
     {
-        if(mPatternSymbols == null)
-        {
-            mPatternSymbols = toSymbols(getPatternDibits());
-        }
-
         return mPatternSymbols;
     }
 

@@ -21,15 +21,19 @@ package io.github.dsheirer.module.decode.mpt1327;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.SyncLossMessage;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.function.LongSupplier;
 
 public class MPT1327MessageProcessor implements Listener<CorrectedBinaryMessage>
 {
     private final static Logger mLog = LoggerFactory.getLogger(MPT1327MessageProcessor.class);
 
     private Listener<IMessage> mMessageListener;
+    private LongSupplier mTimestampSupplier = System::currentTimeMillis;
 
     public MPT1327MessageProcessor()
     {
@@ -45,8 +49,30 @@ public class MPT1327MessageProcessor implements Listener<CorrectedBinaryMessage>
     {
         if(mMessageListener != null)
         {
-            mMessageListener.receive(new MPT1327Message(message));
+            mMessageListener.receive(new MPT1327Message(message, mTimestampSupplier.getAsLong()));
         }
+    }
+
+    /**
+     * Broadcasts a sync loss message for bits that weren't accounted for by a message.
+     * @param bits processed without a message
+     */
+    public void syncLoss(int bits)
+    {
+        if(mMessageListener != null)
+        {
+            mMessageListener.receive(new SyncLossMessage(mTimestampSupplier.getAsLong(), bits, Protocol.MPT1327));
+        }
+    }
+
+    /**
+     * Sets the source of message timestamps, for example the playback position of a recording.  Defaults to the
+     * current time.
+     * @param timestampSupplier for message timestamps
+     */
+    public void setTimestampSupplier(LongSupplier timestampSupplier)
+    {
+        mTimestampSupplier = timestampSupplier != null ? timestampSupplier : System::currentTimeMillis;
     }
 
     public void setMessageListener(Listener<IMessage> listener)

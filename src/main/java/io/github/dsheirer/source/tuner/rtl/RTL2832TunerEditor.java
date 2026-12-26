@@ -64,9 +64,9 @@ public class RTL2832TunerEditor extends TunerEditor<RTL2832Tuner, RTL2832TunerCo
     @Override
     public long getMinimumTunableFrequency()
     {
-        if(hasTuner())
+        if(hasTuner() && getTuner().getController().getTunerMinimumFrequency() > 0)
         {
-            return getTuner().getController().getMinimumFrequency();
+            return getTuner().getController().getTunerMinimumFrequency();
         }
 
         return R8xTunerConfiguration.MINIMUM_TUNABLE_FREQUENCY_HZ;
@@ -75,9 +75,9 @@ public class RTL2832TunerEditor extends TunerEditor<RTL2832Tuner, RTL2832TunerCo
     @Override
     public long getMaximumTunableFrequency()
     {
-        if(hasTuner())
+        if(hasTuner() && getTuner().getController().getTunerMaximumFrequency() > 0)
         {
-            return getTuner().getController().getMaximumFrequency();
+            return getTuner().getController().getTunerMaximumFrequency();
         }
 
         return R8xTunerConfiguration.MAXIMUM_TUNABLE_FREQUENCY_HZ;
@@ -98,6 +98,7 @@ public class RTL2832TunerEditor extends TunerEditor<RTL2832Tuner, RTL2832TunerCo
         TunerSection gain = addSection("Gain");
         gain.addRow("Gain", getGainCombo(), getAgcCheckBox());
         mIFGainLabel = gain.addRow("IF Gain (dB)", getIFGainCombo());
+        addOptimizeGainRow(gain);
 
         TunerSection options = addSection("Options");
         options.addControl(getBiasTCheckBox());
@@ -346,6 +347,18 @@ public class RTL2832TunerEditor extends TunerEditor<RTL2832Tuner, RTL2832TunerCo
         }
 
         return mSampleRateCombo;
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            RTL2832TunerController controller = getTuner().getController();
+            getConfiguration().setAGC(controller.isAGC());
+            getConfiguration().setGain(controller.getGain());
+            saveConfiguration();
+        }
     }
 
     @Override

@@ -105,6 +105,7 @@ public enum State
             public boolean canChangeTo(State state)
             {
                 return state == FADE ||
+                       state == IDLE ||
                        state == TEARDOWN ||
                        state == RESET;
             }

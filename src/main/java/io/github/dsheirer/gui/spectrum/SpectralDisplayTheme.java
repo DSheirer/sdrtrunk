@@ -289,6 +289,30 @@ public enum SpectralDisplayTheme
     }
 
     /**
+     * Color of the frequency axis markers for radio reference frequencies that aren't in the playlist: a coral that
+     * stands apart from the cursor, trace and channel colors, a contrasting hue in the high contrast and color blind
+     * themes, or the theme's bright shade in the monochrome themes.
+     */
+    public Color getCandidateMarker()
+    {
+        return Color.web(switch(this)
+        {
+            case CLASSIC -> "#FF6E40";
+            case DARK -> "#FF7043";
+            case MEDIUM -> "#FF7A7A";
+            case LIGHT -> "#C2185B";
+            case GREEN_PHOSPHOR -> "#66FF8C";
+            case AMBER -> "#FFC233";
+            case GRAYSCALE -> "#D0D0D0";
+            case HIGH_CONTRAST_DARK -> "#FF8000";
+            case HIGH_CONTRAST_LIGHT -> "#B85C00";
+            case VIRIDIS -> "#56B4E9";
+            case CIVIDIS -> "#F28FD0";
+            case INFERNO -> "#2FD6A3";
+        });
+    }
+
+    /**
      * Plain text color on the theme's background, e.g. for menu entries that aren't highlighted
      */
     public Color getText()

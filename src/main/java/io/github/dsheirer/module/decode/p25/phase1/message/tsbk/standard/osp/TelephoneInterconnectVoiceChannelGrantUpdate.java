@@ -24,7 +24,8 @@ import io.github.dsheirer.channel.IBandChannelDescriptor;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.IServiceOptionsProvider;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
-import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
+import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
+import io.github.dsheirer.module.decode.p25.identifier.telephone.APCO25TelephoneNumber;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.OSPMessage;
@@ -103,7 +104,7 @@ public class TelephoneInterconnectVoiceChannelGrantUpdate extends OSPMessage imp
     {
         if(mAnyAddress == null)
         {
-            mAnyAddress = APCO25Talkgroup.create(getMessage().getInt(ANY_ADDRESS));
+            mAnyAddress = APCO25RadioIdentifier.createAny(getMessage().getInt(ANY_ADDRESS));
         }
 
         return mAnyAddress;
@@ -116,6 +117,7 @@ public class TelephoneInterconnectVoiceChannelGrantUpdate extends OSPMessage imp
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getAnyAddress());
+            mIdentifiers.add(APCO25TelephoneNumber.createInterconnectTo());
         }
 
         return mIdentifiers;

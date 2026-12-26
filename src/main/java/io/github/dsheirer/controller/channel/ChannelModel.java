@@ -21,6 +21,7 @@ package io.github.dsheirer.controller.channel;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.controller.channel.Channel.ChannelType;
 import io.github.dsheirer.controller.channel.ChannelEvent.Event;
+import io.github.dsheirer.playlist.UidAssigner;
 import io.github.dsheirer.sample.Broadcaster;
 import io.github.dsheirer.sample.Listener;
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ public class ChannelModel implements Listener<ChannelEvent>
     private ObservableList<Channel> mChannels = FXCollections.observableArrayList(Channel.extractor());
     private ObservableList<Channel> mTrafficChannels = FXCollections.observableArrayList(Channel.extractor());
     private Broadcaster<ChannelEvent> mChannelEventBroadcaster = new Broadcaster();
+    private final UidAssigner<Channel> mUidAssigner = new UidAssigner<>(Channel::getUid, Channel::setUid);
     private AliasModel mAliasModel;
 
     public ChannelModel(AliasModel aliasModel)
@@ -46,6 +48,8 @@ public class ChannelModel implements Listener<ChannelEvent>
 
         //Register a listener to detect channel changes and broadcast change events to cause playlist save requests
         ChannelListChangeListener changeListener = new ChannelListChangeListener();
+        //First, so the other listeners see the uid of an added channel
+        mChannels.addListener(mUidAssigner);
         mChannels.addListener(changeListener);
         mTrafficChannels.addListener(changeListener);
     }
@@ -105,6 +109,30 @@ public class ChannelModel implements Listener<ChannelEvent>
     /**
      * Observable list of channel configurations managed by this model
      */
+    /**
+     * Indicates if a standard channel was given a persistent uid since the last call, so the playlist needs saving.
+     */
+    public boolean consumeUidAssignments()
+    {
+        return mUidAssigner.consumeAssigned();
+    }
+
+    /**
+     * Standard channel with the persistent uid, or null
+     */
+    public Channel getChannelByUid(int uid)
+    {
+        for(Channel channel: new java.util.ArrayList<>(mChannels))
+        {
+            if(channel.getUid() == uid)
+            {
+                return channel;
+            }
+        }
+
+        return null;
+    }
+
     public ObservableList<Channel> channelList()
     {
         return mChannels;

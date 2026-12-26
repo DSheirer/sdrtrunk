@@ -119,6 +119,8 @@ public class SiteEditor extends GridPane
     private TextField mSiteTextField;
     private TextField mNameTextField;
     private CheckBox mGoToChannelEditorCheckBox;
+    private CheckBox mImportSiteCheckBox;
+    private CheckBox mAutoStartCheckBox;
     private Label mProtocolNotSupportedLabel;
     private RadioReferenceDecoder mRadioReferenceDecoder;
     private EnrichedSite mCurrentSite;
@@ -190,6 +192,10 @@ public class SiteEditor extends GridPane
         AccessibilityUtil.labelGroup(getP25ControlLabel(), getP25ControlSegmentedButton());
         getChildren().add(getP25ControlSegmentedButton());
 
+        //Shown for a Motorola Type II site, in the row that the P25 control channel type uses for a P25 site
+        GridPane.setConstraints(getImportSiteCheckBox(), 2, row);
+        getChildren().add(getImportSiteCheckBox());
+
         Label systemLabel = new Label("System");
         systemLabel.setLabelFor(getSystemTextField());
         GridPane.setConstraints(systemLabel, 1, ++row);
@@ -240,7 +246,7 @@ public class SiteEditor extends GridPane
         HBox createBox = new HBox();
         createBox.setAlignment(Pos.CENTER_LEFT);
         createBox.setSpacing(10);
-        createBox.getChildren().addAll(getCreateChannelConfigurationButton(), getGoToChannelEditorCheckBox());
+        createBox.getChildren().addAll(getCreateChannelConfigurationButton(), getAutoStartCheckBox(), getGoToChannelEditorCheckBox());
         GridPane.setConstraints(createBox, 2, ++row);
         getChildren().addAll(createBox);
 
@@ -259,8 +265,11 @@ public class SiteEditor extends GridPane
      */
     private DecodeConfiguration getDecodeConfiguration(DecoderType decoderType, Site site, SystemInformation systemInformation)
     {
-        return mRadioReferenceDecoder.getDecodeConfiguration(decoderType, site, systemInformation);
+        DecodeConfiguration config = mRadioReferenceDecoder.getDecodeConfiguration(decoderType, site, systemInformation);
+        RadioReferenceDecoder.setMotorolaTypeIISite(config, site, getImportSiteCheckBox().isSelected());
+        return config;
     }
+
 
     /**
      * Loads the user selected site info into this editor.
@@ -288,6 +297,7 @@ public class SiteEditor extends GridPane
         getNameTextField().setDisable(disable || !supported);
         getCreateChannelConfigurationButton().setDisable(disable || !supported);
         getGoToChannelEditorCheckBox().setDisable(disable || !supported);
+        getAutoStartCheckBox().setDisable(disable || !supported);
         getAliasListNameComboBox().setDisable(disable || !supported);
         getNewAliasListButton().setDisable(disable || !supported);
         getNewSystemAliasListButton().setDisable(disable || !supported || system == null);
@@ -308,7 +318,9 @@ public class SiteEditor extends GridPane
 
         getCreateChannelConfigurationButton().setVisible(false);
         getGoToChannelEditorCheckBox().setVisible(false);
+        getAutoStartCheckBox().setVisible(false);
         getProtocolNotSupportedLabel().setVisible(false);
+        getImportSiteCheckBox().setVisible(false);
 
         if(site != null)
         {
@@ -355,8 +367,10 @@ public class SiteEditor extends GridPane
                     getFdmaControlToggleButton().setVisible(false);
                 }
 
+                getImportSiteCheckBox().setVisible(decoder.getDecoderType(system) == DecoderType.MOTOROLA_TYPE_II);
                 getCreateChannelConfigurationButton().setVisible(true);
                 getGoToChannelEditorCheckBox().setVisible(true);
+                getAutoStartCheckBox().setVisible(true);
                 getSystemTextField().setText(system.getName());
                 getSiteTextField().setText(mCurrentSite.getDescription());
                 getNameTextField().setText("Control");
@@ -485,6 +499,8 @@ public class SiteEditor extends GridPane
                     gotoChannel = channel;
                 }
 
+                channel.setAutoStart(getAutoStartCheckBox().isSelected());
+
                 mPlaylistManager.getChannelModel().addChannel(channel);
             }
         }
@@ -551,6 +567,8 @@ public class SiteEditor extends GridPane
 
                 channel.setSourceConfiguration(sourceConfig);
             }
+
+            channel.setAutoStart(getAutoStartCheckBox().isSelected());
 
             mPlaylistManager.getChannelModel().addChannel(channel);
 
@@ -629,6 +647,8 @@ public class SiteEditor extends GridPane
                     channel.setSourceConfiguration(sourceConfig);
                 }
 
+                channel.setAutoStart(getAutoStartCheckBox().isSelected());
+
                 mPlaylistManager.getChannelModel().addChannel(channel);
 
                 if(getGoToChannelEditorCheckBox().isSelected())
@@ -655,6 +675,8 @@ public class SiteEditor extends GridPane
                     {
                         gotoChannel = channel;
                     }
+
+                    channel.setAutoStart(getAutoStartCheckBox().isSelected());
 
                     mPlaylistManager.getChannelModel().addChannel(channel);
                 }
@@ -731,6 +753,8 @@ public class SiteEditor extends GridPane
                     channel.setSourceConfiguration(sourceConfig);
                 }
 
+                channel.setAutoStart(getAutoStartCheckBox().isSelected());
+
                 mPlaylistManager.getChannelModel().addChannel(channel);
 
                 if(getGoToChannelEditorCheckBox().isSelected())
@@ -758,6 +782,8 @@ public class SiteEditor extends GridPane
                     {
                         gotoChannel = channel;
                     }
+
+                    channel.setAutoStart(getAutoStartCheckBox().isSelected());
 
                     mPlaylistManager.getChannelModel().addChannel(channel);
                 }
@@ -1233,6 +1259,36 @@ public class SiteEditor extends GridPane
         return mCreateChannelConfigurationButton;
     }
 
+    private CheckBox getImportSiteCheckBox()
+    {
+        if(mImportSiteCheckBox == null)
+        {
+            mImportSiteCheckBox = new CheckBox("Import Site ID");
+            mImportSiteCheckBox.setSelected(true);
+            mImportSiteCheckBox.setVisible(false);
+            mImportSiteCheckBox.setTooltip(new Tooltip("Sets the site of the channel to this site's number.  " +
+                "When the control channel is received from another site that uses the same frequency, the calls of " +
+                "that site are not followed.  Clear this to follow the calls of any site"));
+        }
+
+        return mImportSiteCheckBox;
+    }
+
+    private CheckBox getAutoStartCheckBox()
+    {
+        if(mAutoStartCheckBox == null)
+        {
+            mAutoStartCheckBox = new CheckBox("Auto-Start");
+            mAutoStartCheckBox.setDisable(true);
+            mAutoStartCheckBox.setVisible(false);
+            mAutoStartCheckBox.setSelected(mSettings.getRadioReferenceSettings().isAutoStartImportedChannels());
+            mAutoStartCheckBox.selectedProperty().addListener((observable, oldValue, selected) ->
+                mSettings.getRadioReferenceSettings().setAutoStartImportedChannels(selected));
+        }
+
+        return mAutoStartCheckBox;
+    }
+
     private CheckBox getGoToChannelEditorCheckBox()
     {
         if(mGoToChannelEditorCheckBox == null)
@@ -1428,8 +1484,11 @@ public class SiteEditor extends GridPane
     {
         if(settingsType == SettingsType.RADIO_REFERENCE)
         {
-            Platform.runLater(() -> getGoToChannelEditorCheckBox().setSelected(mSettings.getRadioReferenceSettings()
-                .isCreateAndShowChannelEditor()));
+            Platform.runLater(() -> {
+                getGoToChannelEditorCheckBox().setSelected(mSettings.getRadioReferenceSettings()
+                    .isCreateAndShowChannelEditor());
+                getAutoStartCheckBox().setSelected(mSettings.getRadioReferenceSettings().isAutoStartImportedChannels());
+            });
         }
     }
 }

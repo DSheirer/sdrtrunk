@@ -125,7 +125,7 @@ public class StunReviveKill extends Ahoy
      */
     public boolean isReviveCommand()
     {
-        return !getMessage().get(SERVICE_KIND_FLAG);
+        return getMessage().get(SERVICE_KIND_FLAG);
     }
 
     /**

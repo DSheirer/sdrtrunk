@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sdrtrunk</title>
+  <link rel="icon" href="/images/sdrtrunk/sdrtrunk-icon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/images/sdrtrunk/sdrtrunk-icon-16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="/images/sdrtrunk/sdrtrunk-icon-256.png">
+  <!-- Installable app: the manifest, and the bar color, which follows the theme (theme-init.js) -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#192837">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="sdrtrunk">
+  <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand"><img src="/images/sdrtrunk/sdrtrunk-icon-64.png" alt="" width="28" height="28">sdrtrunk</span>
+  <span id="view-name" class="view-name"></span>
+  <span id="connection" class="connection" title="Live connection lost; reconnecting"></span>
+  <button id="menu-button" type="button" class="secondary menu-button" aria-label="Menu" aria-expanded="false"
+    aria-controls="topbar-menu">&#9776;</button>
+  <!-- A row in the bar on a wide screen; on a phone, a menu that opens from the menu button -->
+  <div id="topbar-menu" class="topbar-menu">
+  <nav id="nav" hidden>
+    <a href="#/calls">Calls</a>
+    <a href="#/events" id="nav-events" hidden>Events</a>
+    <a href="#/operator" id="nav-operator" hidden>Operator</a>
+    <a href="#/channels" id="nav-channels" hidden>Channels</a>
+    <a href="#/aliases" id="nav-aliases" hidden>Aliases</a>
+    <a href="#/live">Live</a>
+    <a href="#/account">Account</a>
+    <a href="#/admin" id="nav-admin" hidden>Admin</a>
+    <a href="/api/" target="_blank" rel="noopener">API</a>
+  </nav>
+  <label class="theme-picker" title="Theme">Theme <select id="theme-select"></select></label>
+  <span id="who"></span>
+  <button id="install" type="button" class="secondary" hidden>Install app</button>
+  <button id="logout" type="button" class="secondary" hidden>Sign out</button>
+  </div>
+</header>
+<main id="view"></main>
+<p id="toast" role="status" hidden></p>
+</body>
+</html>

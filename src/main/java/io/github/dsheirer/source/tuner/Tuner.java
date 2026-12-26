@@ -27,6 +27,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.TunerEvent.Event;
 import io.github.dsheirer.source.tuner.manager.ChannelSourceManager;
 import io.github.dsheirer.source.tuner.manager.HeterodyneChannelSourceManager;
+import io.github.dsheirer.source.tuner.manager.OverlapSaveChannelSourceManager;
 import io.github.dsheirer.source.tuner.manager.PolyphaseChannelSourceManager;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -45,6 +46,7 @@ public abstract class Tuner implements ISourceEventProcessor, ITunerErrorListene
     private final TunerController mTunerController;
     private ITunerErrorListener mTunerErrorListener;
     private final AtomicBoolean mRunning = new AtomicBoolean();
+    private volatile String mReservation;
 
     public Tuner(TunerController tunerController, ITunerErrorListener tunerErrorListener)
     {
@@ -71,6 +73,10 @@ public abstract class Tuner implements ISourceEventProcessor, ITunerErrorListene
         else if(channelizerType == ChannelizerType.HETERODYNE)
         {
             setChannelSourceManager(new HeterodyneChannelSourceManager(mTunerController));
+        }
+        else if(channelizerType == ChannelizerType.FAST_CONVOLUTION)
+        {
+            setChannelSourceManager(new OverlapSaveChannelSourceManager(mTunerController));
         }
         else
         {
@@ -264,6 +270,53 @@ public abstract class Tuner implements ISourceEventProcessor, ITunerErrorListene
     public abstract String getPreferredName();
 
     /**
+     * Reserves the tuner for exclusive use, e.g. by a survey.  The tuner manager doesn't source channels from a reserved
+     * tuner for playlist channels, so the reservation holder controls the tuner's frequency and channels.
+     * @param holder name of the feature that holds the reservation, shown to the user
+     * @return true if reserved, false if another holder already has the reservation
+     */
+    public synchronized boolean reserve(String holder)
+    {
+        if(holder == null || (mReservation != null && !mReservation.equals(holder)))
+        {
+            return false;
+        }
+
+        mReservation = holder;
+        broadcast(new TunerEvent(this, TunerEvent.Event.UPDATE_RESERVATION));
+        return true;
+    }
+
+    /**
+     * Releases the reservation, when held by the holder
+     * @param holder that reserved the tuner
+     */
+    public synchronized void release(String holder)
+    {
+        if(holder != null && holder.equals(mReservation))
+        {
+            mReservation = null;
+            broadcast(new TunerEvent(this, TunerEvent.Event.UPDATE_RESERVATION));
+        }
+    }
+
+    /**
+     * Indicates if the tuner is reserved for exclusive use
+     */
+    public boolean isReserved()
+    {
+        return mReservation != null;
+    }
+
+    /**
+     * Name of the reservation holder, or null when not reserved
+     */
+    public String getReservation()
+    {
+        return mReservation;
+    }
+
+    /**
      * Sample size in bits
      */
     public abstract double getSampleSize();
@@ -282,6 +335,15 @@ public abstract class Tuner implements ISourceEventProcessor, ITunerErrorListene
     public void removeTunerEventListener(Listener<TunerEvent> listener)
     {
         mTunerEventBroadcaster.removeListener(listener);
+    }
+
+    /**
+     * Tells the listeners, such as an open tuner editor, that the tuner configuration was changed elsewhere (the web
+     * API), so they reload it.
+     */
+    public void notifyConfigurationChanged()
+    {
+        broadcast(new TunerEvent(this, TunerEvent.Event.UPDATE_CONFIGURATION));
     }
 
     /**

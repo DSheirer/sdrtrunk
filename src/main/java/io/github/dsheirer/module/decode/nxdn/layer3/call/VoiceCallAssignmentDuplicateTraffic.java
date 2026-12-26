@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.nxdn.layer3.call;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.nxdn.channel.ChannelFrequency;
 import io.github.dsheirer.module.decode.nxdn.channel.NXDNChannel;
 import io.github.dsheirer.module.decode.nxdn.channel.NXDNChannelDFA;
@@ -31,12 +32,15 @@ import io.github.dsheirer.module.decode.nxdn.layer3.broadcast.IChannelInformatio
 import io.github.dsheirer.module.decode.nxdn.layer3.type.Bandwidth;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.CallTimer;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.ChannelAccessInformation;
+import io.github.dsheirer.module.decode.nxdn.layer3.type.VoiceCallOption;
+import java.util.List;
 import java.util.Map;
 
 /**
- * Voice call assignment duplicate, traffic channel version
+ * Voice call assignment duplicate, traffic channel version.  It announces another group's call on another channel, so
+ * it isn't a VoiceCall for this channel's call, and it doesn't carry the cipher type (octet 7 is the call timer).
  */
-public class VoiceCallAssignmentDuplicateTraffic extends VoiceCall implements IChannelInformationReceiver
+public class VoiceCallAssignmentDuplicateTraffic extends Call implements IChannelInformationReceiver
 {
     private static final IntField CALL_TIMER = IntField.length6(OCTET_7);
     private static final IntField CHANNEL_NUMBER = IntField.length10(OCTET_7 + 6);
@@ -44,6 +48,7 @@ public class VoiceCallAssignmentDuplicateTraffic extends VoiceCall implements IC
     private static final IntField OFN = IntField.length16(OCTET_8);
     private static final IntField IFN = IntField.length16(OCTET_10);
     private NXDNChannel mChannel;
+    private VoiceCallOption mVoiceCallOption;
 
     /**
      * Constructs an instance
@@ -77,7 +82,6 @@ public class VoiceCallAssignmentDuplicateTraffic extends VoiceCall implements IC
         sb.append(getCallType()).append(" VOICE CALL ASSIGNMENT");
         sb.append(" FROM:").append(getSource());
         sb.append(" TO:").append(getDestination());
-        sb.append(" ").append(getEncryptionKeyIdentifier());
         if(hasChannel())
         {
             sb.append(" CHANNEL:").append(getChannel());
@@ -89,6 +93,26 @@ public class VoiceCallAssignmentDuplicateTraffic extends VoiceCall implements IC
         sb.append(" ").append(getCallOption());
         sb.append(" TIMER:").append(getCallTimer());
         return sb.toString();
+    }
+
+    /**
+     * Voice call options for the call.
+     */
+    @Override
+    public VoiceCallOption getCallOption()
+    {
+        if(mVoiceCallOption == null)
+        {
+            mVoiceCallOption = new VoiceCallOption(getMessage().getInt(CALL_OPTION));
+        }
+
+        return mVoiceCallOption;
+    }
+
+    @Override
+    public List<Identifier> getIdentifiers()
+    {
+        return List.of(getSource(), getDestination());
     }
 
     @Override

@@ -36,7 +36,7 @@ public class MassRegistration extends Announcement
 {
     //Broadcast Parameters 1: 21-34
     private static final int[] RESERVED = new int[]{21, 22, 23, 24, 25};
-    private static final int[] REGISTRATION_WINDOW = new int[]{26, 27, 28, 39};
+    private static final int[] REGISTRATION_WINDOW = new int[]{26, 27, 28, 29};
     private static final int[] ALOHA_MASK = new int[]{30, 31, 32, 33, 34};
 
     //Broadcast Parameters 2: 56-79
@@ -84,6 +84,23 @@ public class MassRegistration extends Announcement
         sb.append(" SITE:").append(getSystemIdentityCode().getSite());
 
         return sb.toString();
+    }
+
+    /**
+     * Registration window value, 0 (cancel mass registration) to 15.  See TS 102 361-4 table 7.77 for the window
+     * length each value selects.
+     */
+    public int getRegistrationWindow()
+    {
+        return getMessage().getInt(REGISTRATION_WINDOW);
+    }
+
+    /**
+     * Aloha mask: the number of least significant bits of the address that a radio's address must match.
+     */
+    public int getAlohaMask()
+    {
+        return getMessage().getInt(ALOHA_MASK);
     }
 
     /**

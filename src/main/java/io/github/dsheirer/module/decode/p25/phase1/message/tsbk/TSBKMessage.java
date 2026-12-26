@@ -35,7 +35,7 @@ import java.util.List;
 public abstract class TSBKMessage extends P25P1Message
 {
     private static final int LAST_BLOCK_FLAG = 0;
-    private static final int ENCRYPTION_FLAG = 1;
+    private static final int PROTECTED_FLAG = 1;
     private static final int[] OPCODE = {2, 3, 4, 5, 6, 7};
     private static final int[] VENDOR = {8, 9, 10, 11, 12, 13, 14, 15};
     //16-bit CRC starts at OCTET 10, Bits 80-95
@@ -63,11 +63,19 @@ public abstract class TSBKMessage extends P25P1Message
     }
 
     /**
-     * Indicates if this is an encrypted LCW
+     * Indicates if this TSBK was sent in protected mode.
      */
-    public boolean isEncrypted()
+    public boolean isProtected()
     {
-        return getMessage().get(ENCRYPTION_FLAG);
+        return isProtected(getMessage());
+    }
+
+    /**
+     * Indicates if the TSBK was sent in protected mode (TIA-102.AABC-D 2.1: octet 0, bit 6).
+     */
+    public static boolean isProtected(BinaryMessage binaryMessage)
+    {
+        return binaryMessage.get(PROTECTED_FLAG);
     }
 
     /**
@@ -153,9 +161,9 @@ public abstract class TSBKMessage extends P25P1Message
 
         P25Utils.pad(sb, 30);
 
-        if(isEncrypted())
+        if(isProtected())
         {
-            sb.append(" ENCRYPTED");
+            sb.append(" PROTECTED");
         }
 
         return sb.toString();

@@ -39,8 +39,7 @@ public class AMBTCGroupAffiliationResponse extends AMBTCMessage
     private static final int[] HEADER_GROUP_WACN = {64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79};
     private static final int[] BLOCK_0_GROUP_WACN = {0, 1, 2, 3};
     private static final int[] BLOCK_0_GROUP_SYSTEM = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-    private static final int[] BLOCK_0_GROUP_ID = {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
-        33, 34, 35, 36, 37, 38, 39};
+    private static final int[] BLOCK_0_GROUP_ID = {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
     private static final int[] BLOCK_0_ANNOUNCEMENT_GROUP_ADDRESS = {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47};
     private static final int[] BLOCK_0_GROUP_ADDRESS = {48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63};
     private static final int BLOCK_0_LG = 64;
@@ -105,7 +104,8 @@ public class AMBTCGroupAffiliationResponse extends AMBTCMessage
         if(mGroupAddress == null && hasDataBlock(0))
         {
             int localAddress = getDataBlock(0).getMessage().getInt(BLOCK_0_GROUP_ADDRESS);
-            int wacn = getDataBlock(0).getMessage().getInt(BLOCK_0_GROUP_WACN);
+            int wacn = getHeader().getMessage().getInt(HEADER_GROUP_WACN) << 4;
+            wacn += getDataBlock(0).getMessage().getInt(BLOCK_0_GROUP_WACN);
             int system = getDataBlock(0).getMessage().getInt(BLOCK_0_GROUP_SYSTEM);
             int id = getDataBlock(0).getMessage().getInt(BLOCK_0_GROUP_ID);
             mGroupAddress = APCO25FullyQualifiedTalkgroupIdentifier.createAny(localAddress, wacn, system, id);

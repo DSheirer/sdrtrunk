@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.playlist.alias.identifier;
 
+import io.github.dsheirer.alias.id.talkgroup.DMRTimeslotTalkgroup;
 import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.gui.control.HexFormatter;
 import io.github.dsheirer.gui.control.IntegerFormatter;
@@ -32,11 +33,13 @@ import java.util.List;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.HPos;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
+import javafx.util.StringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,9 +54,12 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
     private Label mProtocolLabel;
     private Label mFormatLabel;
     private TextField mTalkgroupField;
+    private Label mTimeslotLabel;
+    private ComboBox<Integer> mTimeslotComboBox;
     private TextFormatter<Integer> mIntegerTextFormatter;
     private List<TalkgroupDetail> mTalkgroupDetails = new ArrayList<>();
     private TalkgroupValueChangeListener mTalkgroupValueChangeListener = new TalkgroupValueChangeListener();
+    private boolean mUpdatingTimeslot = false;
 
     /**
      * Constructs an instance
@@ -84,6 +90,13 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
         GridPane.setConstraints(getFormatLabel(), 3, 0);
         gridPane.getChildren().add(getFormatLabel());
 
+        GridPane.setHalignment(getTimeslotLabel(), HPos.RIGHT);
+        GridPane.setConstraints(getTimeslotLabel(), 4, 0);
+        gridPane.getChildren().add(getTimeslotLabel());
+
+        GridPane.setConstraints(getTimeslotComboBox(), 5, 0);
+        gridPane.getChildren().add(getTimeslotComboBox());
+
         getChildren().add(gridPane);
     }
 
@@ -106,6 +119,21 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
         {
             getTalkgroupField().setText(null);
         }
+
+        //The timeslot selection is only offered for DMR talkgroups that are limited to a timeslot
+        boolean timeslotTalkgroup = talkgroup instanceof DMRTimeslotTalkgroup;
+        getTimeslotLabel().setVisible(timeslotTalkgroup);
+        getTimeslotComboBox().setVisible(timeslotTalkgroup);
+        mUpdatingTimeslot = true;
+        if(talkgroup instanceof DMRTimeslotTalkgroup dmrTimeslotTalkgroup)
+        {
+            getTimeslotComboBox().getSelectionModel().select(Integer.valueOf(dmrTimeslotTalkgroup.getTimeslot()));
+        }
+        else
+        {
+            getTimeslotComboBox().getSelectionModel().clearSelection();
+        }
+        mUpdatingTimeslot = false;
 
         modifiedProperty().set(false);
     }
@@ -167,6 +195,55 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
         }
 
         return mFormatLabel;
+    }
+
+    private Label getTimeslotLabel()
+    {
+        if(mTimeslotLabel == null)
+        {
+            mTimeslotLabel = new Label("Timeslot");
+            mTimeslotLabel.setVisible(false);
+        }
+
+        return mTimeslotLabel;
+    }
+
+    /**
+     * Timeslot selection for DMR talkgroups limited to a timeslot: timeslot 1 or 2.
+     */
+    private ComboBox<Integer> getTimeslotComboBox()
+    {
+        if(mTimeslotComboBox == null)
+        {
+            mTimeslotComboBox = new ComboBox<>();
+            mTimeslotComboBox.getItems().addAll(1, 2);
+            mTimeslotComboBox.setConverter(new StringConverter<>()
+            {
+                @Override
+                public String toString(Integer timeslot)
+                {
+                    return timeslot == null ? "" : "Slot " + timeslot + " Only";
+                }
+
+                @Override
+                public Integer fromString(String string)
+                {
+                    return null;
+                }
+            });
+            mTimeslotComboBox.setTooltip(new Tooltip("Timeslot this alias is limited to, e.g. when a conventional " +
+                "repeater uses the same talkgroup on both timeslots.  Use a plain DMR Talkgroup to match any timeslot."));
+            mTimeslotComboBox.setVisible(false);
+            mTimeslotComboBox.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
+                if(!mUpdatingTimeslot && getItem() instanceof DMRTimeslotTalkgroup timeslotTalkgroup && newValue != null)
+                {
+                    timeslotTalkgroup.setTimeslot(newValue);
+                    modifiedProperty().set(true);
+                }
+            });
+        }
+
+        return mTimeslotComboBox;
     }
 
     private Label getProtocolLabel()
@@ -250,20 +327,44 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
                 "Format: 1 - 16,777,215"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.DMR, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
                 "Format: 1 - FFFFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.DPMR, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFFFF),
+                "Format: 0 - 16,777,215"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.DPMR, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFFFF),
+                "Format: 0 - FFFFFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.FLEETSYNC, IntegerFormat.FORMATTED,
                 new PrefixIdentFormatter(0,0xFFFFF), "Format: PPP-IIII = Prefix (0-127), Ident (0-8191)"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.LTR, IntegerFormat.FORMATTED, new LtrFormatter(0,0x3FFF),
                 "Format: A-HH-TTT = Area (0-1), Home (1-31), Talkgroup (1-255)"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.MPT1327, IntegerFormat.FORMATTED,
                 new PrefixIdentFormatter(0,0xFFFFF), "Format: PPP-IIII = Prefix (0-127), Ident (0-8191)"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.MOTOROLA_TYPE_II, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
+                "Format: 0 - 65535"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.MOTOROLA_TYPE_II, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
+                "Format: 0 - FFFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.NBFM, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
                 "Format: 1 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.NBFM, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFF),
                 "Format: 1 - FFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
+                "Format: 0 - 65535"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.FORMATTED, new IntegerFormatter(0,0xFFFF),
+                "Format: 0 - 65535"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
+                "Format: 0 - FFFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.NXDN, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65,535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
                 "Format: 0 - FFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.OPENSKY, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
+                "Format: 1 - 65535"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRA, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFFF),
+                "Format: 1 - 16,777,215"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
+                "Format: 1 - FFFFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFF),
+                "Format: 0 - 4,095"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFF),
+                "Format: 0 - FFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),

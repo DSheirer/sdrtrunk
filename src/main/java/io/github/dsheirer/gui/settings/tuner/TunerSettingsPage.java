@@ -29,9 +29,10 @@ import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
+import org.controlsfx.control.ToggleSwitch;
 
 /**
- * Tuner settings: the channelizer type and the RSPduo selection mode
+ * Tuner settings: the channelizer type, the RSPduo selection mode and channel signal level measurement
  */
 public class TunerSettingsPage extends SettingsPage
 {
@@ -39,10 +40,15 @@ public class TunerSettingsPage extends SettingsPage
         "This channelizer is more efficient when decoding 3 or more channels.";
     private static final String HELP_TEXT_HETERODYNE = "Heterodyne processes each channel on-demand.  This " +
         "channelizer may work better for computers with constrained resources when processing a small number of channels.";
+    private static final String HELP_TEXT_FAST_CONVOLUTION = "Fast Convolution (Overlap-Save) processes all " +
+        "channels from one FFT per block and applies each decoder's own filter, with much deeper adjacent channel " +
+        "rejection.  It uses less CPU than polyphase with several channels, but with one channel at high tuner sample " +
+        "rates it can use more.  Tuner sample rates that it can't use fall back to polyphase.";
 
     private TunerSettings mTunerSettings;
     private ChoiceBox<ChannelizerType> mChannelizerTypeChoiceBox;
     private ChoiceBox<RspDuoSelectionMode> mRspDuoTunerModeChoiceBox;
+    private ToggleSwitch mChannelSignalLevelSwitch;
 
     public TunerSettingsPage(Settings settings)
     {
@@ -53,12 +59,38 @@ public class TunerSettingsPage extends SettingsPage
         channelizer.addRow("Channelizer type", getChannelizerTypeChoiceBox()).requiresRestart()
             .defaultValue(getChannelizerTypeChoiceBox().valueProperty(), TunerSettings.DEFAULT_CHANNELIZER_TYPE,
                 getChannelizerTypeChoiceBox()::setValue)
-            .help(HELP_TEXT_POLYPHASE).help(HELP_TEXT_HETERODYNE);
+            .help(HELP_TEXT_POLYPHASE).help(HELP_TEXT_HETERODYNE)
+            .help(HELP_TEXT_FAST_CONVOLUTION);
 
         SettingsSection rspDuo = addSection("SDRplay RSPduo");
         rspDuo.addRow("RSPduo selection mode", getRspDuoTunerModeChoiceBox()).requiresRestart()
             .defaultValue(getRspDuoTunerModeChoiceBox().valueProperty(), TunerSettings.DEFAULT_RSP_DUO_TUNER_MODE,
                 getRspDuoTunerModeChoiceBox()::setValue);
+
+        SettingsSection channels = addSection("Channels");
+        channels.addRow("Measure channel signal level", getChannelSignalLevelSwitch())
+            .defaultValue(getChannelSignalLevelSwitch().selectedProperty(), TunerSettings.DEFAULT_CHANNEL_SIGNAL_LEVEL,
+                getChannelSignalLevelSwitch()::setSelected)
+            .help("Measures each channel's baseband power once a second, in dBFS, for the Signal column in Now " +
+                "Playing. It's measured after the channelizer and channel filters, so it's a relative level that can " +
+                "differ between channelizer types and channel bandwidths for the same signal. Adds a small amount of " +
+                "processing to every channel. Takes effect immediately.");
+    }
+
+    /**
+     * Switch to opt in to measuring the signal level of each channel.
+     */
+    private ToggleSwitch getChannelSignalLevelSwitch()
+    {
+        if(mChannelSignalLevelSwitch == null)
+        {
+            mChannelSignalLevelSwitch = new ToggleSwitch();
+            mChannelSignalLevelSwitch.setSelected(mTunerSettings.isChannelSignalLevel());
+            mChannelSignalLevelSwitch.selectedProperty().addListener((observable, oldValue, selected) ->
+                mTunerSettings.setChannelSignalLevel(selected));
+        }
+
+        return mChannelSignalLevelSwitch;
     }
 
     private ChoiceBox<ChannelizerType> getChannelizerTypeChoiceBox()

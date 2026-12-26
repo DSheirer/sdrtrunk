@@ -76,6 +76,18 @@ public abstract class RspTunerEditor<C extends RspTunerConfiguration> extends Tu
         gain.addRow("Gain", readout);
         mLnaLabel = gain.addRow("LNA", getLNASlider(), new Region());
         mIfGainLabel = gain.addRow("IF", getIfGainSlider(), getAgcCheckBox());
+        addOptimizeGainRow(gain);
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            getConfiguration().setLNA(getControlRsp().getLNA());
+            getConfiguration().setBasebandGainReduction(getControlRsp().getBasebandGainReduction());
+            saveConfiguration();
+        }
     }
 
     /**

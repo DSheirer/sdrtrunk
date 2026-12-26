@@ -30,6 +30,7 @@ import io.github.dsheirer.gui.table.TableColumnMonitor;
 import io.github.dsheirer.icon.IconModel;
 import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.IdentifierClass;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.ProcessingChain;
@@ -270,6 +271,18 @@ public class DecodeEventView extends HistoryTableView<IDecodeEvent,IDecodeEvent>
     {
         List<Identifier> identifiers = new ArrayList<>(identifierCollection.getIdentifiers(role));
         identifiers.removeIf(identifier -> identifier.getForm() == Form.TALKER_ALIAS);
+
+        //A radio whose role isn't known (eg telephone interconnect "Source/Target Address") shows as FROM.
+        if(role == Role.FROM && identifiers.isEmpty())
+        {
+            Identifier any = identifierCollection.getIdentifier(IdentifierClass.USER, Form.RADIO, Role.ANY);
+
+            if(any != null)
+            {
+                identifiers.add(any);
+            }
+        }
+
         return identifiers;
     }
 

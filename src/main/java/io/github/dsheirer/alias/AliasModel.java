@@ -23,13 +23,13 @@ import io.github.dsheirer.alias.id.AliasIDType;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentifier;
+import io.github.dsheirer.playlist.UidAssigner;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javafx.collections.FXCollections;
-import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,14 +45,39 @@ public class AliasModel
     public static final String NO_ALIAS_LIST = "(No Alias List)";
     private ObservableList<Alias> mAliases = FXCollections.observableArrayList(Alias.extractor());
     private ObservableList<String> mAliasListNames = FXCollections.observableArrayList();
+    private final UidAssigner<Alias> mUidAssigner = new UidAssigner<>(Alias::getUid, Alias::setUid);
     private Map<String,AliasList> mAliasListMap = new HashMap<>();
     private ObservableList<AliasListConfiguration> mAliasListConfigurations =
         FXCollections.observableArrayList(AliasListConfiguration.extractor());
 
     public AliasModel()
     {
-        //Register a listener to detect alias changes and broadcast change events to cause playlist save requests
-        mAliases.addListener(new AliasListChangeListener());
+        //First, so the other listeners see the uid of an added alias
+        mAliases.addListener(mUidAssigner);
+    }
+
+    /**
+     * Indicates if an alias was given a persistent uid since the last call, so the playlist needs saving.
+     */
+    public boolean consumeUidAssignments()
+    {
+        return mUidAssigner.consumeAssigned();
+    }
+
+    /**
+     * Alias with the persistent uid, or null
+     */
+    public Alias getAliasByUid(int uid)
+    {
+        for(Alias alias: new java.util.ArrayList<>(mAliases))
+        {
+            if(alias.getUid() == uid)
+            {
+                return alias;
+            }
+        }
+
+        return null;
     }
 
     public ObservableList<Alias> aliasList()
@@ -369,6 +394,15 @@ public class AliasModel
     {
         removeAliases(aliases);
         mAliases.addAll(aliases);
+
+        //Update the alias lists after the add change notification completes.  Adding an alias to an alias list can
+        //flag talkgroup/radio overlaps on this and other aliases, which fires update changes on the alias list.  If
+        //that happens from within a change listener, listeners registered later (e.g. the alias editor's filtered and
+        //sorted views) receive the nested update before the add and their state is corrupted.
+        for(Alias alias: aliases)
+        {
+            addToAliasList(alias);
+        }
     }
 
     /**
@@ -382,6 +416,21 @@ public class AliasModel
         }
 
         mAliases.add(alias);
+        addToAliasList(alias);
+    }
+
+    /**
+     * Registers the alias list name and adds the alias to the cached alias list, if one exists.  Invoke after the
+     * alias is added to the alias model, never from within a change listener on the alias model.
+     */
+    private void addToAliasList(Alias alias)
+    {
+        addAliasList(alias.getAliasListName());
+
+        if(hasAliasList(alias.getAliasListName()))
+        {
+            getAliasList(alias.getAliasListName()).addAlias(alias);
+        }
     }
 
     private boolean hasAliasList(String aliasListName)
@@ -520,47 +569,6 @@ public class AliasModel
                         if(!alias.hasBroadcastChannel(updatedStreamName))
                         {
                             alias.addAliasID(new BroadcastChannel(updatedStreamName));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Monitors alias additions and removals and updates alias lists
-     */
-    public class AliasListChangeListener implements ListChangeListener<Alias>
-    {
-        @Override
-        public void onChanged(ListChangeListener.Change<? extends Alias> change)
-        {
-            while(change.next())
-            {
-                if(change.wasAdded())
-                {
-                    for(Alias alias: change.getAddedSubList())
-                    {
-                        addAliasList(alias.getAliasListName());
-
-                        if(hasAliasList(alias.getAliasListName()))
-                        {
-                            getAliasList(alias.getAliasListName()).addAlias(alias);
-                        }
-                    }
-                }
-                else if(change.wasRemoved())
-                {
-                    for(Alias alias: change.getRemoved())
-                    {
-                        if(hasAliasList(alias.getAliasListName()))
-                        {
-                            AliasList aliasList = getAliasList(alias.getName());
-
-                            if(alias != null)
-                            {
-                                aliasList.removeAlias(alias);
-                            }
                         }
                     }
                 }

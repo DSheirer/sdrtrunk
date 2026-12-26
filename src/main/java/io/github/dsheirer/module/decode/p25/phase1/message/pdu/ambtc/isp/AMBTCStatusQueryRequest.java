@@ -75,9 +75,9 @@ public class AMBTCStatusQueryRequest extends AMBTCMessage
 
     public Identifier getTargetId()
     {
-        if(mTargetId == null)
+        if(mTargetId == null && hasDataBlock(0))
         {
-            mTargetId = APCO25RadioIdentifier.createTo(getHeader().getMessage().getInt(BLOCK_0_TARGET_ID));
+            mTargetId = APCO25RadioIdentifier.createTo(getDataBlock(0).getMessage().getInt(BLOCK_0_TARGET_ID));
         }
 
         return mTargetId;
@@ -108,9 +108,9 @@ public class AMBTCStatusQueryRequest extends AMBTCMessage
 
     public Identifier getSourceAddress()
     {
-        if(mSourceAddress == null && hasDataBlock(0))
+        if(mSourceAddress == null)
         {
-            mSourceAddress = APCO25RadioIdentifier.createFrom(getDataBlock(0).getMessage().getInt(HEADER_ADDRESS));
+            mSourceAddress = APCO25RadioIdentifier.createFrom(getHeader().getMessage().getInt(HEADER_ADDRESS));
         }
 
         return mSourceAddress;

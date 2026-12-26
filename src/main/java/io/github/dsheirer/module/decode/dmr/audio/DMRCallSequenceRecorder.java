@@ -34,6 +34,7 @@ import io.github.dsheirer.module.decode.dmr.message.data.lc.full.hytera.HyteraGr
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.hytera.HyteraUnitToUnitVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.CapacityPlusWideAreaVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaGroupVoiceChannelUser;
+import io.github.dsheirer.module.decode.dmr.message.data.lc.full.motorola.MotorolaUnitToUnitVoiceChannelUser;
 import io.github.dsheirer.module.decode.dmr.message.data.terminator.Terminator;
 import io.github.dsheirer.module.decode.dmr.message.voice.VoiceMessage;
 import io.github.dsheirer.settings.Settings;
@@ -206,6 +207,7 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
                 switch(message.getOpcode())
                 {
                     case FULL_MOTOROLA_GROUP_VOICE_CHANNEL_USER:
+                    case FULL_MOTOROLA_RAS_GROUP_VOICE_CHANNEL_USER:
                         if(message instanceof MotorolaGroupVoiceChannelUser cpvcu)
                         {
                             if(mCallSequence == null)
@@ -295,6 +297,26 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
                                 mCallSequence.setToIdentifier(gvcu.getTalkgroup());
                                 mCallSequence.setCallType(CALL_TYPE_GROUP);
                                 mCallSequence.setEncrypted(gvcu.getServiceOptions().isEncrypted());
+                            }
+                        }
+                        break;
+                    case FULL_MOTOROLA_UNIT_TO_UNIT_VOICE_CHANNEL_USER:
+                    case FULL_MOTOROLA_RAS_UNIT_TO_UNIT_VOICE_CHANNEL_USER:
+                        if(message instanceof MotorolaUnitToUnitVoiceChannelUser muuvcu)
+                        {
+                            if(mCallSequence == null)
+                            {
+                                mFromIdentifier = muuvcu.getSourceRadio();
+                                mToIdentifier = muuvcu.getTargetRadio();
+                                mCallType = CALL_TYPE_INDIVIDUAL;
+                                mEncrypted = muuvcu.getServiceOptions().isEncrypted();
+                            }
+                            else
+                            {
+                                mCallSequence.setFromIdentifier(muuvcu.getSourceRadio());
+                                mCallSequence.setToIdentifier(muuvcu.getTargetRadio());
+                                mCallSequence.setCallType(CALL_TYPE_INDIVIDUAL);
+                                mCallSequence.setEncrypted(muuvcu.getServiceOptions().isEncrypted());
                             }
                         }
                         break;

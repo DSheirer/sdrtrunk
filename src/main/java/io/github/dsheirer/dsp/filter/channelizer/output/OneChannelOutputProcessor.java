@@ -86,7 +86,7 @@ public class OneChannelOutputProcessor extends ChannelOutputProcessor
     @Override
     public void setFrequencyOffset(long frequency)
     {
-        enqueueUpdate(() -> mMixerAssembler.getMixer().setFrequency(frequency));
+        enqueueUpdate(() -> mMixerAssembler.setFrequency(frequency));
     }
 
     /**

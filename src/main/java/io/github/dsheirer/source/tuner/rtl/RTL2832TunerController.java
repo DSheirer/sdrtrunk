@@ -35,6 +35,7 @@ import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerClass;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.manager.UsbDeviceLookup;
 import io.github.dsheirer.source.tuner.rtl.e4k.E4KTunerConfiguration;
@@ -87,8 +88,12 @@ public class RTL2832TunerController extends TunerController
     private int mUsbSerialNumberIndex = 0;
     private SampleRate mSampleRate = DEFAULT_SAMPLE_RATE;
     private int[] mTunerGains = new int[0];
+    private boolean mAgc = false;
+    private int mGain = 0;
     private boolean mBiasTEnabled = false;
     private boolean mStreaming = false;
+    private long mTunerMinimumFrequency = 0;
+    private long mTunerMaximumFrequency = 0;
 
     /**
      * Constructs an instance
@@ -200,12 +205,32 @@ public class RTL2832TunerController extends TunerController
     /**
      * Applies the frequency limits and usable bandwidth for the embedded tuner type.
      */
-    private void configureTunerLimits(long minimum, long maximum, int dcSpikeHalfBandwidth, double usableBandwidth)
+    void configureTunerLimits(long minimum, long maximum, int dcSpikeHalfBandwidth, double usableBandwidth)
     {
+        mTunerMinimumFrequency = minimum;
+        mTunerMaximumFrequency = maximum;
         setMinimumFrequency(minimum);
         setMaximumFrequency(maximum);
         setMiddleUnusableHalfBandwidth(dcSpikeHalfBandwidth);
         setUsableBandwidthPercentage(usableBandwidth);
+    }
+
+    /**
+     * Hardware minimum tunable frequency of the embedded tuner, independent of any user configured limit.
+     * @return minimum in Hertz, or 0 if the embedded tuner type has not been configured yet
+     */
+    public long getTunerMinimumFrequency()
+    {
+        return mTunerMinimumFrequency;
+    }
+
+    /**
+     * Hardware maximum tunable frequency of the embedded tuner, independent of any user configured limit.
+     * @return maximum in Hertz, or 0 if the embedded tuner type has not been configured yet
+     */
+    public long getTunerMaximumFrequency()
+    {
+        return mTunerMaximumFrequency;
     }
 
     /**
@@ -666,6 +691,91 @@ public class RTL2832TunerController extends TunerController
                 device.setTunerGain(supported);
             }
         });
+
+        mAgc = tunerAgc;
+        mGain = supported;
+    }
+
+    /**
+     * Indicates if the tuner's automatic gain control is turned on.
+     */
+    public boolean isAGC()
+    {
+        return mAgc;
+    }
+
+    /**
+     * Current manual gain, in tenths of a dB, which applies when AGC is off.
+     */
+    public int getGain()
+    {
+        return mGain;
+    }
+
+    /**
+     * Gain ladder of the embedded tuner's supported gains, or null when the tuner doesn't support manual gain.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        if(!hasGainControl())
+        {
+            return null;
+        }
+
+        return new GainLadder()
+        {
+            private boolean mSavedAgc;
+            private int mSavedGain;
+
+            @Override
+            public int getStepCount()
+            {
+                return mTunerGains.length;
+            }
+
+            @Override
+            public int getStep()
+            {
+                int closest = 0;
+
+                for(int step = 1; step < mTunerGains.length; step++)
+                {
+                    if(Math.abs(mTunerGains[step] - mGain) < Math.abs(mTunerGains[closest] - mGain))
+                    {
+                        closest = step;
+                    }
+                }
+
+                return closest;
+            }
+
+            @Override
+            public void setStep(int step) throws SourceException
+            {
+                setGain(false, mTunerGains[step]);
+            }
+
+            @Override
+            public String getStepLabel(int step)
+            {
+                return String.format("%.1f dB", mTunerGains[step] / 10.0);
+            }
+
+            @Override
+            public void prepare() throws SourceException
+            {
+                mSavedAgc = mAgc;
+                mSavedGain = mGain;
+                setGain(false, mGain);
+            }
+
+            @Override
+            public void restore() throws SourceException
+            {
+                setGain(mSavedAgc, mSavedGain);
+            }
+        };
     }
 
     /**

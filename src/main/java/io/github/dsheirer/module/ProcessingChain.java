@@ -74,6 +74,7 @@ import io.github.dsheirer.source.SourceEvent;
 import io.github.dsheirer.source.heartbeat.Heartbeat;
 import io.github.dsheirer.source.heartbeat.IHeartbeatListener;
 import io.github.dsheirer.source.heartbeat.IHeartbeatProvider;
+import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -182,7 +183,7 @@ public class ProcessingChain implements Listener<ChannelEvent>
      */
     public PrimaryDecoder getPrimaryDecoder()
     {
-        for(Module module : mModules)
+        for(Module module : getModules())
         {
             if(module instanceof PrimaryDecoder decoder)
             {
@@ -324,11 +325,21 @@ public class ProcessingChain implements Listener<ChannelEvent>
     }
 
     /**
-     * List of current modules for this processing chain
+     * List of current modules for this processing chain.  This is a copy, so the caller can iterate it while modules
+     * are added to or removed from the chain on another thread.
      */
     public List<Module> getModules()
     {
-        return Collections.unmodifiableList(mModules);
+        mModuleLock.lock();
+
+        try
+        {
+            return Collections.unmodifiableList(new ArrayList<>(mModules));
+        }
+        finally
+        {
+            mModuleLock.unlock();
+        }
     }
 
     /**
@@ -715,7 +726,10 @@ public class ProcessingChain implements Listener<ChannelEvent>
             if(mSource != null)
             {
                 //Broadcast the source sample rate so that each of the modules can self-configure
-                mSourceEventBroadcaster.broadcast(SourceEvent.sampleRateChange(mSource.getSampleRate(), "Processing Chain Startup"));
+                boolean channelFiltered = mSource instanceof TunerChannelSource tunerChannelSource &&
+                    tunerChannelSource.isChannelFiltered();
+                mSourceEventBroadcaster.broadcast(SourceEvent.sampleRateChange(mSource.getSampleRate(), channelFiltered,
+                    "Processing Chain Startup"));
 
                 //Broadcast the source center frequency / sample rate so that each of the modules can self-configure
                 mSourceEventBroadcaster.broadcast(SourceEvent.frequencyChange(mSource, mSource.getFrequency(), "Processing Chain Startup"));

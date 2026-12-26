@@ -72,19 +72,23 @@ public class PacketSequenceMessageFactory
 
                 if(packet != null)
                 {
-                    switch(primaryHeader.getServiceAccessPoint())
+                    IMessage message = switch(primaryHeader.getServiceAccessPoint())
                     {
-                        case IP_PACKET_DATA:
-                            return createIPPacketData(packetSequence, packet);
-                        case PROPRIETARY_DATA:
-                            return createProprietary(packetSequence, packet);
-                        case SHORT_DATA:
-                            return createDefinedShortData(packetSequence, packet);
-                        default:
-//                            mLog.info("Unknown Packet SAP: " + primaryHeader.getServiceAccessPoint() + " - returning unknown packet");
-                            return new DMRPacketMessage(packetSequence, new UnknownPacket(packet, 0), packet,
-                                    packetSequence.getTimeslot(), packetSequence.getPacketSequenceHeader().getTimestamp());
+                        case IP_PACKET_DATA -> createIPPacketData(packetSequence, packet);
+                        case PROPRIETARY_DATA -> createProprietary(packetSequence, packet);
+                        case SHORT_DATA -> createDefinedShortData(packetSequence, packet);
+                        default -> new DMRPacketMessage(packetSequence, new UnknownPacket(packet, 0), packet,
+                                packetSequence.getTimeslot(), packetSequence.getPacketSequenceHeader().getTimestamp());
+                    };
+
+                    //A confirmed packet with a data block that fails its CRC-9 is corrupt
+                    if(packetSequence.isConfirmedData() && message instanceof DMRPacketMessage packetMessage &&
+                            !checkConfirmedCRC(packetSequence.getDataBlocks()))
+                    {
+                        packetMessage.setValid(false);
                     }
+
+                    return message;
                 }
             }
             else if(packetSequence.hasUDTHeader() && packetSequence.hasDataBlocks())
@@ -99,6 +103,23 @@ public class PacketSequenceMessageFactory
         }
 
         return null;
+    }
+
+    /**
+     * Checks the CRC-9 of each confirmed data block and marks the blocks that fail as invalid.
+     * @param dataBlocks of a confirmed packet
+     * @return true if every data block passes its CRC-9
+     */
+    public static boolean checkConfirmedCRC(List<DataBlock> dataBlocks)
+    {
+        boolean passed = true;
+
+        for(DataBlock dataBlock: dataBlocks)
+        {
+            passed &= dataBlock.checkConfirmedCRC();
+        }
+
+        return passed;
     }
 
     /**

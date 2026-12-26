@@ -208,6 +208,49 @@ public abstract class C4FMSymbolProcessor
     }
 
     /**
+     * Initial sample equalizer gain, as a factor of the nominal gain (see getNominalGainScalar()), applied when the
+     * sample equalizer is configured or reset.  Default is 1.0.  The sync detection score scales with the gain, so a
+     * protocol with a short sync pattern can vary this to acquire under-deviated transmitters, after which the
+     * sync-based gain adjustment converges.
+     * @return initial gain factor, within the minimum and maximum gain factors.
+     */
+    public double getSampleGainInitialFactor()
+    {
+        return 1.0;
+    }
+
+    /**
+     * Minimum sample equalizer gain, as a factor of the nominal gain (see getNominalGainScalar()).  Default is 0.9,
+     * allowing the gain to float down by 10%.  Protocols whose transmitters vary widely from the nominal deviation (ie
+     * YSF wide and narrow deviation modes) can override this to widen the range.
+     * @return minimum gain factor.
+     */
+    public double getSampleGainMinimumFactor()
+    {
+        return 1.0 - SAMPLE_GAIN_TOLERANCE;
+    }
+
+    /**
+     * Maximum sample equalizer gain, as a factor of the nominal gain (see getNominalGainScalar()).  Default is 1.1,
+     * allowing the gain to float up by 10%.
+     * @return maximum gain factor.
+     */
+    public double getSampleGainMaximumFactor()
+    {
+        return 1.0 + SAMPLE_GAIN_TOLERANCE;
+    }
+
+    /**
+     * Maximum sample-to-sample standard deviation (radians) across a detected sync pattern, above which the detection
+     * is rejected as noise.  The standard deviation of a signal scales with its deviation, so decoders for protocols
+     * with wider deviation than P25 (+/-1800 Hz) override this to scale it up.
+     */
+    public double getNoiseStandardDeviationThreshold()
+    {
+        return 0.25;
+    }
+
+    /**
      * Threshold score for a sync detection.
      */
     public abstract float getSyncThresholdDetected();
@@ -272,6 +315,31 @@ public abstract class C4FMSymbolProcessor
     }
 
     /**
+     * Maximum bit errors in a detected sync pattern, while synchronized, for a balance correction that exceeds the
+     * recalibrate threshold to re-initialize the sample equalizer, applying the sync detection's balance, gain and
+     * timing corrections in full.  Sync detections with more bit errors apply their corrections through the loop gain,
+     * like any other sync detection while synchronized.  Marginal sync detections (ie in a simulcast or multipath fade)
+     * can measure large, false balance and gain corrections, and the re-initialization then skews the constellation
+     * until subsequent sync detections slowly correct it.  Default implementation imposes no limit.
+     * @return maximum sync pattern bit error count for a recalibration while synchronized.
+     */
+    public int getSyncRecalibrateMaxBitErrors()
+    {
+        return Integer.MAX_VALUE;
+    }
+
+    /**
+     * Sample equalizer loop gain for balance and gain corrections from a sync detection without sync pattern bit errors
+     * while synchronized.  Sync detections with bit errors use the default loop gain (0.05).  Default implementation
+     * returns the default loop gain.
+     * @return loop gain for an error free sync detection.
+     */
+    public float getCleanSyncLoopGain()
+    {
+        return SampleEqualizer.EQUALIZER_LOOP_GAIN;
+    }
+
+    /**
      * Number of symbols without a sync detection after which syncInactivityTimeout() is invoked.  Default is zero,
      * which disables the timeout.
      * @return timeout as a count of symbols, or zero to disable.
@@ -279,6 +347,15 @@ public abstract class C4FMSymbolProcessor
     protected int getSyncInactivityTimeoutSymbolCount()
     {
         return 0;
+    }
+
+    /**
+     * Indicates if syncInactivityTimeout() repeats every timeout period while no sync is detected, instead of being
+     * invoked once per period of inactivity.  Default is false.
+     */
+    protected boolean isSyncInactivityTimeoutRepeating()
+    {
+        return false;
     }
 
     /**
@@ -426,7 +503,10 @@ public abstract class C4FMSymbolProcessor
 
                     symbolsSinceLastSync++;
 
-                    if(symbolsSinceLastSync == getSyncInactivityTimeoutSymbolCount())
+                    int inactivityTimeout = getSyncInactivityTimeoutSymbolCount();
+
+                    if(inactivityTimeout > 0 && (symbolsSinceLastSync == inactivityTimeout ||
+                            (isSyncInactivityTimeoutRepeating() && symbolsSinceLastSync % inactivityTimeout == 0)))
                     {
                         syncInactivityTimeout();
                     }
@@ -458,7 +538,7 @@ public abstract class C4FMSymbolProcessor
                     float softSymbolLag = mSampleEqualizer.getEqualizedSymbol(mBuffer[lagIntegral], mBuffer[lagIntegral + 1], lag - lagIntegral);
 
                     //Gardner symbol timing error detector using the half-symbol (lagging) sample between the previous and
-                    //current symbols.  A positive error means the symbol is sampled late, so the next sample is advanced.
+                    //current symbols.  A positive error means the symbol is sampled early, so the next sample is delayed.
                     double timingAdjustment = 0.0;
 
                     if(mSynchronized && getTimingTrackingGain() > 0)
@@ -697,7 +777,7 @@ public abstract class C4FMSymbolProcessor
     {
         mSamplesPerSymbol = samplesPerSymbol;
         mSamplePoint = samplesPerSymbol;
-        mNoiseStandardDeviationThreshold = .25;
+        mNoiseStandardDeviationThreshold = getNoiseStandardDeviationThreshold();
         mOptimizeFineIncrement = samplesPerSymbol / 200.0f;
         mLaggingSyncOffset = samplesPerSymbol / 2.0f;
         //Make the sync workspace long enough to hold the detected sync waveform +/- one symbol period for timing optimization
@@ -1018,7 +1098,7 @@ public abstract class C4FMSymbolProcessor
         }
 
         //Absolute balance (equalized symbol domain) that cancels the DC offset measured across the sync pattern
-        float measuredBalance = -getBalance(offset) * mSampleEqualizer.mGain;
+        float measuredBalance = -getBalance(offset) * mSampleEqualizer.mGain + mActiveSyncDetector.getPatternSymbolMean();
 
         //Find the optimal symbol timing
         double samplesPerSymbol = mSamplesPerSymbol;
@@ -1089,8 +1169,8 @@ public abstract class C4FMSymbolProcessor
      * Sample equalizer providing gain and balance (DC offset compensation).
      *
      * Note: equalizer is initialized with a nominal gain derived from the samples per symbol and the protocol's outer
-     * symbol deviation and symbol rate (see getNominalGainScalar()), and is constrained to +/- 10% of that nominal
-     * value.  Gain value is adjusted and optimized with each sync detection.
+     * symbol deviation and symbol rate (see getNominalGainScalar()), and is constrained to the protocol's minimum and
+     * maximum gain factors of that nominal value (+/- 10% by default).  Gain value is adjusted and optimized with each sync detection.
      */
     public class SampleEqualizer
     {
@@ -1108,6 +1188,7 @@ public abstract class C4FMSymbolProcessor
         private float mBalance = 0.0f;
         private float mGain = 1.0f;
         private float mGainInitial = 1.0f;
+        private float mGainNominal = 1.0f;
         private float mGainMax = 1.0f;
         private float mGainMin = 1.0f;
         private final boolean mDynamicBalanceTracking;
@@ -1168,8 +1249,10 @@ public abstract class C4FMSymbolProcessor
 //                    "] Applying [" + DEBUG_DF.format(balanceCorrection * EQUALIZER_LOOP_GAIN) +
 //                    "] Synchronized [" + mSynchronized + "] " + correction);
 
-            //Re-initialize the equalizer any time the balance correction value exceeds the threshold.
-            if(mSynchronized && Math.abs(balanceCorrection) > EQUALIZER_RECALIBRATE_THRESHOLD)
+            //Re-initialize the equalizer when the balance correction value exceeds the threshold, but only for a sync
+            //detection with few enough bit errors (see getSyncRecalibrateMaxBitErrors()).
+            if(mSynchronized && Math.abs(balanceCorrection) > EQUALIZER_RECALIBRATE_THRESHOLD &&
+                    correction.getCorrectedBitCount() <= getSyncRecalibrateMaxBitErrors())
             {
                 reset();
             }
@@ -1178,9 +1261,9 @@ public abstract class C4FMSymbolProcessor
             //apply as new settings on initial sync detect or any time an excess balance correction is supplied.
             if(mSynchronized)
             {
-                mBalanceOptimized += (mBalance - mBalanceOptimized + balanceCorrection) * EQUALIZER_LOOP_GAIN;
-//                mBalanceOptimized = mBalance + (balanceCorrection * EQUALIZER_LOOP_GAIN);
-                mGain += (correction.getGainAdjustment() * EQUALIZER_LOOP_GAIN);
+                float loopGain = correction.getCorrectedBitCount() == 0 ? getCleanSyncLoopGain() : EQUALIZER_LOOP_GAIN;
+                mBalanceOptimized += (mBalance - mBalanceOptimized + balanceCorrection) * loopGain;
+                mGain += (correction.getGainAdjustment() * loopGain);
             }
             else
             {
@@ -1229,13 +1312,13 @@ public abstract class C4FMSymbolProcessor
         public void configure(double samplesPerSymbol)
         {
             double nominalGain = samplesPerSymbol * getNominalGainScalar();
-            mGainInitial = (float)nominalGain;
+            mGainNominal = (float)nominalGain;
+            mGainInitial = (float)(nominalGain * getSampleGainInitialFactor());
             mGain = mGainInitial;
 
             //Allow the gain to float up/down by a fraction of the nominal gain
-            float tolerance = (float)(nominalGain * SAMPLE_GAIN_TOLERANCE);
-            mGainMax = mGain + tolerance;
-            mGainMin = mGain - tolerance;
+            mGainMax = (float)(nominalGain * getSampleGainMaximumFactor());
+            mGainMin = (float)(nominalGain * getSampleGainMinimumFactor());
         }
 
         /**
@@ -1244,6 +1327,7 @@ public abstract class C4FMSymbolProcessor
         public void reset()
         {
             mSynchronized = false;
+            mGainInitial = mGainNominal * (float)getSampleGainInitialFactor();
             mGain = mGainInitial;
         }
 
@@ -1452,7 +1536,7 @@ public abstract class C4FMSymbolProcessor
         {
             double optimizedFinalSymbolOffset = offset + additionalOffset + timingCorrection;
             float adjustedGain = mSampleEqualizer.mGain + gainAccumulator;
-            measuredBalance = -getBalance(optimizedFinalSymbolOffset) * adjustedGain;
+            measuredBalance = -getBalance(optimizedFinalSymbolOffset) * adjustedGain + mActiveSyncDetector.getPatternSymbolMean();
             optimizationScore = score(optimizedFinalSymbolOffset, mSamplesPerSymbol, measuredBalance, adjustedGain);
         }
 

@@ -32,15 +32,16 @@ public enum ModeDecoderType
     AM("am", DecoderType.AM),
     APCO25("p25", DecoderType.P25_PHASE1),
     DMR("dmr", DecoderType.DMR),
-    DSTAR("d-star", null),
+    DSTAR("d-star", DecoderType.DSTAR),
     FM("fm", DecoderType.NBFM),
     FMN("fmn", DecoderType.NBFM),
     NXDN48("nxdn48", DecoderType.NXDN),
     NXDN96("nxdn96", DecoderType.NXDN),
     TELM("telm", null),
+    TETRA("tetra", DecoderType.TETRA),
     USB("usb", null),
     LSB("lsb", null),
-    YAESU_SYSTEM_FUSION("ysf", null),
+    YAESU_SYSTEM_FUSION("ysf", DecoderType.YSF),
     UNKNOWN("UNKNOWN", null);
 
     private String mValue;

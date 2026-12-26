@@ -47,6 +47,7 @@ import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex;
 import io.github.dsheirer.service.radioreference.RadioReferenceFrequencyIndex.RankedCandidate;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -54,6 +55,11 @@ import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.paint.Color;
+import java.util.HashMap;
+import java.util.Map;
+import io.github.dsheirer.gui.spectrum.SpectralDisplayTheme;
 
 /**
  * Radio reference candidates layer.  Lists the radio reference frequencies near the frequency under the mouse,
@@ -62,17 +68,35 @@ import javafx.scene.control.Tooltip;
  *
  * The candidates come from the radio reference frequency index, which needs a premium account and the user's location.
  * Looking up a frequency doesn't call the web service.
+ *
+ * Optionally marks each indexed frequency in the display's span that no playlist channel decodes with a small
+ * triangle on the spectrum's frequency axis, faded with distance from the user.  This includes every frequency of a
+ * trunked site, traffic channels too, unless the site is already in the playlist.  Markers closer together than a
+ * pixel are drawn as one.
  */
 public class RadioReferenceLayer extends SpectralDisplayLayer
 {
     private static final DecimalFormat FREQUENCY_FORMAT = new DecimalFormat("0.00000");
     private static final long MIN_TOLERANCE_HZ = 3_000;
-    private static final double TOLERANCE_PIXELS = 3.0;
     private static final int MAX_CANDIDATES = 6;
+    private static final double MARKER_HEIGHT = 8.0;
+    private static final double MARKER_HALF_WIDTH = 4.0;
+    private static final double MARKER_NEAR_KILOMETERS = 25.0;
+    private static final double MARKER_MIN_OPACITY = 0.5;
+    private static final double TOLERANCE_PIXELS = MARKER_HALF_WIDTH;
+    private static final long MARKER_REFRESH_MILLIS = 2000;
 
     private final RadioReferenceFrequencyIndex mIndex;
     private final RadioReferencePlaylistActions mActions;
     private final BooleanProperty mHoverCandidates = new SimpleBooleanProperty(true);
+    private final BooleanProperty mFrequencyMarkers = new SimpleBooleanProperty(true);
+    private final Runnable mIndexListener = this::indexUpdated;
+    private volatile boolean mIndexChanged = true;
+    private List<Marker> mMarkers = Collections.emptyList();
+    private long mMarkersMinimum = Long.MIN_VALUE;
+    private long mMarkersMaximum = Long.MIN_VALUE;
+    private long mMarkersTime;
+    private double[] mMarkerColumns = new double[0];
     private long mResultsFrequency = Long.MIN_VALUE;
     private long mResultsTolerance;
     private List<RankedCandidate> mResults = Collections.emptyList();
@@ -90,6 +114,15 @@ public class RadioReferenceLayer extends SpectralDisplayLayer
         mIndex = index;
         mActions = actions;
         mHoverCandidates.addListener((ob, ov, nv) -> requestRender());
+        mFrequencyMarkers.addListener((ob, ov, nv) -> requestRender());
+    }
+
+    /**
+     * Marks the radio reference frequencies that aren't in the playlist on the frequency axis
+     */
+    public BooleanProperty frequencyMarkersProperty()
+    {
+        return mFrequencyMarkers;
     }
 
     /**
@@ -105,8 +138,182 @@ public class RadioReferenceLayer extends SpectralDisplayLayer
     {
         if(mIndex != null)
         {
+            mIndex.addUpdateListener(mIndexListener);
             mIndex.start();
         }
+    }
+
+    @Override
+    protected void detached()
+    {
+        if(mIndex != null)
+        {
+            mIndex.removeUpdateListener(mIndexListener);
+        }
+    }
+
+    /**
+     * Index contents changed, on the index thread
+     */
+    private void indexUpdated()
+    {
+        mIndexChanged = true;
+        requestRender();
+    }
+
+    /**
+     * Draws a marker on the frequency axis for each indexed frequency in the span that isn't in the playlist.
+     */
+    @Override
+    public void renderSpectrumForeground(GraphicsContext gc, RenderArea area)
+    {
+        SpectralDisplayModel model = getModel();
+
+        if(mIndex == null || !mFrequencyMarkers.get() || model == null || !model.hasSource() || area.width() <= 0)
+        {
+            return;
+        }
+
+        List<Marker> markers = getMarkers(model);
+
+        if(markers.isEmpty())
+        {
+            return;
+        }
+
+        //The most opaque (nearest) marker in each pixel column
+        int columns = (int)Math.ceil(area.width());
+
+        if(mMarkerColumns.length < columns)
+        {
+            mMarkerColumns = new double[columns];
+        }
+
+        Arrays.fill(mMarkerColumns, 0, columns, 0.0);
+        double minimum = model.getDisplayMinFrequency();
+        double maximum = model.getDisplayMaxFrequency();
+
+        for(Marker marker: markers)
+        {
+            if(marker.frequencyHz() >= minimum && marker.frequencyHz() <= maximum)
+            {
+                int column = (int)Math.floor(model.getX(marker.frequencyHz(), area.width()));
+
+                if(column >= 0 && column < columns)
+                {
+                    mMarkerColumns[column] = Math.max(mMarkerColumns[column], marker.opacity());
+                }
+            }
+        }
+
+        SpectralDisplayTheme theme = getSpectralDisplay().getTheme();
+        Color color = theme.getCandidateMarker();
+        double base = Math.floor(area.plotHeight());
+
+        for(int column = 0; column < columns; column++)
+        {
+            double opacity = mMarkerColumns[column];
+
+            if(opacity > 0)
+            {
+                double x = column + 0.5;
+                gc.setFill(Color.color(color.getRed(), color.getGreen(), color.getBlue(),
+                    color.getOpacity() * opacity));
+                gc.fillPolygon(new double[]{x - MARKER_HALF_WIDTH, x, x + MARKER_HALF_WIDTH},
+                    new double[]{base, base - MARKER_HEIGHT, base}, 3);
+            }
+        }
+    }
+
+    /**
+     * Markers for the tuner's frequency range, looked up again when the range or the index changes, and every couple
+     * of seconds for playlist changes
+     */
+    private List<Marker> getMarkers(SpectralDisplayModel model)
+    {
+        long minimum = model.getMinFrequency();
+        long maximum = model.getMaxFrequency();
+        long now = System.currentTimeMillis();
+
+        if(mIndexChanged || minimum != mMarkersMinimum || maximum != mMarkersMaximum ||
+            now - mMarkersTime > MARKER_REFRESH_MILLIS)
+        {
+            mIndexChanged = false;
+            mMarkersMinimum = minimum;
+            mMarkersMaximum = maximum;
+            mMarkersTime = now;
+            mMarkers = createMarkers(mIndex.lookupRange(minimum, maximum));
+        }
+
+        return mMarkers;
+    }
+
+    /**
+     * Markers for the candidates that no playlist channel decodes
+     */
+    private List<Marker> createMarkers(List<RankedCandidate> candidates)
+    {
+        if(candidates.isEmpty())
+        {
+            return Collections.emptyList();
+        }
+
+        List<Channel> playlist = mActions != null ? mActions.getPlaylistChannels() : Collections.emptyList();
+        Map<String,Boolean> inPlaylist = new HashMap<>();
+        List<Marker> markers = new ArrayList<>();
+
+        for(RankedCandidate ranked: candidates)
+        {
+            FrequencyCandidate candidate = ranked.candidate();
+            String key;
+            SiteRecord site = null;
+
+            if(candidate.isSiteFrequency())
+            {
+                site = mIndex.getSite(candidate.systemId(), candidate.siteId());
+                key = site != null && !RadioReferencePlaylistActions.isRepeaterSite(site) ?
+                    "site:" + candidate.systemId() + ":" + candidate.siteId() :
+                    "repeater:" + candidate.systemId() + ":" + candidate.siteId() + ":" + candidate.frequencyHz();
+            }
+            else
+            {
+                key = "frequency:" + candidate.frequencyHz() + ":" + candidate.mode();
+            }
+
+            SiteRecord candidateSite = site;
+            boolean listed = inPlaylist.computeIfAbsent(key, k ->
+                RadioReferencePlaylistActions.findCandidateChannel(playlist, candidate, candidateSite) != null);
+
+            if(!listed)
+            {
+                markers.add(new Marker(candidate.frequencyHz(), getMarkerOpacity(ranked)));
+            }
+        }
+
+        return markers;
+    }
+
+    /**
+     * Full opacity within 25 km of the user, fading to half at the index radius.  Candidates without a
+     * location get the minimum.
+     */
+    static double getMarkerOpacity(RankedCandidate ranked)
+    {
+        if(!ranked.hasDistance())
+        {
+            return MARKER_MIN_OPACITY;
+        }
+
+        double span = RadioReferenceFrequencyIndex.RADIUS_KILOMETERS - MARKER_NEAR_KILOMETERS;
+        double fraction = Math.clamp((ranked.distanceKilometers() - MARKER_NEAR_KILOMETERS) / span, 0.0, 1.0);
+        return 1.0 - (fraction * (1.0 - MARKER_MIN_OPACITY));
+    }
+
+    /**
+     * Frequency axis marker for a candidate that isn't in the playlist
+     */
+    private record Marker(long frequencyHz, double opacity)
+    {
     }
 
     @Override
@@ -126,11 +333,14 @@ public class RadioReferenceLayer extends SpectralDisplayLayer
         ConfigurationRow hover = ConfigurationRow.toggle("Hover Candidates", mHoverCandidates);
         Tooltip.install(hover.control(), new Tooltip("When the mouse rests over a signal, show the Radio Reference " +
             "frequencies near it, nearest to your location first"));
+        ConfigurationRow markers = ConfigurationRow.toggle("Frequency Markers", mFrequencyMarkers);
+        Tooltip.install(markers.control(), new Tooltip("Mark the Radio Reference frequencies near you that aren't " +
+            "in the playlist on the frequency axis.  Nearer frequencies are brighter."));
         Label status = new Label();
         status.textProperty().bind(mIndex.statusProperty());
         status.setWrapText(true);
         status.setMaxWidth(220);
-        return List.of(hover, new ConfigurationRow("Nearby", status));
+        return List.of(hover, markers, new ConfigurationRow("Nearby", status));
     }
 
     @Override
@@ -403,26 +613,12 @@ public class RadioReferenceLayer extends SpectralDisplayLayer
      */
     private Channel findChannel(FrequencyCandidate candidate)
     {
-        if(candidate.isSiteFrequency())
-        {
-            SiteRecord site = mIndex.getSite(candidate.systemId(), candidate.siteId());
-
-            if(site == null || RadioReferencePlaylistActions.getUnsupportedReason(site) != null)
-            {
-                return null;
-            }
-
-            return RadioReferencePlaylistActions.isRepeaterSite(site) ?
-                mActions.findChannel(List.of(candidate.frequencyHz()),
-                    RadioReferencePlaylistActions.getSiteDecoderTypes(site)) : mActions.findSiteChannel(site);
-        }
-
-        return RadioReferencePlaylistActions.getDecoderType(candidate) != null ?
-            mActions.findConventionalChannel(candidate) : null;
+        SiteRecord site = candidate.isSiteFrequency() ? mIndex.getSite(candidate.systemId(), candidate.siteId()) : null;
+        return RadioReferencePlaylistActions.findCandidateChannel(mActions.getPlaylistChannels(), candidate, site);
     }
 
     /**
-     * Frequency tolerance for the candidates: a few pixels or a DFT bin at the current zoom, but at least 3 kHz
+     * Frequency tolerance for the candidates: half a marker's width or a DFT bin at the current zoom, but at least 3 kHz
      */
     private static long getTolerance(SpectralDisplayModel model, RenderArea area)
     {

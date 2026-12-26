@@ -41,6 +41,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.pdu.ambtc.osp.AMBTCNe
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.ambtc.osp.AMBTCRFSSStatusBroadcast;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.TSBKMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaBaseStationId;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisHVDChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaExplicitTDMADataChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.AdjacentStatusBroadcast;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.NetworkStatusBroadcast;
@@ -50,8 +51,8 @@ import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.Sec
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.SecondaryControlChannelBroadcastExplicit;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.SystemServiceBroadcast;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -84,6 +85,7 @@ public class P25P1NetworkConfigurationMonitor
     private Map<String, IBandChannelDescriptor> mSecondaryControlChannels = new TreeMap<>();
 
     //Current Site Data Channel(s)
+    private List<APCO25Channel> mHVDChannels = List.of();
     private SNDCPDataChannelAnnouncementExplicit mSNDCPDataChannel;
     private Map<APCO25Channel, MotorolaExplicitTDMADataChannelAnnouncement> mTDMADataChannelMap = new HashMap<>();
 
@@ -174,13 +176,22 @@ public class P25P1NetworkConfigurationMonitor
             case OSP_SNDCP_DATA_CHANNEL_ANNOUNCEMENT_EXPLICIT:
                 if(tsbk instanceof SNDCPDataChannelAnnouncementExplicit)
                 {
-                    mSNDCPDataChannel = (SNDCPDataChannelAnnouncementExplicit)tsbk;
+                    SNDCPDataChannelAnnouncementExplicit sndcp = (SNDCPDataChannelAnnouncementExplicit)tsbk;
+
+                    //Channel fields are only valid when the AA bit is set
+                    mSNDCPDataChannel = sndcp.isAutonomousAccess() ? sndcp : null;
                 }
                 break;
             case MOTOROLA_OSP_BASE_STATION_ID:
                 if(tsbk instanceof MotorolaBaseStationId)
                 {
                     mMotorolaBaseStationId = (MotorolaBaseStationId)tsbk;
+                }
+                break;
+            case HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT:
+                if(tsbk instanceof L3HarrisHVDChannelAnnouncement hvd)
+                {
+                    mHVDChannels = hvd.getHVDChannels();
                 }
                 break;
             case MOTOROLA_OSP_TDMA_DATA_CHANNEL:
@@ -323,6 +334,7 @@ public class P25P1NetworkConfigurationMonitor
         mLCRFSSStatusBroadcastExplicit = null;
         mSecondaryControlChannels.clear();
         mSNDCPDataChannel = null;
+        mHVDChannels = List.of();
         mTSBKSystemServiceBroadcast = null;
         mLCSystemServiceBroadcast = null;
         mAMBTCNeighborSites = new HashMap<>();
@@ -455,7 +467,8 @@ public class P25P1NetworkConfigurationMonitor
             summary.field("Supported Services", mLCSystemServiceBroadcast.getSupportedServices());
         }
 
-        if(!mSecondaryControlChannels.isEmpty() || mSNDCPDataChannel != null || !mTDMADataChannelMap.isEmpty())
+        if(!mSecondaryControlChannels.isEmpty() || mSNDCPDataChannel != null ||
+            !mTDMADataChannelMap.isEmpty() || !mHVDChannels.isEmpty())
         {
             if(channels == null)
             {
@@ -470,6 +483,11 @@ public class P25P1NetworkConfigurationMonitor
             if(mSNDCPDataChannel != null)
             {
                 channelRow(channels, "FDMA Data (Current)", mSNDCPDataChannel.getChannel());
+            }
+
+            for(APCO25Channel channel: mHVDChannels)
+            {
+                channelRow(channels, "HVD Data (Announced)", channel);
             }
 
             for(APCO25Channel channel: mTDMADataChannelMap.keySet())

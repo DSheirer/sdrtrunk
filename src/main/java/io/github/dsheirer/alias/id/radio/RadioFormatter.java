@@ -24,6 +24,8 @@ import io.github.dsheirer.settings.identifier.talkgroup.MDC1200RadioFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.APCO25TalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.AbstractIntegerFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.DMRTalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.EDACSTalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.MotorolaTypeIITalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.NXDNTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.PagerCapcodeFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.UnknownTalkgroupFormatter;
@@ -46,11 +48,16 @@ public class RadioFormatter
     {
         mFormatterMap.put(Protocol.APCO25, new APCO25TalkgroupFormatter());
         mFormatterMap.put(Protocol.DMR, new DMRTalkgroupFormatter());
+        mFormatterMap.put(Protocol.EDACS, new EDACSTalkgroupFormatter());
         mFormatterMap.put(Protocol.MDC1200, new MDC1200RadioFormatter());
+        mFormatterMap.put(Protocol.MOTOROLA_TYPE_II, new MotorolaTypeIITalkgroupFormatter());
         mFormatterMap.put(Protocol.NXDN, new NXDNTalkgroupFormatter());
+        mFormatterMap.put(Protocol.OPENSKY, new DMRTalkgroupFormatter());
         PagerCapcodeFormatter capcodeFormatter = new PagerCapcodeFormatter();
         mFormatterMap.put(Protocol.FLEX, capcodeFormatter);
         mFormatterMap.put(Protocol.POCSAG, capcodeFormatter);
+        mFormatterMap.put(Protocol.TETRA, new DMRTalkgroupFormatter());
+        mFormatterMap.put(Protocol.TETRAPOL, new DMRTalkgroupFormatter());
         mFormatterMap.put(Protocol.UNKNOWN, new UnknownTalkgroupFormatter());
     }
 

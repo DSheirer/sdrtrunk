@@ -44,6 +44,8 @@ public enum LCOpcode
     FULL_STANDARD_UNKNOWN(Vendor.STANDARD,true, -1, "FULL UNKNOWN"),
 
     FULL_MOTOROLA_GROUP_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 0, "GROUP VOICE CHANNEL USER"),
+    FULL_MOTOROLA_UNIT_TO_UNIT_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 3,
+            "UNIT-TO-UNIT VOICE CHANNEL USER"),
     FULL_CAPACITY_PLUS_WIDE_AREA_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 4, "WAN GROUP VOICE CHANNEL USER"),
 
     FULL_CAPACITY_MAX_GROUP_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 16, "CAPMAX GROUP VOICE CHANNEL USER"),
@@ -51,8 +53,12 @@ public enum LCOpcode
     FULL_CAPACITY_MAX_TALKER_ALIAS_BLOCK_1(Vendor.MOTOROLA_CAPACITY_PLUS, true, 21, "CAPMAX TALKER ALIAS BLOCK 1"),
     FULL_CAPACITY_MAX_TALKER_ALIAS_BLOCK_2(Vendor.MOTOROLA_CAPACITY_PLUS, true, 22, "CAPMAX TALKER ALIAS BLOCK 2"),
     FULL_CAPACITY_MAX_TALKER_ALIAS_BLOCK_3(Vendor.MOTOROLA_CAPACITY_PLUS, true, 23, "CAPMAX TALKER ALIAS BLOCK 3"),
-    //Observed on Cap+ Multi-Site System during an encrypted voice call
-    FULL_CAPACITY_PLUS_ENCRYPTED_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 32, "ENCRYPTED VOICE CHANNEL USER"),
+    //Opcodes 32 and 35 are opcodes 0 and 3 with the 0x20 bit set, in the same layout.  The bit marks an embedded link
+    //control from a site with restricted access (RAS) enabled.  Capacity Max more often uses the 0x10 bit (opcode 16).
+    FULL_MOTOROLA_RAS_GROUP_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 32,
+            "RAS GROUP VOICE CHANNEL USER"),
+    FULL_MOTOROLA_RAS_UNIT_TO_UNIT_VOICE_CHANNEL_USER(Vendor.MOTOROLA_CAPACITY_PLUS, true, 35,
+            "RAS UNIT-TO-UNIT VOICE CHANNEL USER"),
     //Observed on Cap+ Multi-Site System during an encrypted voice call
     FULL_ENCRYPTION_PARAMETERS(Vendor.MOTOROLA_CAPACITY_PLUS, true, 33, "ENCRYPTION PARAMETERS"),
     //Cap+ opcodes from https://forums.radioreference.com/threads/understanding-capacity-plus-trunking-some-more.452566/

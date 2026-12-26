@@ -56,6 +56,21 @@ public class APCO25TelephoneNumber extends StringIdentifier
     }
 
     /**
+     * Label for the telephone side of a telephone interconnect call.
+     */
+    public static final String INTERCONNECT = "TEL:";
+
+    /**
+     * Creates the TO identifier of a telephone interconnect call.  The voice channel grants, grant updates and channel
+     * users carry only the radio's address ("Source/Target Address" or "Any Address"), so the radio is a role ANY
+     * identifier and this identifier stands for the telephone side of the call.
+     */
+    public static Identifier createInterconnectTo()
+    {
+        return new APCO25TelephoneNumber(INTERCONNECT, Role.TO);
+    }
+
+    /**
      * Creates a new APCO-25 telephone number
      */
     public static Identifier createAny(String telephoneNumber)

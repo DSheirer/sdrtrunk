@@ -39,4 +39,16 @@ public interface ISoftC4FMSyncDetector
      * @return reference waveform
      */
     ReferenceSyncWaveform getReferenceWaveform(double samplesPerSymbol);
+
+    /**
+     * Mean of the ideal soft symbols of the sync pattern (or most recently detected sync pattern for multi-pattern
+     * detectors).  The symbol processor measures the balance (DC offset) at a sync detection as the mean of the samples
+     * across the sync pattern, relative to this mean.  Default is zero, which treats the sync pattern as balanced.
+     * Detectors with unbalanced sync patterns (ie dPMR) override this with the (precomputed) pattern mean.
+     * @return pattern symbol mean
+     */
+    default float getPatternSymbolMean()
+    {
+        return 0.0f;
+    }
 }

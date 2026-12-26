@@ -36,6 +36,12 @@ package io.github.dsheirer.edac;
  */
 public class ReedSolomonErasureDecoder
 {
+    /**
+     * Minimum number of parity symbols that an errors-and-erasures decode must leave unused (see
+     * decodeWithErasureFallback).
+     */
+    private static final int ERASURE_DECODE_SPARE_PARITY = 1;
+
     private final int mN;
     private final int mParityCount;
     private final int mFieldSize;
@@ -89,6 +95,84 @@ public class ReedSolomonErasureDecoder
     public static ReedSolomonErasureDecoder p25_63_35_29()
     {
         return new ReedSolomonErasureDecoder(6, 63, 35, ReedSolomon_63_P25.P25_GENERATOR_POLYNOMIAL);
+    }
+
+    /**
+     * APCO-25 RS(24,12,13) decoder used for P25 Phase 1 LDU1 and TDULC link control (shortened RS(63,51,13)).
+     */
+    public static ReedSolomonErasureDecoder p25_24_12_13()
+    {
+        return new ReedSolomonErasureDecoder(6, 24, 12, ReedSolomon_63_P25.P25_GENERATOR_POLYNOMIAL);
+    }
+
+    /**
+     * APCO-25 RS(24,16,9) decoder used for P25 Phase 1 LDU2 encryption sync (shortened RS(63,55,9)).
+     */
+    public static ReedSolomonErasureDecoder p25_24_16_9()
+    {
+        return new ReedSolomonErasureDecoder(6, 24, 16, ReedSolomon_63_P25.P25_GENERATOR_POLYNOMIAL);
+    }
+
+    /**
+     * APCO-25 RS(36,20,17) decoder used for P25 Phase 1 HDU header data (shortened RS(63,47,17)).
+     */
+    public static ReedSolomonErasureDecoder p25_36_20_17()
+    {
+        return new ReedSolomonErasureDecoder(6, 36, 20, ReedSolomon_63_P25.P25_GENERATOR_POLYNOMIAL);
+    }
+
+    /**
+     * Decodes the received codeword errors-only and then, when that fails and there are erasures, with the erasures.
+     * Erasures are the positions of symbols that an inner code detected as uncorrectable.
+     *
+     * The errors-only decode is accepted up to the full capability of the code (2v <= n - k for v errors).  Each
+     * erasure uses one parity symbol and each error uses two.  A decode that uses all of the parity symbols can still
+     * fail, but when it succeeds there is no parity left to check its result, and an inner code also passes some
+     * symbols that it miscorrected.  The errors-and-erasures decode is therefore only accepted when it leaves at least
+     * one parity symbol unused (2v + e <= n - k - 1 for v errors and e erasures).  One unused parity symbol catches most
+     * of the wrong decodes, and requiring two would refuse many correct ones.
+     *
+     * @param input received codeword symbols (polynomial form) of length n or more.
+     * @param output receives the corrected codeword, or a copy of the input when the codeword can't be corrected.
+     * @param erasures positions of the symbols detected as uncorrectable by the inner code
+     * @param erasureCount number of erasure positions to use from the erasures array
+     * @return true if the codeword has irrecoverable errors.
+     */
+    public boolean decodeWithErasureFallback(int[] input, int[] output, int[] erasures, int erasureCount)
+    {
+        if(!decode(input, output, erasures, 0))
+        {
+            return false;
+        }
+
+        if(erasureCount > 0 && erasureCount <= mParityCount - ERASURE_DECODE_SPARE_PARITY &&
+            !decode(input, output, erasures, erasureCount))
+        {
+            boolean[] erased = new boolean[mN];
+
+            for(int x = 0; x < erasureCount; x++)
+            {
+                erased[erasures[x]] = true;
+            }
+
+            int errors = 0;
+
+            for(int j = 0; j < mN; j++)
+            {
+                if(!erased[j] && output[j] != input[j])
+                {
+                    errors++;
+                }
+            }
+
+            if(2 * errors + erasureCount <= mParityCount - ERASURE_DECODE_SPARE_PARITY)
+            {
+                return false;
+            }
+        }
+
+        System.arraycopy(input, 0, output, 0, mN);
+        return true;
     }
 
     /**

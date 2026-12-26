@@ -3,11 +3,57 @@
 [![Latest Release](https://img.shields.io/github/v/release/DSheirer/sdrtrunk?label=release)](https://github.com/DSheirer/sdrtrunk/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/DSheirer/sdrtrunk/total)](https://github.com/DSheirer/sdrtrunk/releases)
 [![License](https://img.shields.io/github/license/DSheirer/sdrtrunk)](LICENSE)
+[![Plumber Score](https://score.getplumber.io/github.com/DSheirer/sdrtrunk.svg)](https://score.getplumber.io/github.com/DSheirer/sdrtrunk)
 [![Discord](https://img.shields.io/badge/chat-on%20Discord-5865F2?logo=discord&logoColor=white)](https://discord.gg/HJQaKYE)
 [![support-google_groups-blue](https://img.shields.io/badge/support-google_groups-blue)](https://groups.google.com/g/sdrtrunk)
 
 # sdrtrunk
 A cross-platform java application for decoding, monitoring, recording and streaming trunked mobile and related radio protocols using Software Defined Radios (SDR).
+
+### Supported Decoders
+[![Decoder: APCO25 Phase 1](https://img.shields.io/badge/Decoder-APCO25%20Phase%201-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-1)
+[![Decoder: APCO25 Phase 2](https://img.shields.io/badge/Decoder-APCO25%20Phase%202-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-2)
+[![Decoder: APCO25 HVD](https://img.shields.io/badge/Decoder-APCO25%20HVD-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-hvd)
+[![Decoder: OpenSky](https://img.shields.io/badge/Decoder-OpenSky-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#opensky)
+[![Decoder: DMR](https://img.shields.io/badge/Decoder-DMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dmr)
+[![Decoder: dPMR](https://img.shields.io/badge/Decoder-dPMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dpmr)
+[![Decoder: D-STAR](https://img.shields.io/badge/Decoder-D--STAR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#d-star)
+[![Decoder: M17](https://img.shields.io/badge/Decoder-M17-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#m17)
+[![Decoder: NXDN](https://img.shields.io/badge/Decoder-NXDN-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#nxdn)
+[![Decoder: TETRA](https://img.shields.io/badge/Decoder-TETRA-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#tetra)
+[![Decoder: TETRAPOL](https://img.shields.io/badge/Decoder-TETRAPOL-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#tetrapol)
+[![Decoder: Yaesu System Fusion](https://img.shields.io/badge/Decoder-Yaesu%20System%20Fusion%20(YSF)-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#yaesu-system-fusion-ysf)
+[![Decoder: EDACS](https://img.shields.io/badge/Decoder-EDACS-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#edacs-extended-addressing)
+[![Decoder: Motorola Type II](https://img.shields.io/badge/Decoder-Motorola%20Type%20II-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#motorola-type-ii)
+[![Decoder: MPT-1327](https://img.shields.io/badge/Decoder-MPT--1327-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#mpt-1327)
+[![Decoder: LTR](https://img.shields.io/badge/Decoder-LTR-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#ltr-and-ltr-net)
+[![Decoder: LTR-Net](https://img.shields.io/badge/Decoder-LTR--Net-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#ltr-and-ltr-net)
+[![Decoder: Passport](https://img.shields.io/badge/Decoder-Passport-orange)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#passport)
+[![Decoder: NBFM](https://img.shields.io/badge/Decoder-NBFM-blueviolet)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#nbfm)
+[![Decoder: AM](https://img.shields.io/badge/Decoder-AM-blueviolet)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#am)
+[![Decoder: APRS](https://img.shields.io/badge/Decoder-APRS-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#aprs)
+[![Decoder: DGPS](https://img.shields.io/badge/Decoder-DGPS-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dgps)
+
+Blue: digital voice. Orange: analog trunking. Violet: analog voice. Green: data. Data decoders (4FSK 9600, CTCSS, DCS,
+Fleetsync II, LJ1200, MDC-1200, Morse code ID, POCSAG/FLEX pager and Tait 1200) run alongside NBFM channels. See
+[Supported Radio Protocols](https://github.com/DSheirer/sdrtrunk/wiki#supported-radio-protocols).
+
+### Digital Voice Audio
+Most digital voice decoders need the [JMBE](https://github.com/DSheirer/jmbe) audio library to produce audio. Create or
+update it from the audio codec settings in sdrtrunk. Version 3.3.0 or later supports all of these decoders.
+
+| Decoder | Minimum JMBE version |
+|---|---|
+| APCO25 Phase 1 and 2, DMR, dPMR, NXDN, Yaesu System Fusion | 1.0.0 |
+| EDACS ProVoice | 3.0.0 |
+| TETRA (ACELP and AMR) | 3.1.0 |
+| D-STAR | 3.2.0 |
+| TETRAPOL (experimental) | 3.3.0 |
+| M17 | Not required |
+
+Encrypted calls are not decoded to audio. TETRAPOL audio uses estimated codec tables, and its speech quality has not been
+verified against a real radio. Encrypted TETRAPOL calls are only identified on traffic channels that are followed from a
+control channel.
 
 > ## 📖 [Read the sdrtrunk User Manual](https://github.com/DSheirer/sdrtrunk/wiki/User-Manual)
 > New to sdrtrunk? Start with the **[Getting Started](https://github.com/DSheirer/sdrtrunk/wiki/Getting-Started)** guide,
@@ -70,3 +116,13 @@ files plus a `SHA256SUMS` checksum file.
 If the workflow fails part way through, fix the problem and re-run it from the Actions tab. It resumes from the
 draft release left behind. It won't modify a release that has already been published. To rebuild a published
 release, delete the release and the tag on GitHub, then push the tag again.
+
+## Updating Workflow Actions (Maintainers)
+`.github/workflows/actions.lock` records the commit of every action the workflows use (GitHub's
+[workflow dependency lockfile](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)).
+When a workflow gains, drops or changes a `uses:` line, refresh it with the `actions-lock` GitHub CLI extension
+and commit it with the workflow change:
+```
+gh extension install github/gh-actions-lock
+gh actions-lock
+```

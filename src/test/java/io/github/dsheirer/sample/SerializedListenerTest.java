@@ -70,6 +70,36 @@ public class SerializedListenerTest
     }
 
     /**
+     * Test: a task waits until a delivery in progress leaves the listener.
+     */
+    @Test
+    void taskWaitsForDeliveryToLeaveListener() throws Exception
+    {
+        CountDownLatch deliveryEntered = new CountDownLatch(1);
+        CountDownLatch releaseDelivery = new CountDownLatch(1);
+        CountDownLatch taskRan = new CountDownLatch(1);
+
+        SerializedListener<Integer> listener = new SerializedListener<>();
+        listener.setListener(value -> {
+            deliveryEntered.countDown();
+            await(releaseDelivery);
+        });
+
+        Thread delivery = new Thread(() -> listener.receive(1));
+        delivery.start();
+        assertTrue(deliveryEntered.await(5, TimeUnit.SECONDS));
+
+        Thread task = new Thread(() -> listener.runExclusively(taskRan::countDown));
+        task.start();
+        assertFalse(taskRan.await(200, TimeUnit.MILLISECONDS), "Task overlapped the delivery");
+
+        releaseDelivery.countDown();
+        assertTrue(taskRan.await(5, TimeUnit.SECONDS), "Task was not released");
+        delivery.join(5000);
+        task.join(5000);
+    }
+
+    /**
      * Test: a listener exception releases the lock for the next delivery.
      */
     @Test

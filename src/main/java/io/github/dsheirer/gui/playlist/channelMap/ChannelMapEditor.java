@@ -23,7 +23,10 @@ import io.github.dsheirer.controller.channel.map.ChannelMap;
 import io.github.dsheirer.controller.channel.map.ChannelMapModel;
 import io.github.dsheirer.controller.channel.map.ChannelRange;
 import io.github.dsheirer.gui.control.IntegerTextField;
+import io.github.dsheirer.controller.channel.map.ChannelMapEvent;
 import io.github.dsheirer.gui.playlist.Editor;
+import io.github.dsheirer.gui.playlist.ExternalChangeGuard;
+import io.github.dsheirer.web.playlist.ChannelMapService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -442,9 +445,19 @@ public class ChannelMapEditor extends SplitPane
         private Button mDeleteRangeButton;
         private TableView<ChannelRange> mChannelRangeTableView;
         private TextField mNameField;
+        private final ExternalChangeGuard<ChannelMap> mExternalChangeGuard =
+            new ExternalChangeGuard<>(this, ChannelMapService::version, "channel map");
 
         public MapEditor()
         {
+            //Notices changes made elsewhere, for example through the web API, to the channel map being edited
+            mChannelMapModel.addListener(event -> {
+                if(event.getEvent() == ChannelMapEvent.Event.CHANGE)
+                {
+                    mExternalChangeGuard.changed(event.getChannelMap());
+                }
+            });
+
             HBox nameBox = new HBox();
             nameBox.setPadding(new Insets(10, 0, 10, 10));
             nameBox.setSpacing(10);
@@ -485,6 +498,11 @@ public class ChannelMapEditor extends SplitPane
 
         @Override
         public void save()
+        {
+            mExternalChangeGuard.save(this::saveChanges);
+        }
+
+        private void saveChanges()
         {
             ChannelRange selectedChannelRange = getChannelRangeTableView().getSelectionModel().getSelectedItem();
 
@@ -585,6 +603,7 @@ public class ChannelMapEditor extends SplitPane
             updateChannelRangeButtons();
 
             modifiedProperty().set(false);
+            mExternalChangeGuard.loaded(item);
         }
 
         private TextField getNameField()

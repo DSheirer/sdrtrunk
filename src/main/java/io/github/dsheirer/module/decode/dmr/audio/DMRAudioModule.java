@@ -136,16 +136,12 @@ public class DMRAudioModule extends AmbeAudioModule implements IdentifierUpdateP
             //Attempt to set the audio encryption state from certain types of messages
             if(!mEncryptedCallStateEstablished)
             {
-                //DCDM doesn't provide FLCs or EMBs ... assume that the call is unencrypted.
-                if(message instanceof VoiceMessage vm && vm.getSyncPattern().isDirect())
-                {
-                    mEncryptedCallStateEstablished = true;
-                    mEncryptedCall = false;
-                }
                 //Motorola and Hytera signal Basic Privacy (BP) parameters in the voice frame F single burst.  The EMB
                 //PI bit is the pre-emption and power control indicator (TS 102 361-1 9.3.2), not an encryption flag,
-                //so other voice frames leave the state to the link control or PI header.
-                else if(message instanceof VoiceEMBMessage voice && voice.hasEmbeddedParameters() &&
+                //so other voice frames leave the state to the link control or PI header.  TDMA direct mode (DCDM)
+                //voice isn't assumed clear: its voice frames B-F carry embedded signalling like any other voice
+                //superframe (TS 102 361-1 5.1.2.1).
+                if(message instanceof VoiceEMBMessage voice && voice.hasEmbeddedParameters() &&
                         voice.getEmbeddedParameters().getShortBurst() instanceof EmbeddedEncryptionParameters)
                 {
                     mEncryptedCallStateEstablished = true;

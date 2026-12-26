@@ -61,14 +61,19 @@ public enum Digit
         {
             Digit d = Digit.fromValue( value );
 
-            if( d == Digit.D15 )
+            if( escape )
+            {
+                //<escape><escape> is DTMF null (TIA-102.AABC-E Table 2.3.13-1) and adds nothing to the number
+                if( d != Digit.D15 )
+                {
+                    sb.append( d.getEscapedValue() );
+                }
+
+                escape = false;
+            }
+            else if( d == Digit.D15 )
             {
                 escape = true;
-            }
-            else if( escape )
-            {
-                sb.append( d.getEscapedValue() );
-                escape = false;
             }
             else
             {

@@ -20,7 +20,15 @@ package io.github.dsheirer.audio.broadcast;
 
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
+import io.github.dsheirer.audio.broadcast.activity.StreamActivityModel;
+import io.github.dsheirer.audio.broadcast.activity.StreamStatus;
+import io.github.dsheirer.audio.broadcast.thinline.ThinlineRadioHealthReporter;
+import io.github.dsheirer.call.CallManager;
+import io.github.dsheirer.controller.channel.ChannelModel;
+import io.github.dsheirer.controller.channel.ChannelProcessingManager;
+import io.github.dsheirer.database.call.CallRecord;
 import io.github.dsheirer.icon.IconModel;
+import io.github.dsheirer.source.tuner.manager.TunerManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.properties.SystemProperties;
 import io.github.dsheirer.sample.Broadcaster;
@@ -65,6 +73,9 @@ public class BroadcastModel implements Listener<AudioRecording>
     private Broadcaster<BroadcastEvent> mBroadcastEventBroadcaster = new Broadcaster<>();
     private BroadcastEventListener mBroadcastEventListener = new BroadcastEventListener();
     private Settings mSettings;
+    private final StreamActivityModel mStreamActivityModel = new StreamActivityModel();
+    private CallManager mCallManager;
+    private final Listener<CallRecord> mCoreCallListener = this::coreCallUpdated;
 
     /**
      * Model for managing Broadcast configurations and any associated broadcaster instances.
@@ -74,7 +85,14 @@ public class BroadcastModel implements Listener<AudioRecording>
         mAliasModel = aliasModel;
         mIconModel = iconModel;
         mSettings = settings;
+    }
 
+    /**
+     * Starts the housekeeping of the temporary streaming recordings: removes those left over from the previous run
+     * and, from then on, those that every broadcaster has streamed.  Call once, at startup.
+     */
+    public void start()
+    {
         //Monitor to remove temporary recording files that have been streamed by all audio broadcasters
         ThreadPool.SCHEDULED.scheduleAtFixedRate(new RecordingDeletionMonitor(), 15l, 15l, TimeUnit.SECONDS);
 
@@ -287,6 +305,62 @@ public class BroadcastModel implements Listener<AudioRecording>
         return null;
     }
 
+    /**
+     * Gives Core streams the live call activity and the models site health reads.  Call once, after the call manager
+     * has started and before channels start.  This model does not construct the health reporter; the first Core stream
+     * that starts does that, and the last one that stops ends it.
+     */
+    public void setCoreSources(CallManager callManager, ChannelModel channelModel,
+                               ChannelProcessingManager channelProcessingManager, TunerManager tunerManager)
+    {
+        if(mCallManager != null)
+        {
+            mCallManager.removeCallListener(mCoreCallListener);
+        }
+
+        mCallManager = callManager;
+
+        if(mCallManager != null)
+        {
+            mCallManager.addCallListener(mCoreCallListener);
+        }
+
+        ThinlineRadioHealthReporter.configure(this, channelModel, channelProcessingManager, tunerManager);
+    }
+
+    /**
+     * Stops Core call forwarding and site health reporting.
+     */
+    public void stopCore()
+    {
+        if(mCallManager != null)
+        {
+            mCallManager.removeCallListener(mCoreCallListener);
+            mCallManager = null;
+        }
+
+        ThinlineRadioHealthReporter.stopAll();
+    }
+
+    /**
+     * Forwards a live call snapshot to every Core stream.  Each stream decides whether the call is one it streams.
+     */
+    private void coreCallUpdated(CallRecord call)
+    {
+        if(call == null)
+        {
+            return;
+        }
+
+        for(AbstractAudioBroadcaster broadcaster: List.copyOf(mBroadcasterMap.values()))
+        {
+            if(broadcaster instanceof CoreCallListener coreBroadcaster)
+            {
+                coreBroadcaster.callUpdated(call);
+            }
+        }
+    }
+
     @Override
     public void receive(AudioRecording audioRecording)
     {
@@ -302,8 +376,12 @@ public class BroadcastModel implements Listener<AudioRecording>
 
                     if(audioBroadcaster != null)
                     {
-                        audioRecording.addPendingReplay();
+                        audioRecording.addBroadcaster(audioBroadcaster, channelName);
                         audioBroadcaster.receive(audioRecording);
+                    }
+                    else
+                    {
+                        audioRecording.setStatus(channelName, StreamStatus.NOT_SENT, getNoBroadcasterReason(channelName));
                     }
                 }
             }
@@ -315,6 +393,42 @@ public class BroadcastModel implements Listener<AudioRecording>
     /**
      * Creates a new broadcaster for the broadcast configuration and adds it to the model
      */
+    /**
+     * Explains why a stream that a call was selected for has no broadcaster.
+     */
+    private String getNoBroadcasterReason(String streamName)
+    {
+        BroadcastConfiguration configuration = getBroadcastConfiguration(streamName);
+
+        if(configuration == null)
+        {
+            for(String name: getBroadcastConfigurationNames())
+            {
+                if(name != null && name.trim().equalsIgnoreCase(streamName.trim()))
+                {
+                    return "No stream named '" + streamName + "' - the alias doesn't match the name of stream '" +
+                        name + "' exactly";
+                }
+            }
+
+            return "No stream named '" + streamName + "' is configured - check the streaming of the alias";
+        }
+        else if(!configuration.isEnabled())
+        {
+            return "The stream is disabled";
+        }
+
+        return "The stream is enabled but isn't running - it restarts after an edit, or check its configuration";
+    }
+
+    /**
+     * Calls selected for streaming and what each stream did with them.
+     */
+    public StreamActivityModel getStreamActivityModel()
+    {
+        return mStreamActivityModel;
+    }
+
     private void createBroadcaster(BroadcastConfiguration broadcastConfiguration)
     {
         ConfiguredBroadcast configuredBroadcast = getConfiguredBroadcast(broadcastConfiguration);

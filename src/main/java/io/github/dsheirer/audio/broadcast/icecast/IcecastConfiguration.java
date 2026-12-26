@@ -46,6 +46,7 @@ public abstract class IcecastConfiguration extends BroadcastConfiguration
     private int mSampleRate = 8000;
     private String mURL;
     private boolean mInline = true;
+    private boolean mTls = false;
 
     public IcecastConfiguration(BroadcastFormat format)
     {
@@ -305,6 +306,23 @@ public abstract class IcecastConfiguration extends BroadcastConfiguration
     {
         // Bitrate must be known to calculate metadata interval
         return mInline != false && hasBitRate();
+    }
+
+    /**
+     * Indicates if the connection to the server (streaming and metadata updates) uses TLS.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "tls")
+    public boolean isTls()
+    {
+        return mTls;
+    }
+
+    /**
+     * Sets TLS for the connection to the server (streaming and metadata updates).
+     */
+    public void setTls(boolean tls)
+    {
+        mTls = tls;
     }
 
     @Override

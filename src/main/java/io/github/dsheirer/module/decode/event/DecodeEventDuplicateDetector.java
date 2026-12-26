@@ -32,6 +32,37 @@ public class DecodeEventDuplicateDetector
 {
     private static final long EVENT_MAX_AGE_MILLISECONDS = Duration.ofMinutes(1).toMillis();
     private Map<DecodeEventType,DecodeEventTracker> mTrackerMap = new HashMap<>();
+    private final boolean mFromOnly;
+
+    /**
+     * Constructs an instance that checks events that have a TO identifier.
+     */
+    public DecodeEventDuplicateDetector()
+    {
+        this(false);
+    }
+
+    /**
+     * Constructs an instance
+     * @param fromOnly true to also check events that have only a FROM identifier (eg a registration response that
+     * names only the radio)
+     */
+    public DecodeEventDuplicateDetector(boolean fromOnly)
+    {
+        mFromOnly = fromOnly;
+    }
+
+    /**
+     * Indicates if the event is a duplicate event, using the event's start time for the time-based event age off so
+     * that age off follows the message time, both for live decoding and for recording playback.
+     * @param event to check
+     * @return true if the event is a duplicate.
+     */
+    public boolean isDuplicate(IDecodeEvent event)
+    {
+        long timestamp = event.getTimeStart();
+        return isDuplicate(event, timestamp > 0 ? timestamp : System.currentTimeMillis());
+    }
 
     /**
      * Indicates if the event is a duplicate event.
@@ -76,7 +107,8 @@ public class DecodeEventDuplicateDetector
          */
         public boolean isDuplicate(IDecodeEvent event)
         {
-            if(event.getIdentifierCollection().getToIdentifier() == null || event.getDetails() == null)
+            if(event.getDetails() == null || (event.getIdentifierCollection().getToIdentifier() == null &&
+                    (!mFromOnly || event.getIdentifierCollection().getFromIdentifier() == null)))
             {
                 return false;
             }
@@ -101,12 +133,18 @@ public class DecodeEventDuplicateDetector
         }
 
         /**
-         * Generates a unique event key that is a combination of the TO identifier value and the details of the event.
+         * Generates a unique event key that is a combination of the TO and/or FROM identifier values and the details of
+         * the event.
          * @param event for the key
          * @return generated key.
          */
         private static String getKey(IDecodeEvent event)
         {
+            if(event.getIdentifierCollection().getToIdentifier() == null)
+            {
+                return "FROM:" + event.getIdentifierCollection().getFromIdentifier().toString() + event.getDetails();
+            }
+
             if(event.getIdentifierCollection().getFromIdentifier() != null)
             {
                 return event.getIdentifierCollection().getToIdentifier().toString() +

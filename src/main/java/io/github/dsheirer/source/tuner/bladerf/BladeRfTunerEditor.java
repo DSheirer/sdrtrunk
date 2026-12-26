@@ -21,6 +21,7 @@ package io.github.dsheirer.source.tuner.bladerf;
 import io.github.dsheirer.bladerf.GainMode;
 import io.github.dsheirer.bladerf.GainModeInfo;
 import io.github.dsheirer.bladerf.Range;
+import io.github.dsheirer.bladerf.RxFir;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.source.tuner.manager.DiscoveredTuner;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
@@ -79,6 +80,7 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
         TunerSection gain = addSection("Gain");
         gain.addRow("Mode", getGainModeCombo());
         mGainLabel = gain.addRow("Gain", getGainSlider());
+        addOptimizeGainRow(gain);
 
         TunerSection options = addSection("Options");
         options.addControl(getBiasTCheckBox());
@@ -248,6 +250,17 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
     }
 
     @Override
+    protected void saveOptimizedGain()
+    {
+        if(hasTuner() && hasConfiguration())
+        {
+            getConfiguration().setGainMode(getTuner().getController().getGainMode());
+            getConfiguration().setGain(getTuner().getController().getGain());
+            saveConfiguration();
+        }
+    }
+
+    @Override
     public void save()
     {
         if(hasConfiguration() && !isLoading())
@@ -295,6 +308,12 @@ public class BladeRfTunerEditor extends TunerEditor<BladeRfTuner, BladeRfTunerCo
         sb.append("<b>Firmware: </b>").append(info.firmware()).append("<br>");
         sb.append("<b>FPGA: </b>").append(info.fpga()).append("<br>");
         sb.append("<b>USB Speed: </b>").append(info.speed()).append("<br>");
+        RxFir fir = getTuner().getController().getRxFir();
+
+        if(fir != null)
+        {
+            sb.append("<b>RX FIR: </b>").append(fir).append("<br>");
+        }
         return sb.toString();
     }
 }

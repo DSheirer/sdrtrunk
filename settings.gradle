@@ -7,7 +7,13 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         mavenCentral()
-        maven { url = 'https://jitpack.io' }
+
+        //JitPack builds libraries from GitHub repositories.  Limit it to those groups, so that Gradle doesn't ask it for
+        //the io.github.dsheirer libraries below, which it doesn't have and which slows down the build
+        maven {
+            url = 'https://jitpack.io'
+            content { includeGroupByRegex 'com\\.github\\..*' }
+        }
 
         //jAirspy is published as a GitHub release, with the native libraries for all platforms in the jar
         ivy {

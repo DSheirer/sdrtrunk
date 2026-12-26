@@ -44,6 +44,14 @@ public class NXDNChannelDFA extends NXDNChannel
         mInboundChannelNumber = inboundChannelNumber;
     }
 
+    /**
+     * Outbound (downlink) channel number
+     */
+    public int getOutboundChannelNumber()
+    {
+        return mOutboundChannelNumber;
+    }
+
     @Override
     public void receive(ChannelAccessInformation channelAccessInformation, Map<Integer, ChannelFrequency> channelFrequencyMap)
     {

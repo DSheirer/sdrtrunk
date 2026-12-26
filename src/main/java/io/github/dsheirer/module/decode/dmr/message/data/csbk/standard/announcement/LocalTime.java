@@ -38,15 +38,17 @@ public class LocalTime extends Announcement
 {
     //Broadcast Parameters 1: 21-34
     private static final int[] DAY = new int[]{21, 22, 23, 24, 25};
-    private static final int[] MONTH = new int[]{26, 27, 28, 39};
-    private static final int[] UTC = new int[]{30, 31, 32, 33, 34};
+    private static final int[] MONTH = new int[]{26, 27, 28, 29};
+    private static final int[] UTC_OFFSET = new int[]{30, 31, 32, 33};
+    private static final int UTC_OFFSET_SIGN = 34;
+    private static final int UTC_OFFSET_NOT_BROADCAST = 15;
 
     //Broadcast Parameters 2: 56-79
     private static final int[] HOUR = new int[]{56, 57, 58, 59, 60};
     private static final int[] MINUTE = new int[]{61, 62, 63, 64, 65, 66};
     private static final int[] SECOND = new int[]{67, 68, 69, 70, 71, 72};
     private static final int[] DAY_OF_WEEK = new int[]{73, 74, 75};
-    private static final int[] UTC_MINUTES_OFFSET = new int[]{76, 77};
+    private static final int[] UTC_OFFSET_FRACTION = new int[]{76, 77};
     private static final int[] RESERVED = new int[]{78, 79};
 
     private List<Identifier> mIdentifiers;
@@ -87,22 +89,62 @@ public class LocalTime extends Announcement
     }
 
     /**
-     * Local time broadcast
-     * @return
+     * Broadcast month, 1 (January) to 12 (December), or 0 when the month is not broadcast.
+     */
+    public int getMonth()
+    {
+        return getMessage().getInt(MONTH);
+    }
+
+    /**
+     * Broadcast day of the month, 1 to 31, or 0 when the date is not broadcast.
+     */
+    public int getDay()
+    {
+        return getMessage().getInt(DAY);
+    }
+
+    /**
+     * Indicates if the UTC offset is broadcast.
+     */
+    public boolean hasUTCOffset()
+    {
+        return getMessage().getInt(UTC_OFFSET) != UTC_OFFSET_NOT_BROADCAST;
+    }
+
+    /**
+     * Signed offset of the broadcast local time from UTC, in minutes, or 0 when the offset is not broadcast.  Local
+     * time that leads UTC has a positive offset.
+     */
+    public int getUTCOffsetMinutes()
+    {
+        if(!hasUTCOffset())
+        {
+            return 0;
+        }
+
+        int minutes = getMessage().getInt(UTC_OFFSET) * 60 + getMessage().getInt(UTC_OFFSET_FRACTION) * 15;
+        return getMessage().get(UTC_OFFSET_SIGN) ? -minutes : minutes;
+    }
+
+    /**
+     * Broadcast time, converted to UTC with the broadcast UTC offset.  The current date is used for a month or day
+     * that isn't broadcast and the current year is always used.
+     * @return time in milliseconds since the epoch
      */
     public long getLocalTime()
     {
         Calendar calendar = new GregorianCalendar(TimeZone.getTimeZone("UTC"));
         calendar.setTimeInMillis(System.currentTimeMillis());
         int year = calendar.get(Calendar.YEAR);
-        int month = getMessage().getInt(MONTH);
-        int day = getMessage().getInt(DAY);
-        int utcHoursOffset = getMessage().getInt(UTC);
-        int hour = (getMessage().getInt(HOUR) + (utcHoursOffset == 31 ? 0 : utcHoursOffset)) % 24;
+        int month = getMonth() == 0 ? calendar.get(Calendar.MONTH) : getMonth() - 1; //Calendar months are 0-based
+        int day = getDay() == 0 ? calendar.get(Calendar.DAY_OF_MONTH) : getDay();
+        int hour = getMessage().getInt(HOUR);
         int minute = getMessage().getInt(MINUTE);
         int second = getMessage().getInt(SECOND);
         calendar.clear();
         calendar.set(year, month, day, hour, minute, second);
+        calendar.add(Calendar.MINUTE, -getUTCOffsetMinutes());
         return calendar.getTimeInMillis();
     }
 

@@ -178,4 +178,257 @@ public class ReedSolomonErasureDecoderTest
             }
         }
     }
+
+    /**
+     * Shortened P25 Phase 1 codes: RS(24,12,13), RS(24,16,9) and RS(36,20,17).
+     */
+    private static final int[][] SHORTENED_CODES = {{24, 12}, {24, 16}, {36, 20}};
+
+    private static ReedSolomonErasureDecoder getShortenedDecoder(int n, int k)
+    {
+        switch(n * 100 + k)
+        {
+            case 2412:
+                return ReedSolomonErasureDecoder.p25_24_12_13();
+            case 2416:
+                return ReedSolomonErasureDecoder.p25_24_16_9();
+            case 3620:
+                return ReedSolomonErasureDecoder.p25_36_20_17();
+            default:
+                throw new IllegalArgumentException("Unrecognized code " + n + "," + k);
+        }
+    }
+
+    private static BerlekempMassey getShortenedReference(int n, int k)
+    {
+        switch(n * 100 + k)
+        {
+            case 2412:
+                return new ReedSolomon_24_12_13_P25();
+            case 2416:
+                return new ReedSolomon_24_16_9_P25();
+            case 3620:
+                return new ReedSolomon_63_47_17_P25();
+            default:
+                throw new IllegalArgumentException("Unrecognized code " + n + "," + k);
+        }
+    }
+
+    /**
+     * Random codeword of the shortened code, as a 63 symbol array with zeros in the shortened symbols n - 62.
+     */
+    private static int[] randomShortenedCodeword(int n, int k, Random random)
+    {
+        int parity = n - k;
+        int[] message = new int[63 - parity];
+
+        for(int i = 0; i < k; i++)
+        {
+            message[i] = random.nextInt(64);
+        }
+
+        return ReedSolomonTestEncoder.encode(message, parity);
+    }
+
+    /**
+     * Corrupts the codeword with the errors and erasures at distinct random positions in symbols 0 to n - 1.
+     * @return erasure positions
+     */
+    private static int[] corruptShortened(int[] codeword, int n, int errors, int erasures, Random random)
+    {
+        int[] positions = new int[n];
+
+        for(int i = 0; i < n; i++)
+        {
+            positions[i] = i;
+        }
+
+        for(int i = n - 1; i > 0; i--)
+        {
+            int j = random.nextInt(i + 1);
+            int t = positions[i];
+            positions[i] = positions[j];
+            positions[j] = t;
+        }
+
+        for(int i = 0; i < errors; i++)
+        {
+            codeword[positions[i]] ^= 1 + random.nextInt(63);
+        }
+
+        int[] erased = Arrays.copyOfRange(positions, errors, errors + erasures);
+
+        for(int position : erased)
+        {
+            codeword[position] = random.nextInt(64);
+        }
+
+        return erased;
+    }
+
+    @Test
+    public void shortenedCodesCorrectErrorsAndErasuresWithinCapacity()
+    {
+        Random random = new Random(5);
+
+        for(int[] code : SHORTENED_CODES)
+        {
+            int n = code[0];
+            int k = code[1];
+            int parity = n - k;
+            ReedSolomonErasureDecoder decoder = getShortenedDecoder(n, k);
+            assertEquals(parity, decoder.getParityCount());
+
+            for(int erasures = 0; erasures <= parity; erasures++)
+            {
+                for(int errors = 0; errors <= (parity - erasures) / 2; errors++)
+                {
+                    for(int trial = 0; trial < 20; trial++)
+                    {
+                        int[] codeword = randomShortenedCodeword(n, k, random);
+                        int[] received = Arrays.copyOf(codeword, n);
+                        int[] erased = corruptShortened(received, n, errors, erasures, random);
+                        int[] output = new int[n];
+                        String label = "RS(" + n + "," + k + ") errors [" + errors + "] erasures [" + erasures + "]";
+                        assertFalse(decoder.decode(received, output, erased, erased.length), label);
+                        assertArrayEquals(Arrays.copyOf(codeword, n), output, label);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The shortened decoder agrees with the errors-only decoder of the full length code, except that it rejects a
+     * decode that corrects a shortened symbol, which is known to be zero.
+     */
+    @Test
+    public void shortenedCodesMatchErrorsOnlyDecoder()
+    {
+        Random random = new Random(6);
+        int shortenedCorrections = 0;
+
+        for(int[] code : SHORTENED_CODES)
+        {
+            int n = code[0];
+            int k = code[1];
+            ReedSolomonErasureDecoder decoder = getShortenedDecoder(n, k);
+            BerlekempMassey reference = getShortenedReference(n, k);
+
+            for(int trial = 0; trial < 20000; trial++)
+            {
+                int[] received = randomShortenedCodeword(n, k, random);
+                corruptShortened(received, n, random.nextInt(n - k + 1), 0, random);
+                int[] output = new int[n];
+                int[] referenceOutput = new int[63];
+                boolean failed = decoder.decode(received, output, new int[0], 0);
+                boolean referenceFailed = reference.decode(received, referenceOutput);
+                boolean shortenedCorrection = false;
+
+                for(int x = n; x < 63; x++)
+                {
+                    shortenedCorrection |= referenceOutput[x] != 0;
+                }
+
+                if(!referenceFailed && shortenedCorrection)
+                {
+                    shortenedCorrections++;
+                    assertTrue(failed, "RS(" + n + "," + k + ") trial " + trial);
+                }
+                else
+                {
+                    assertEquals(referenceFailed, failed, "RS(" + n + "," + k + ") trial " + trial);
+
+                    if(!failed)
+                    {
+                        assertArrayEquals(Arrays.copyOf(referenceOutput, n), output);
+                    }
+                }
+            }
+
+        }
+
+        assertTrue(shortenedCorrections > 0, "Shortened symbol corrections: " + shortenedCorrections);
+    }
+
+    /**
+     * Errors-and-erasures decode with one parity symbol to spare: 2v + e <= n - k - 1.  Errors-only decode up to the
+     * full capability, also when the erasures (which aren't needed) are listed.
+     */
+    @Test
+    public void fallbackCorrectsWithinCapacity()
+    {
+        Random random = new Random(7);
+
+        for(int[] code : SHORTENED_CODES)
+        {
+            int n = code[0];
+            int k = code[1];
+            int parity = n - k;
+            ReedSolomonErasureDecoder decoder = getShortenedDecoder(n, k);
+
+            for(int erasures = 0; erasures <= parity - 1; erasures++)
+            {
+                int maxErrors = Math.max(parity / 2 - erasures, (parity - 1 - erasures) / 2);
+
+                for(int errors = 0; errors <= maxErrors; errors++)
+                {
+                    for(int trial = 0; trial < 20; trial++)
+                    {
+                        int[] codeword = randomShortenedCodeword(n, k, random);
+                        int[] received = Arrays.copyOf(codeword, n);
+                        int[] erased = corruptShortened(received, n, errors, erasures, random);
+                        int[] output = new int[n];
+                        String label = "RS(" + n + "," + k + ") errors [" + errors + "] erasures [" + erasures + "]";
+                        assertFalse(decoder.decodeWithErasureFallback(received, output, erased, erased.length), label);
+                        assertArrayEquals(Arrays.copyOf(codeword, n), output, label);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * An errors-and-erasures decode that uses all of the parity symbols is rejected and the output is the received
+     * codeword.
+     */
+    @Test
+    public void fallbackRejectsDecodeWithoutSpareParitySymbol()
+    {
+        Random random = new Random(8);
+
+        for(int[] code : SHORTENED_CODES)
+        {
+            int n = code[0];
+            int k = code[1];
+            int parity = n - k;
+            ReedSolomonErasureDecoder decoder = getShortenedDecoder(n, k);
+
+            //Erasures only, and one and two errors with erasures, that use all n - k parity symbols
+            int[][] patterns = {{0, parity}, {1, parity - 2}, {2, parity - 4}};
+
+            for(int[] pattern : patterns)
+            {
+                for(int trial = 0; trial < 20; trial++)
+                {
+                    int[] codeword = randomShortenedCodeword(n, k, random);
+                    int[] received = Arrays.copyOf(codeword, n);
+                    int[] erased = corruptShortened(received, n, pattern[0], pattern[1], random);
+
+                    //Change every erased symbol so that the errors-only decode can't correct them
+                    for(int position : erased)
+                    {
+                        received[position] = codeword[position] ^ (1 + random.nextInt(63));
+                    }
+
+                    int[] output = new int[n];
+                    String label = "RS(" + n + "," + k + ") errors [" + pattern[0] + "] erasures [" + pattern[1] + "]";
+                    int[] check = new int[n];
+                    assertFalse(decoder.decode(received, check, erased, erased.length), label);
+                    assertTrue(decoder.decodeWithErasureFallback(received, output, erased, erased.length), label);
+                    assertArrayEquals(received, output, label);
+                }
+            }
+        }
+    }
 }

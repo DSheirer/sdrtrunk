@@ -40,12 +40,12 @@ import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.identifier.TalkgroupFormatSettings;
 import io.github.dsheirer.sample.Broadcaster;
 import io.github.dsheirer.sample.Listener;
+import io.github.dsheirer.source.Source;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -78,21 +78,6 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private static final String SWING_TABLE_KEY = "channel.metadata.panel";
     private static final String EMPTY_IDENTIFIER = "-----";
     private static final String EMPTY_STATE = "----";
-    private static final Map<State,String> STATE_STYLES = new EnumMap<>(State.class);
-
-    static
-    {
-        //Colors match the Swing version of the table (java.awt.Color constants)
-        STATE_STYLES.put(State.ACTIVE, style("#00FFFF", "#0000FF"));
-        STATE_STYLES.put(State.CALL, style("#0000FF", "#FFFF00"));
-        STATE_STYLES.put(State.CONTROL, style("#FFC800", "#0000FF"));
-        STATE_STYLES.put(State.DATA, style("#00FF00", "#0000FF"));
-        STATE_STYLES.put(State.ENCRYPTED, style("#FF00FF", "#FFFFFF"));
-        STATE_STYLES.put(State.FADE, style("#C0C0C0", "#404040"));
-        STATE_STYLES.put(State.IDLE, style("#FFFFFF", "#404040"));
-        STATE_STYLES.put(State.RESET, style("#FFAFAF", "#FFFF00"));
-        STATE_STYLES.put(State.TEARDOWN, style("#404040", "#FFFFFF"));
-    }
 
     private final ChannelProcessingManager mChannelProcessingManager;
     private final ChannelMetadataModel mChannelMetadataModel;
@@ -102,6 +87,8 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private final ObservableList<Row> mRows = FXCollections.observableArrayList();
     //Changed on the JavaFX thread and read on the decoder threads that send channel metadata updates
     private final Map<ChannelMetadata,Row> mRowMap = new ConcurrentHashMap<>();
+    //Changed on the JavaFX thread and read on the decoder threads that send channel metadata updates
+    private volatile boolean mSignalColumnVisible;
     private final Broadcaster<ProcessingChain> mSelectedProcessingChainBroadcaster = new Broadcaster<>();
     private final TableColumnMonitor<Row> mTableColumnMonitor;
     private Channel mUserSelectedChannel;
@@ -222,6 +209,11 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     @Override
     public void updated(ChannelMetadata channelMetadata, ChannelMetadataField channelMetadataField)
     {
+        if(channelMetadataField == ChannelMetadataField.SIGNAL_LEVEL && !mSignalColumnVisible)
+        {
+            return;
+        }
+
         Row row = mRowMap.get(channelMetadata);
 
         if(row != null)
@@ -250,7 +242,12 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         if(row != null)
         {
             mUserSelectedChannel = mChannelMetadataModel.getChannelFromMetadata(row.getChannelMetadata());
-            processingChain = mChannelProcessingManager.getProcessingChain(mUserSelectedChannel);
+
+            //Null when the selection moves to the row of a channel that stopped along with the removed row
+            if(mUserSelectedChannel != null)
+            {
+                processingChain = mChannelProcessingManager.getRunningProcessingChain(mUserSelectedChannel);
+            }
         }
 
         mSelectedProcessingChainBroadcaster.broadcast(processingChain);
@@ -321,7 +318,7 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
                 else
                 {
                     setText(state.getDisplayValue());
-                    setStyle(STATE_STYLES.get(state));
+                    setStyle(ChannelStateStyle.get(state));
                 }
             }
         });
@@ -376,6 +373,21 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
         columns.add(NowPlayingCells.column("tuner", "Tuner", null, Pos.CENTER,
             row -> getTunerName(row.getChannelMetadata()), Row::revisionProperty));
 
+        //Channel baseband power in dBFS, hidden by default.  It's empty unless channel signal level measurement is
+        //turned on in the tuner settings.  Signal level updates only refresh the rows while the column is visible.
+        TableColumn<Row,String> signal = NowPlayingCells.column("signal", "Signal", null, Pos.CENTER,
+            row -> getSignalLevel(row.getChannelMetadata()), Row::revisionProperty);
+        signal.setVisible(false);
+        signal.visibleProperty().addListener((observable, wasVisible, visible) -> {
+            mSignalColumnVisible = visible;
+
+            if(visible)
+            {
+                mRows.forEach(Row::refresh);
+            }
+        });
+        columns.add(signal);
+
         //System and site labels from the channel configuration, hidden by default
         TableColumn<Row,String> system = NowPlayingCells.column("system", "System", null, Pos.CENTER,
             row -> toText(row.getChannelMetadata().getSystemConfigurationIdentifier()), Row::revisionProperty);
@@ -400,8 +412,8 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
             column.setSortable(false);
         }
 
-        //Column numbers in the Swing version of the table, for its stored column widths.  Talker, Tuner, System, Site and Alias
-        //List are new columns.
+        //Column numbers in the Swing version of the table, for its stored column widths.  Talker, Tuner, Signal, System,
+        //Site and Alias List are new columns.
         String[] swingColumns = {"status", "decoder", "from", "from.alias", "to", "to.alias", "channel", "frequency",
             "channel.name"};
 
@@ -419,14 +431,36 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     }
 
     /**
+     * Channel baseband power formatted in dBFS, or null when there's no measurement (turned off or not measured yet).
+     */
+    private static String getSignalLevel(ChannelMetadata channelMetadata)
+    {
+        return formatSignalLevel(channelMetadata.getSignalLevel());
+    }
+
+    /**
+     * Level in dBFS as shown in the Signal column, "-inf dBFS" for a channel with no power (all zero samples), or null
+     * for no measurement.
+     */
+    static String formatSignalLevel(Double level)
+    {
+        if(level == null)
+        {
+            return null;
+        }
+
+        return level.isInfinite() ? "-inf dBFS" : String.format("%.1f dBFS", level);
+    }
+
+    /**
      * Name of the tuner that sources the channel, or null if the channel isn't sourced by a tuner.
      */
     private String getTunerName(ChannelMetadata channelMetadata)
     {
         Channel channel = mChannelMetadataModel.getChannelFromMetadata(channelMetadata);
-        ProcessingChain processingChain = channel != null ? mChannelProcessingManager.getProcessingChain(channel) : null;
+        Source source = channel != null ? mChannelProcessingManager.getChannelSource(channel) : null;
 
-        if(processingChain != null && processingChain.getSource() instanceof TunerChannelSource tunerChannelSource)
+        if(source instanceof TunerChannelSource tunerChannelSource)
         {
             return tunerChannelSource.getTunerName();
         }
@@ -457,11 +491,6 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private static String toText(Identifier identifier)
     {
         return identifier != null ? identifier.toString() : null;
-    }
-
-    private static String style(String background, String foreground)
-    {
-        return "-fx-background-color: " + background + "; -fx-text-fill: " + foreground + ";";
     }
 
     /**

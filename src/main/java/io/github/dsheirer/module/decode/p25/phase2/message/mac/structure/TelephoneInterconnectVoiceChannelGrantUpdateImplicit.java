@@ -24,6 +24,7 @@ import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
+import io.github.dsheirer.module.decode.p25.identifier.telephone.APCO25TelephoneNumber;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,6 +51,15 @@ public class TelephoneInterconnectVoiceChannelGrantUpdateImplicit extends MacStr
     public TelephoneInterconnectVoiceChannelGrantUpdateImplicit(CorrectedBinaryMessage message, int offset)
     {
         super(message, offset);
+    }
+
+    /**
+     * Octet 2 is Reserved and Length, so the service options are in octet 3 (TIA-102.BBAD-A Figure 105).
+     */
+    @Override
+    protected IntField getServiceOptionsField()
+    {
+        return SERVICE_OPTIONS_OCTET_3;
     }
 
     @Override
@@ -108,7 +118,7 @@ public class TelephoneInterconnectVoiceChannelGrantUpdateImplicit extends MacStr
     {
         if(mTargetAddress == null)
         {
-            mTargetAddress = APCO25RadioIdentifier.createTo(getInt(TARGET_ADDRESS));
+            mTargetAddress = APCO25RadioIdentifier.createAny(getInt(TARGET_ADDRESS));
         }
 
         return mTargetAddress;
@@ -121,6 +131,7 @@ public class TelephoneInterconnectVoiceChannelGrantUpdateImplicit extends MacStr
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTargetAddress());
+            mIdentifiers.add(APCO25TelephoneNumber.createInterconnectTo());
             mIdentifiers.add(getChannel());
         }
 

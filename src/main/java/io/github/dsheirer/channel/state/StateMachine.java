@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.function.LongSupplier;
 
 /**
  * State machine for tracking a channel state.
@@ -47,6 +48,7 @@ public class StateMachine
     private Channel.ChannelType mChannelType = Channel.ChannelType.STANDARD;
     private List<IStateMachineListener> mStateMachineListeners = new ArrayList<>();
     private Listener<IdentifierUpdateNotification> mIdentifierUpdateListener;
+    private LongSupplier mClock = System::currentTimeMillis;
 
     /**
      * Constructs an instance
@@ -86,6 +88,15 @@ public class StateMachine
     }
 
     /**
+     * Sets the clock for the fade and end timeouts, ie to replay recorded messages on their own timestamps.  The
+     * default is the system clock.
+     */
+    public void setClock(LongSupplier clock)
+    {
+        mClock = clock;
+    }
+
+    /**
      * Sets the channel type for this state machine
      */
     public void setChannelType(Channel.ChannelType channelType)
@@ -94,15 +105,18 @@ public class StateMachine
     }
 
     /**
-     * Checks the state and transitions to FADE or TEARDOWN if timers have expired
+     * Checks the state and transitions to FADE or TEARDOWN if timers have expired.  IDLE is an active state for a
+     * channel with timeslots, but a standard channel's IDLE timeslot is already at rest, so it doesn't fade (and reset)
+     * again.  A traffic channel's IDLE timeslot fades so that a traffic channel without activity is torn down.
      */
     public void checkState()
     {
-        if(mActiveStates.contains(mState) && mFadeTimeout <= System.currentTimeMillis())
+        if(mActiveStates.contains(mState) && !(mState == State.IDLE && mChannelType == Channel.ChannelType.STANDARD) &&
+            mFadeTimeout <= mClock.getAsLong())
         {
             setState(State.FADE);
         }
-        else if(mState == State.FADE && mEndTimeout <= System.currentTimeMillis())
+        else if(mState == State.FADE && mEndTimeout <= mClock.getAsLong())
         {
             setState(State.TEARDOWN);
         }
@@ -163,6 +177,8 @@ public class StateMachine
                     break;
                 case FADE:
                     mState = state;
+                    //The fade period starts now and lasts for the end timeout before the teardown
+                    updateEndTimeout();
                     broadcast(ChannelStateIdentifier.FADE);
                     break;
                 case IDLE:
@@ -209,7 +225,7 @@ public class StateMachine
      */
     private void updateFadeTimeout()
     {
-        mFadeTimeout = System.currentTimeMillis() + mFadeTimeoutBufferMilliseconds;
+        mFadeTimeout = mClock.getAsLong() + mFadeTimeoutBufferMilliseconds;
     }
 
     /**
@@ -244,7 +260,7 @@ public class StateMachine
      */
     private void updateEndTimeout()
     {
-        mEndTimeout = System.currentTimeMillis() + mEndTimeoutBufferMilliseconds;
+        mEndTimeout = mClock.getAsLong() + mEndTimeoutBufferMilliseconds;
     }
 
     /**

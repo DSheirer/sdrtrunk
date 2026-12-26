@@ -296,7 +296,8 @@ public class IdentifierCollection
     }
 
     /**
-     * Returns the first entity identifier in this collection that is assigned a FROM role
+     * Returns the first entity identifier in this collection that is assigned a FROM role, or when there is none, a
+     * radio with role ANY.
      */
     public Identifier getFromIdentifier()
     {
@@ -307,11 +308,13 @@ public class IdentifierCollection
             return from;
         }
 
-        List<Identifier> identifiers = getIdentifiers(Form.TELEPHONE_NUMBER);
-
-        if(!identifiers.isEmpty())
+        for(Identifier identifier: getIdentifiers(Form.TELEPHONE_NUMBER))
         {
-            return identifiers.get(0);
+            //A telephone number with the TO role is the called party, not the caller.
+            if(identifier.getRole() != Role.TO)
+            {
+                return identifier;
+            }
         }
 
         List<Identifier> fromIdentifiers = getIdentifiers(Role.FROM);
@@ -321,7 +324,8 @@ public class IdentifierCollection
             return fromIdentifiers.get(0);
         }
 
-        return null;
+        //A radio whose role isn't known, such as the radio of a telephone interconnect call ("Source/Target Address")
+        return getIdentifier(IdentifierClass.USER, Form.RADIO, Role.ANY);
     }
 
     /**
@@ -361,6 +365,15 @@ public class IdentifierCollection
         }
 
         return to;
+    }
+
+    /**
+     * Indicates if this is a telephone interconnect call: its TO is a telephone number, not a talkgroup or radio.
+     */
+    public boolean isTelephoneInterconnect()
+    {
+        Identifier to = getToIdentifier();
+        return to != null && to.getForm() == Form.TELEPHONE_NUMBER;
     }
 
     /**

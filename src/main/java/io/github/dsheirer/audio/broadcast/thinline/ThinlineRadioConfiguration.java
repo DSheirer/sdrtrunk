@@ -70,6 +70,7 @@ public class ThinlineRadioConfiguration extends RdioScannerConfiguration
     {
         ThinlineRadioConfiguration copy = new ThinlineRadioConfiguration();
         copy.setSystemID(getSystemID());
+        copy.setIncludeTelephoneInterconnect(isIncludeTelephoneInterconnect());
         return copy;
     }
 }

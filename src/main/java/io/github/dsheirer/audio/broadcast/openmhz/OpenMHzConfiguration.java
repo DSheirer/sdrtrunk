@@ -43,6 +43,7 @@
 
      private StringProperty mSystemName = new SimpleStringProperty();
      private StringProperty mApiKey = new SimpleStringProperty();
+     private BooleanProperty mIncludeTelephoneInterconnect = new SimpleBooleanProperty(false);
 
      /**
       * Constructor for faster jackson
@@ -129,11 +130,32 @@
          return BroadcastServerType.OPENMHZ;
      }
 
+     /**
+      * Upload telephone interconnect calls.  Off by default: these calls have no talkgroup to upload them under (their
+      * TO is the telephone side of the call, "TEL:").
+      */
+     @JacksonXmlProperty(isAttribute = true, localName = "include_telephone_interconnect")
+     public boolean isIncludeTelephoneInterconnect()
+     {
+         return mIncludeTelephoneInterconnect.get();
+     }
+
+     public void setIncludeTelephoneInterconnect(boolean include)
+     {
+         mIncludeTelephoneInterconnect.set(include);
+     }
+
+     public BooleanProperty includeTelephoneInterconnectProperty()
+     {
+         return mIncludeTelephoneInterconnect;
+     }
+
      @Override
      public BroadcastConfiguration copyOf()
      {
          OpenMHzConfiguration copy = new OpenMHzConfiguration();
          copy.setSystemName(getSystemName());
+         copy.setIncludeTelephoneInterconnect(isIncludeTelephoneInterconnect());
          return copy;
      }
  }

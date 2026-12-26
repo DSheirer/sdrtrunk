@@ -46,6 +46,7 @@ public abstract class StatusItem extends HBox
     private final Setting mShownSetting;
     private final boolean mService;
     private final BooleanProperty mShown = new SimpleBooleanProperty();
+    private final BooleanProperty mAvailable = new SimpleBooleanProperty(true);
     private final AtomicBoolean mUpdateScheduled = new AtomicBoolean();
     private final Tooltip mTooltip = new Tooltip();
     private Runnable mAction;
@@ -95,6 +96,24 @@ public abstract class StatusItem extends HBox
     public BooleanProperty shownProperty()
     {
         return mShown;
+    }
+
+    /**
+     * Available state: an item with nothing worth showing, for example the database item while the built-in
+     * database works, is left out of the status bar and its context menu until it becomes available.  True by
+     * default.  JavaFX thread only.
+     */
+    public BooleanProperty availableProperty()
+    {
+        return mAvailable;
+    }
+
+    /**
+     * Indicates if the item is in the status bar: shown by the user and available.
+     */
+    public boolean isVisibleInBar()
+    {
+        return mShown.get() && mAvailable.get();
     }
 
     /**

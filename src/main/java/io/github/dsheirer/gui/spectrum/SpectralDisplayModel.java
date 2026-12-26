@@ -37,7 +37,7 @@ import javafx.beans.property.SimpleLongProperty;
 public class SpectralDisplayModel
 {
     public static final int MIN_ZOOM = 0;
-    public static final int MAX_ZOOM = 6;
+    public static final int MAX_ZOOM = 8;
 
     private final LongProperty mCenterFrequency = new SimpleLongProperty(0);
     private final IntegerProperty mSampleRate = new SimpleIntegerProperty(0);

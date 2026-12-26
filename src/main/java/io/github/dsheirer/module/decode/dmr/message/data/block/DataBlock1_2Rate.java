@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.dmr.message.data.block;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.CRCDMR;
 import io.github.dsheirer.module.decode.dmr.message.CACH;
 import io.github.dsheirer.module.decode.dmr.message.data.SlotType;
 import io.github.dsheirer.module.decode.dmr.sync.DMRSyncPattern;
@@ -29,7 +30,6 @@ import io.github.dsheirer.module.decode.dmr.sync.DMRSyncPattern;
  */
 public class DataBlock1_2Rate extends DataBlock
 {
-    private static final int[] CRC = new int[]{7, 8, 9, 10, 11, 12, 13, 14, 15};
     private static final int CONFIRMED_PAYLOAD_START = 16;
     private static final int UNCONFIRMED_PAYLOAD_START = 0;
     private static final int PAYLOAD_END = 96;
@@ -47,8 +47,12 @@ public class DataBlock1_2Rate extends DataBlock
     public DataBlock1_2Rate(DMRSyncPattern syncPattern, CorrectedBinaryMessage message, CACH cach, SlotType slotType, long timestamp, int timeslot)
     {
         super(syncPattern, message, cach, slotType, timestamp, timeslot);
+    }
 
-        //TODO: check CRC for data block serial number
+    @Override
+    public boolean checkConfirmedCRC()
+    {
+        return checkConfirmedCRC(PAYLOAD_END, CRCDMR.CRC9_MASK_RATE_1_2);
     }
 
     @Override

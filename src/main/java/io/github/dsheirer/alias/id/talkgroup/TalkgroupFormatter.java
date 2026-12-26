@@ -26,9 +26,11 @@ import io.github.dsheirer.settings.identifier.talkgroup.APCO25TalkgroupFormatter
 import io.github.dsheirer.settings.identifier.talkgroup.AbstractIntegerFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.AnalogTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.DMRTalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.EDACSTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.FleetsyncTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.LTRTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.MPT1327TalkgroupFormatter;
+import io.github.dsheirer.settings.identifier.talkgroup.MotorolaTypeIITalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.NXDNTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.PassportTalkgroupFormatter;
 import io.github.dsheirer.settings.identifier.talkgroup.UnknownTalkgroupFormatter;
@@ -52,20 +54,26 @@ public class TalkgroupFormatter
         AnalogTalkgroupFormatter analogTalkgroupFormatter = new AnalogTalkgroupFormatter();
         mFormatterMap.put(Protocol.AM, analogTalkgroupFormatter);
         mFormatterMap.put(Protocol.NBFM, analogTalkgroupFormatter);
+        mFormatterMap.put(Protocol.YSF, analogTalkgroupFormatter);
 
         mFormatterMap.put(Protocol.APCO25, new APCO25TalkgroupFormatter());
         mFormatterMap.put(Protocol.DMR, new DMRTalkgroupFormatter());
+        mFormatterMap.put(Protocol.EDACS, new EDACSTalkgroupFormatter());
         mFormatterMap.put(Protocol.FLEETSYNC, new FleetsyncTalkgroupFormatter());
         LTRTalkgroupFormatter ltr = new LTRTalkgroupFormatter();
         mFormatterMap.put(Protocol.LTR, ltr);
         mFormatterMap.put(Protocol.LTR_NET, ltr);
         mFormatterMap.put(Protocol.MDC1200, new MDC1200RadioFormatter());
+        mFormatterMap.put(Protocol.MOTOROLA_TYPE_II, new MotorolaTypeIITalkgroupFormatter());
         mFormatterMap.put(Protocol.MPT1327, new MPT1327TalkgroupFormatter());
         mFormatterMap.put(Protocol.NXDN, new NXDNTalkgroupFormatter());
+        mFormatterMap.put(Protocol.OPENSKY, new DMRTalkgroupFormatter());
         mFormatterMap.put(Protocol.PASSPORT, new PassportTalkgroupFormatter());
         PagerCapcodeFormatter capcodeFormatter = new PagerCapcodeFormatter();
         mFormatterMap.put(Protocol.FLEX, capcodeFormatter);
         mFormatterMap.put(Protocol.POCSAG, capcodeFormatter);
+        mFormatterMap.put(Protocol.TETRA, new DMRTalkgroupFormatter());
+        mFormatterMap.put(Protocol.TETRAPOL, new DMRTalkgroupFormatter());
         mFormatterMap.put(Protocol.UNKNOWN, new UnknownTalkgroupFormatter());
     }
 

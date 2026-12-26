@@ -24,10 +24,14 @@ import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.p25.P25FrequencyBandPreloadDataContent;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.ISCHSequence;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.LCHType;
+import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequenceProcessor;
 import io.github.dsheirer.module.decode.p25.phase2.message.P25P2Message;
 import io.github.dsheirer.module.decode.p25.phase2.message.SuperFrameFragment;
+import io.github.dsheirer.module.decode.p25.phase2.message.isch.IISCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacStructureMultiFragment;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MultiFragmentContinuationMessage;
@@ -58,6 +62,9 @@ public class P25P2MessageProcessor implements Listener<IMessage>
     private MotorolaTalkerAliasAssembler mMotorolaTalkerAliasAssembler1 = new MotorolaTalkerAliasAssembler(P25P2Message.TIMESLOT_1);
     private MotorolaTalkerAliasAssembler mMotorolaTalkerAliasAssembler2 = new MotorolaTalkerAliasAssembler(P25P2Message.TIMESLOT_2);
     private Listener<IMessage> mMessageListener;
+    //Place of the current superframe in the ultraframe, and the sequence of the last fragment
+    private SuperframeSequence mSuperframeSequence = SuperframeSequence.UNKNOWN;
+    private ISCHSequence mIschSequence = ISCHSequence.UNKNOWN;
 
     //Map of up to 16 band identifiers per RFSS.  These identifier update messages are inserted into any message that
     // conveys channel information so that the uplink/downlink frequencies can be calculated
@@ -85,6 +92,40 @@ public class P25P2MessageProcessor implements Listener<IMessage>
         }
     }
 
+    /**
+     * Place of the fragment's superframe in the ultraframe (TIA-102.BBAC-A 5.5.1.4), from a valid I-ISCH of a voice
+     * channel in the fragment.  Every I-ISCH of a superframe carries the same count (Figure 2), so when neither of the
+     * fragment's is valid, the count from the fragment just before it in the same superframe is carried on.
+     * Otherwise UNKNOWN.
+     */
+    private SuperframeSequence getSuperframeSequence(SuperFrameFragment sff)
+    {
+        ISCHSequence ischSequence = sff.getIschSequence();
+        SuperframeSequence decoded = SuperframeSequence.UNKNOWN;
+
+        for(IISCH iisch: List.of(sff.getIISCH1(), sff.getIISCH2()))
+        {
+            if(iisch.isValid() && iisch.getLCHType() == LCHType.VCH)
+            {
+                decoded = iisch.getSuperframeSequence();
+                break;
+            }
+        }
+
+        if(decoded != SuperframeSequence.UNKNOWN)
+        {
+            mSuperframeSequence = decoded;
+        }
+        else if(ischSequence == ISCHSequence.UNKNOWN || ischSequence == ISCHSequence.ISCH_1 ||
+                ischSequence != mIschSequence.advance(1))
+        {
+            mSuperframeSequence = SuperframeSequence.UNKNOWN;
+        }
+
+        mIschSequence = ischSequence;
+        return mSuperframeSequence;
+    }
+
     @Override
     public void receive(IMessage message)
     {
@@ -96,6 +137,7 @@ public class P25P2MessageProcessor implements Listener<IMessage>
 
                 mMessageListener.receive(sff.getIISCH1());
                 mMessageListener.receive(sff.getIISCH2());
+                SuperframeSequence superframeSequence = getSuperframeSequence(sff);
 
                 for(Timeslot timeslot: sff.getTimeslots())
                 {
@@ -109,6 +151,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
 
                         for(MacMessage macMessage: ast.getMacMessages())
                         {
+                            macMessage.setSuperframeSequence(superframeSequence);
+
                             switch(macMessage.getMacPduType())
                             {
                                 case MAC_1_PTT:
@@ -301,6 +345,8 @@ public class P25P2MessageProcessor implements Listener<IMessage>
             }
             else if(message instanceof SyncLossMessage)
             {
+                mSuperframeSequence = SuperframeSequence.UNKNOWN;
+                mIschSequence = ISCHSequence.UNKNOWN;
                 mMessageListener.receive(message);
             }
         }

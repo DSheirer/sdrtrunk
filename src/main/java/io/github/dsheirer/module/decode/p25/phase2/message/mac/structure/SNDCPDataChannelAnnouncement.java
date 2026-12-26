@@ -62,7 +62,10 @@ public class SNDCPDataChannelAnnouncement extends MacStructureDataService implem
     {
         StringBuilder sb = new StringBuilder();
         sb.append(getOpcode());
-        sb.append(" CHAN:").append(getChannel());
+        if(isAutonomousAccess())
+        {
+            sb.append(" CHAN:").append(getChannel());
+        }
         if(isAutonomousAccess() && isRequestedAccess())
         {
             sb.append(" AUTONOMOUS/REQUESTED-ACCESS");
@@ -74,6 +77,10 @@ public class SNDCPDataChannelAnnouncement extends MacStructureDataService implem
         else if(isRequestedAccess())
         {
             sb.append(" REQUESTED-ACCESS");
+        }
+        else
+        {
+            sb.append(" DATA SERVICE NOT AVAILABLE");
         }
         sb.append(" DAC:").append(getDataAccessControl());
         sb.append(" ").append(getServiceOptions());
@@ -133,7 +140,7 @@ public class SNDCPDataChannelAnnouncement extends MacStructureDataService implem
     {
         if(mIdentifiers == null)
         {
-            mIdentifiers = Collections.singletonList(getChannel());
+            mIdentifiers = isAutonomousAccess() ? Collections.singletonList(getChannel()) : Collections.emptyList();
         }
 
         return mIdentifiers;
@@ -142,6 +149,7 @@ public class SNDCPDataChannelAnnouncement extends MacStructureDataService implem
     @Override
     public List<IBandChannelDescriptor> getChannels()
     {
-        return Collections.singletonList(getChannel());
+        //Channel fields are only valid when the AA bit is set (TIA-102.AABC-D 5.2.7)
+        return isAutonomousAccess() ? Collections.singletonList(getChannel()) : Collections.emptyList();
     }
 }
