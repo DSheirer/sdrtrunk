@@ -28,7 +28,7 @@ import io.github.dsheirer.module.decode.dmr.message.type.Vendor;
  */
 public abstract class FullLCMessage extends LCMessage
 {
-    private static final int ENCRYPTION_FLAG = 0;
+    private static final int PROTECT_FLAG = 0;
     private static final int RESERVED = 1;
     protected static final int[] OPCODE = new int[]{2, 3, 4, 5, 6, 7};
     private static final int[] VENDOR = new int[]{8, 9, 10, 11, 12, 13, 14, 15};
@@ -93,11 +93,14 @@ public abstract class FullLCMessage extends LCMessage
     }
 
     /**
-     * Indicates if the contents of this link control message are encrypted
+     * Indicates if the Protect Flag (PF) is set.  TS 102 361-1 9.3.10 / Table 9.25 reserves PF for future use and
+     * requires it to be 0.  It does not indicate encryption: voice channel user link control messages signal encryption
+     * in their service options.
+     * @return true if set
      */
-    public boolean isEncrypted()
+    public boolean isProtectFlagSet()
     {
-        return getMessage().get(ENCRYPTION_FLAG);
+        return getMessage().get(PROTECT_FLAG);
     }
 
     /**
