@@ -30,8 +30,12 @@ import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.OSPMessage;
 import java.util.List;
 
 /**
- * Harris outbound opcode 1. The first channel word is inferred from AEP Amsterdam, where 8-1422
- * resolves to the observed 859.8875 MHz HVD carrier. The remaining fields are unconfirmed.
+ * Harris outbound opcode 1. Constant broadcast that lists the site's HVD channels, with unused entries set to FFFF. The
+ * first channel is the observed HVD carrier at AEP Amsterdam (8-1422, 859.8875 MHz) and AEP Steubenville (8-846,
+ * 856.2875 MHz). The other channels were never observed in use and the remaining fields are unconfirmed.
+ *
+ * The announcement alone doesn't show that HVD is on the air. The Phase 2 form (MAC opcode 0x81) is also broadcast with
+ * no channels, and by an AEP site where the first two channels are backup control channels.
  */
 public class L3HarrisHVDChannelAnnouncement extends OSPMessage implements IFrequencyBandReceiver
 {

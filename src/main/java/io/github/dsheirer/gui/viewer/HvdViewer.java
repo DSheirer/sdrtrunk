@@ -20,8 +20,11 @@
 package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.Decoder;
+import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
+import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.decode.p25.hvd.HvdBitstreamFramer;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDecoder;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDecoderState;
@@ -55,7 +58,7 @@ public class HvdViewer extends RecordingViewer
      */
     static class Processor extends RecordingProcessor
     {
-        private final HvdDecoderState mDecoderState = new HvdDecoderState();
+        private final HvdDecoderState mDecoderState;
         private final HvdBitstreamFramer mFramer;
 
         /**
@@ -66,6 +69,11 @@ public class HvdViewer extends RecordingViewer
         {
             //The slots share the state of a single timeslot channel
             super(file, ChannelStateTracker.singleChannel());
+            Channel channel = new Channel("Empty");
+            channel.setDecodeConfiguration(new DecodeConfigP25HVD());
+            P25TrafficChannelManager trafficChannelManager = new P25TrafficChannelManager(channel);
+            trafficChannelManager.addDecodeEventListener(getMessagePackager()::add);
+            mDecoderState = new HvdDecoderState(trafficChannelManager);
             Broadcaster<DecoderStateEvent> broadcaster = new Broadcaster<>();
             mDecoderState.setDuplicateEventDetector(getDuplicateEventDetector());
             mDecoderState.setDecoderStateListener(broadcaster);

@@ -82,6 +82,18 @@ class L3HarrisHVDChannelAnnouncementTest
             105, 1000);
     }
 
+    @Test
+    void announcementWithoutChannelsNeverStarts()
+    {
+        setup(false, 1);
+        band();
+        var message = new L3HarrisHVDChannelAnnouncement(DUID,
+            CorrectedBinaryMessage.loadHex("81A4110DFFFFFFFFFFFF0000"), 105, 1000);
+        mProcessor.receive(message);
+        assertFalse(message.hasChannel());
+        assertTrue(mRequests.isEmpty());
+    }
+
     private void band()
     {
         mProcessor.receive(new FrequencyBandUpdateTDMA(DUID, CorrectedBinaryMessage.loadHex("B300833840640A250BC002AA"),

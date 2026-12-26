@@ -37,7 +37,9 @@ class HvdPayloadTest
         assertTrue(message.isValid());
         HvdPayload payload = message.getPayload();
         assertEquals("7A0231F6696901817000000000000000000000000003", payload.getHex());
-        assertEquals("0010000000", payload.getUnknownBits());
+        assertEquals(HvdPayload.Type.IDLE, payload.getType());
+        assertEquals(0, payload.getMessageNumber());
+        assertNull(payload.getRadio());
         assertEquals(0, payload.getCorrectedBitCount());
         assertEquals(0x069, payload.getNAC().getValue());
         assertEquals(0x1F6, payload.getRfssStatus().getSystem().getValue());
@@ -54,19 +56,23 @@ class HvdPayloadTest
     {
         String[][] slots = {
             {"000000002563D1F10000000000000000000000000000001A4C4B222A4B3D6548C63B8",
-                "00000000958F47C40000000000000000000000000000", "0011000100"},
+                "00000000958F47C40000000000000000000000000000", "ACCESS", "68"},
             {"1E808C7D9A5A40605C00000000000000000000000000301A444989900AD1D89BE6774",
-                "7A0231F6696901817000000000000000000000000003", "0001000100"},
+                "7A0231F6696901817000000000000000000000000003", "IDLE", "68"},
             {"2563D1C83FFFFFFFFFFFFFF3FFF00000000000000000101A4808C93714870AE28B0B1",
-                "958F4720FFFFFFFFFFFFFFFFFF000000000000000001", "0010000000"},
+                "958F4720FFFFFFFFFFFFFFFFFF000000000000000001", "ACKNOWLEDGE", "0"},
             {"20A92563D1C000000000000000000000000000000000301A48040F0337808E784F281",
-                "82A4958F470000000000000000000000000000000003", "0010000000"}};
+                "82A4958F470000000000000000000000000000000003", "RELEASE", "0"}};
 
         for(String[] slot: slots)
         {
             HvdPayload payload = message(slot[0]).getPayload();
             assertEquals(slot[1], payload.getHex());
-            assertEquals(slot[2], payload.getUnknownBits());
+            assertEquals(HvdPayload.Type.valueOf(slot[2]), payload.getType());
+            assertEquals(Integer.parseInt(slot[3]), payload.getMessageNumber());
+            assertEquals(payload.getType() == HvdPayload.Type.IDLE ? null : 9801543,
+                payload.getRadio() == null ? null : payload.getRadio().getValue());
+            assertFalse(payload.isPage());
             assertEquals(0, payload.getCorrectedBitCount());
             assertEquals(0x069, payload.getNAC().getValue());
         }
@@ -113,7 +119,7 @@ class HvdPayloadTest
 
         for(int x = 0; x < 20000; x++)
         {
-            assertNull(HvdPayload.decode(HvdTestSignal.randomHex(69, random)));
+            assertNull(HvdPayload.decode(HvdTestSignal.randomHex(69, random), 1));
         }
     }
 

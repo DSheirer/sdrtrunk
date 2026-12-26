@@ -63,7 +63,8 @@ class HvdViewerTest
             assertEquals(0, messagePackage.getTimeslot());
             assertEquals("P25 HVD BLOCK " + (slot + 1) + " **FEC FAILED** " + SIGNAL.substring(start, start + 69),
                 messagePackage.getMessage().toString());
-            assertEquals(State.DATA, messagePackage.getChannelState());
+            //The random slots fail FEC, and only decoded messages show the data state
+            assertEquals(State.IDLE, messagePackage.getChannelState());
             assertEquals(0, messagePackage.getDecodeEventCount());
         }
     }

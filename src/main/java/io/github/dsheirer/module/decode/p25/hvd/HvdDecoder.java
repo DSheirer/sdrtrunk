@@ -19,12 +19,18 @@
 
 package io.github.dsheirer.module.decode.p25.hvd;
 
+import com.google.common.eventbus.Subscribe;
+import io.github.dsheirer.channel.IBandChannelDescriptor;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.symbol.Dibit;
 import io.github.dsheirer.dsp.symbol.DibitToByteBufferAssembler;
+import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.FeedbackDecoder;
+import io.github.dsheirer.module.decode.p25.P25FrequencyBandPreloadDataContent;
+import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
+import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.buffer.IByteBufferProvider;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -34,6 +40,8 @@ import io.github.dsheirer.source.SourceEvent;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Streaming P25 HVD block decoder.
@@ -46,6 +54,7 @@ public class HvdDecoder extends FeedbackDecoder implements IByteBufferProvider, 
 {
     private static final int BITSTREAM_BUFFER_SIZE = 300;
     private final List<Runnable> mSyncListeners = new ArrayList<>();
+    private final Map<Integer,IFrequencyBand> mFrequencyBands = new ConcurrentHashMap<>();
     private DibitToByteBufferAssembler mDibitAssembler = new DibitToByteBufferAssembler(BITSTREAM_BUFFER_SIZE);
     private Listener<ByteBuffer> mBufferListener;
     private double mSampleRate;
@@ -64,6 +73,44 @@ public class HvdDecoder extends FeedbackDecoder implements IByteBufferProvider, 
     public void addSyncListener(Runnable listener)
     {
         mSyncListeners.add(listener);
+    }
+
+    /**
+     * Stores the control channel's frequency bands, since this channel doesn't broadcast them.
+     * @param content with known frequency bands
+     */
+    @Subscribe
+    public void process(P25FrequencyBandPreloadDataContent content)
+    {
+        if(content.hasData())
+        {
+            content.getData().forEach(band -> mFrequencyBands.put(band.getIdentifier(), band));
+        }
+    }
+
+    /** Adds the frequency band to the message's channels, and sends the message to the listener */
+    private void dispatch(IMessage message)
+    {
+        if(message instanceof IFrequencyBandReceiver receiver)
+        {
+            for(IBandChannelDescriptor channel: receiver.getChannels())
+            {
+                for(int id: channel.getFrequencyBandIdentifiers())
+                {
+                    if(mFrequencyBands.containsKey(id))
+                    {
+                        channel.setFrequencyBand(mFrequencyBands.get(id));
+                    }
+                }
+            }
+        }
+
+        Listener<IMessage> listener = getMessageListener();
+
+        if(listener != null)
+        {
+            listener.receive(message);
+        }
     }
 
     @Override
@@ -119,7 +166,7 @@ public class HvdDecoder extends FeedbackDecoder implements IByteBufferProvider, 
                 mFilterI = FilterFactory.getRealFilter(taps);
                 mFilterQ = FilterFactory.getRealFilter(taps);
             }
-            mFramer = new HvdFramer(getMessageListener(), this::syncDetected, this::symbolDecided);
+            mFramer = new HvdFramer(this::dispatch, this::syncDetected, this::symbolDecided);
             mDemodulator = new HvdDemodulator(mSampleRate, mFramer::receive);
         }
     }
