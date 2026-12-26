@@ -159,11 +159,6 @@ public final class RadioReferenceAliasSupport
             {
                 for(AliasID aliasID : alias.getAliasIdentifiers())
                 {
-                    if(aliasID instanceof StreamAsTalkgroup)
-                    {
-                        continue;
-                    }
-
                     if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol)
                     {
                         max = Math.max(max, talkgroup.getValue());
@@ -188,11 +183,6 @@ public final class RadioReferenceAliasSupport
         {
             for(AliasID aliasID : alias.getAliasIdentifiers())
             {
-                if(aliasID instanceof StreamAsTalkgroup)
-                {
-                    continue;
-                }
-
                 if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol)
                 {
                     used.set(Math.max(talkgroup.getValue(), 0));
@@ -224,11 +214,6 @@ public final class RadioReferenceAliasSupport
         {
             for(AliasID aliasID : alias.getAliasIdentifiers())
             {
-                if(aliasID instanceof StreamAsTalkgroup)
-                {
-                    continue;
-                }
-
                 if(aliasID instanceof Talkgroup talkgroup && talkgroup.getProtocol() == protocol &&
                     talkgroup.getValue() == value)
                 {
@@ -258,12 +243,11 @@ public final class RadioReferenceAliasSupport
 
         for(Alias alias : aliases)
         {
-            for(AliasID aliasID : alias.getAliasIdentifiers())
+            StreamAsTalkgroup streamAs = alias.getStreamTalkgroupAlias();
+
+            if(streamAs != null && streamAs.getValue() == value)
             {
-                if(aliasID instanceof StreamAsTalkgroup streamAs && streamAs.getValue() == value)
-                {
-                    return alias;
-                }
+                return alias;
             }
         }
 
@@ -475,7 +459,7 @@ public final class RadioReferenceAliasSupport
 
         if(streamAsTalkgroup != null)
         {
-            alias.addAliasID(new StreamAsTalkgroup(streamAsTalkgroup));
+            alias.setStreamTalkgroupAlias(new StreamAsTalkgroup(streamAsTalkgroup));
         }
 
         if(broadcastChannel != null && !broadcastChannel.isBlank())
