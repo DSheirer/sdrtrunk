@@ -1,5 +1,5 @@
-// Aliases: the active playlist's aliases, one alias list at a time, with an editor for an alias's name, list, group,
-// color and icon, its identifiers, monitoring priority, recording, streaming and actions.  Viewing needs
+// Aliases: the active playlist's aliases, one alias list at a time, with an editor for an alias's name, list,
+// category, color and icon, its identifiers, monitoring priority, recording, streaming and actions.  Viewing needs
 // playlist.read; changes need playlist.write.  Changes made elsewhere (the desktop editors, other browsers) arrive
 // live: the list updates, and the editor reloads the alias it shows unless it has unsaved changes.
 import {api, apiVersioned, query} from '../api.js';
@@ -175,7 +175,7 @@ export function mount(container, toast, me) {
 
   // ---- Layout ----
   const listSelect = el('select', {'aria-label': 'Alias list'});
-  const search = el('input', {type: 'search', placeholder: 'Name, group or identifier',
+  const search = el('input', {type: 'search', placeholder: 'Name, category or identifier',
     'aria-label': 'Filter aliases'});
   const countLabel = el('span', {class: 'call-count'});
   const newButton = canWrite ? el('button', {type: 'button', text: 'New alias', onclick: () => newAlias()}) : null;
@@ -204,7 +204,7 @@ export function mount(container, toast, me) {
     el('div', {class: 'table-wrap alias-table-wrap'}, el('table', {class: 'grid aliases'},
       el('colgroup', {}, el('col', {class: 'acol-name'}), el('col', {class: 'acol-group'}),
         el('col', {class: 'acol-ids'}), el('col', {class: 'acol-monitor'}), el('col', {class: 'acol-flags'})),
-      el('thead', {}, el('tr', {}, el('th', {text: 'Name'}), el('th', {text: 'Group'}),
+      el('thead', {}, el('tr', {}, el('th', {text: 'Name'}), el('th', {text: 'Category'}),
         el('th', {text: 'Identifiers'}), el('th', {text: 'Monitor'}), el('th', {text: ''}))),
       tbody)));
   const editorPanel = el('section', {class: 'panel alias-editor-panel'});
@@ -581,7 +581,7 @@ export function mount(container, toast, me) {
       banner,
       el('div', {class: 'alias-grid'},
         field('Name', name), field('Alias list', list, 'A channel uses the aliases of its alias list'),
-        field('Group', group), el('div', {class: 'alias-pair'}, field('Color', color), field('Icon', icon))),
+        field('Category', group), el('div', {class: 'alias-pair'}, field('Color', color), field('Icon', icon))),
       el('h3', {text: 'Monitoring'}),
       el('div', {class: 'alias-grid'},
         field('Audio', el('span', {class: 'inline'}, monitor, priorityValue),
