@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.decode.squelch.dcs;
 
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
@@ -26,9 +27,14 @@ import java.util.Map;
 /**
  * DCS codes as defined in ETSI TS 103 236 V1.1.1
  *
- * Code values are the bit reversed integer values of the 23-bit binary sequence representation.  The values are bit
- * reversed for normal (N) codes and as specified in the ETSI chart for the inverted (I) codes to align with the
- * transmitted format.
+ * Code values are the bit reversed integer values of the 23-bit binary sequence representation, to align with the
+ * transmitted format.  An inverted (I) code is the normal (N) code transmitted with inverted polarity, so its value is
+ * the 23-bit complement of the normal code's value.
+ *
+ * The receiver sees a continuous stream, so a code can be decoded at any of the 23 bit rotations of its value.  Every
+ * inverted code's stream is a rotation of a normal code's stream (e.g. 023 inverted is 047 normal), and 526 and 645
+ * normal (325 inverted) are rotations of each other.  Codes that share a stream are equivalent: a receiver can't tell
+ * them apart.
  * 
  * Extended the list of codes from original 83 found in the above referenced specification to the commonly used 104 codes
  * supported in most modern day radios by calculating the Golay values, applying the offset and storing the values bit
@@ -37,111 +43,111 @@ import java.util.Map;
 public enum DCSCode
 {
     //Inverted codes
-    I023(7747603),
-    I025(7043093),
-    I026(6674454),
-    I031(5371929),
-    I032(6248474),
-    I036(780318),
-    I043(5990435),
-    I047(1038375),
-    I051(8169513),
-    I053(3495979),
-    I054(7292972),
-    I065(6101045),
-    I071(6789177),
-    I072(6895674),
-    I073(3041339),
-    I074(7632956),
-    I114(3532876),
-    I115(7518285),
-    I116(8132686),
-    I122(6137938),
-    I125(505941),
-    I131(4012121),
-    I132(3381338),
-    I134(3070044),
-    I143(3647587),
-    I145(2812005),
-    I152(2017386),
-    I155(4511853),
-    I156(4880494),
-    I162(7063666),
-    I165(3266677),
-    I172(391290),
-    I174(1620092),
-    I205(7248005),
-    I212(5945482),
-    I223(6875283),
-    I225(7710869),
-    I226(8063126),
-    I243(4569251),
-    I244(2074788),
-    I245(5830821),
-    I246(5658790),
-    I251(6453417),
-    I252(7133354),
-    I255(3590317),
-    I261(1538225),
-    I263(6195379),
-    I265(4442293),
-    I266(5073078),
-    I271(7948473),
-    I274(6990012),
-    I306(850118),
-    I311(3725513),
-    I315(7104717),
-    I325(1665237),
-    I331(2353369),
-    I332(2967770),
-    I343(2717923),
-    I346(3840230),
-    I351(964841),
-    I356(5548270),
-    I364(6838516),
-    I365(3082485),
-    I371(1411321),
-    I411(7825673),
-    I412(7981322),
-    I413(4102411),
-    I423(4954387),
-    I431(7100697),
-    I432(6486298),
-    I445(8096037),
-    I446(7678246),
-    I452(5220650),
-    I454(5433644),
-    I455(1423661),
-    I462(3844402),
-    I464(2615604),
-    I465(6338869),
-    I466(7215414),
-    I503(3959107),
-    I506(3115334),
-    I516(4307278),
-    I523(2578771),
-    I526(3455318),
-    I532(932186),
-    I546(1698150),
-    I565(817525),
-    I606(6134150),
-    I612(6756746),
-    I624(1005972),
-    I627(129431),
-    I631(7506329),
-    I632(8137114),
-    I645(6642085),
-    I654(4995500),
-    I662(2390450),
-    I664(3750324),
-    I703(2275779),
-    I712(776650),
-    I723(3770835),
-    I731(1984985),
-    I732(1108442),
-    I734(895452),
-    I743(1366499),
-    I754(2161132),
+    I023(1831368),
+    I025(2879636),
+    I026(4977196),
+    I031(3403834),
+    I032(5501570),
+    I036(4453399),
+    I043(1963154),
+    I047(913927),
+    I051(3536224),
+    I053(1438377),
+    I054(6682244),
+    I065(2749346),
+    I071(3273484),
+    I072(5370292),
+    I073(1176773),
+    I074(6418664),
+    I114(6747177),
+    I115(2552152),
+    I116(4649952),
+    I122(5960994),
+    I125(2814223),
+    I131(3338657),
+    I132(5436185),
+    I134(6484549),
+    I143(1897737),
+    I145(2946133),
+    I152(5568067),
+    I155(2421358),
+    I156(4518102),
+    I162(5830164),
+    I165(2683449),
+    I172(5304367),
+    I174(6353267),
+    I205(3109700),
+    I212(5730642),
+    I223(1799284),
+    I225(2848040),
+    I226(4945808),
+    I243(1929518),
+    I244(7173379),
+    I245(2977906),
+    I246(5075658),
+    I251(3502300),
+    I252(5599844),
+    I255(2455113),
+    I261(3764363),
+    I263(1668930),
+    I265(2717214),
+    I266(4813990),
+    I271(3241648),
+    I274(6387028),
+    I306(5140583),
+    I311(3568241),
+    I315(2520292),
+    I325(2782387),
+    I331(3306525),
+    I332(5404325),
+    I343(1863861),
+    I346(5010257),
+    I351(3436871),
+    I356(4486506),
+    I364(6845172),
+    I365(2652037),
+    I371(3176235),
+    I411(3650696),
+    I412(5748272),
+    I413(1553217),
+    I423(1815318),
+    I431(3388132),
+    I432(5484636),
+    I445(2995984),
+    I446(5092776),
+    I452(5616902),
+    I454(6665306),
+    I455(2470187),
+    I462(5879121),
+    I464(6927373),
+    I465(2732412),
+    I466(4830148),
+    I503(2012385),
+    I506(5158661),
+    I516(4632894),
+    I523(1749645),
+    I526(4895081),
+    I532(5419463),
+    I546(5026867),
+    I565(2666727),
+    I606(5190434),
+    I612(5714828),
+    I624(7025287),
+    I627(733247),
+    I631(3356504),
+    I632(5453280),
+    I645(2962092),
+    I654(6631910),
+    I662(5845229),
+    I664(6894001),
+    I703(1978717),
+    I712(5648919),
+    I723(1718065),
+    I731(3290819),
+    I732(5387387),
+    I734(6436135),
+    I743(1847915),
+    I754(6566013),
 
     //Normal codes
     N023(6557239),
@@ -269,16 +275,63 @@ public enum DCSCode
     public static final EnumSet<DCSCode> STANDARD_CODES = EnumSet.range(N023,N754);
 
     /**
-     * Lookup map for quickly finding a DCS code from the transmitted value.
+     * Lookup map for quickly finding a DCS code from the received value.  Only normal codes are in the map: every
+     * stream contains a rotation of a normal code's value, and each stream then matches once per codeword.
      */
     private static final Map<Integer,DCSCode> CODE_MAP = new HashMap<>();
 
+    /**
+     * Codes that share a stream with each code, including the code itself.
+     */
+    private static final Map<DCSCode,EnumSet<DCSCode>> EQUIVALENT_CODES = new EnumMap<>(DCSCode.class);
+
     static
     {
-       for(DCSCode code: EnumSet.range(I023, N754))
+        for(DCSCode code: STANDARD_CODES)
         {
             CODE_MAP.put(code.getValue(), code);
         }
+
+        for(DCSCode code: EnumSet.range(I023, N754))
+        {
+            EnumSet<DCSCode> equivalents = EnumSet.noneOf(DCSCode.class);
+
+            for(DCSCode other: EnumSet.range(I023, N754))
+            {
+                if(isRotation(code.getValue(), other.getValue()))
+                {
+                    equivalents.add(other);
+                }
+            }
+
+            EQUIVALENT_CODES.put(code, equivalents);
+        }
+    }
+
+    /**
+     * Indicates if the 23-bit value b is one of the 23 bit rotations of value a.
+     */
+    private static boolean isRotation(int a, int b)
+    {
+        for(int x = 0; x < 23; x++)
+        {
+            if(((a << x | a >>> (23 - x)) & 0x7FFFFF) == b)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Codes that a receiver can't tell apart from this code because they share its stream, including this code.
+     * @return equivalent codes
+     */
+    public EnumSet<DCSCode> getEquivalentCodes()
+    {
+        EnumSet<DCSCode> equivalents = EQUIVALENT_CODES.get(this);
+        return equivalents != null ? EnumSet.copyOf(equivalents) : EnumSet.of(this);
     }
 
     /**
@@ -306,7 +359,8 @@ public enum DCSCode
     }
 
     /**
-     * Indicates if the value maps to a known DCS code.
+     * Indicates if the received value maps to a normal DCS code.  An inverted code is received as the equivalent
+     * normal code (see getEquivalentCodes()).
      * @param value to test
      * @return true if the value matches a DCS code.
      */
@@ -316,7 +370,7 @@ public enum DCSCode
     }
 
     /**
-     * Get the DCS code that matches the value, otherwise return UNKNOWN.
+     * Get the normal DCS code that matches the received value, otherwise return UNKNOWN.
      * @param value to lookup
      * @return matching DCS code or UNKNOWN.
      */
