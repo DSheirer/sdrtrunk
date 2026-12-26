@@ -232,6 +232,64 @@ public class CRCDMR
     }
 
     /**
+     * Packet data CRC-32 (ETSI TS 102 361-1 B.3.9) over the user data and pad octets of a packet's data blocks.
+     * Generator 0x04C11DB7, no initial fill and no inversion.  The octets are taken as 16-bit words, the second octet
+     * of each word first, most significant bit first.  The CRC is carried in the last four octets, least significant
+     * octet first.  No correction is performed.
+     *
+     * Note: P25 inverts the CRC, takes the octets in order and carries the CRC most significant octet first (see
+     * CRCP25.checkPacketCRC32()).
+     *
+     * @param message containing the octets covered by the CRC, ending with the 32-bit packet CRC.  The confirmed data
+     * block serial numbers and CRC-9s are not included.
+     * @return true if the packet CRC matches the octets.
+     */
+    public static boolean checkPacketCRC32(BinaryMessage message)
+    {
+        int crcStart = message.size() - 32;
+
+        if(crcStart < 0)
+        {
+            return false;
+        }
+
+        int octets = crcStart / 8;
+        int calculated = 0;
+
+        for(int octet = 0; octet < octets; octet += 2)
+        {
+            //An odd final octet is the first of a word whose second octet is zero
+            calculated = octet + 1 < octets ? crc32(calculated, message, (octet + 1) * 8) : crc32(calculated, null, 0);
+            calculated = crc32(calculated, message, octet * 8);
+        }
+
+        return Integer.reverseBytes(calculated) == message.getInt(crcStart, crcStart + 31);
+    }
+
+    /**
+     * Shifts the 8 bits of one octet into the CRC-32 register, most significant bit first.
+     * @param register value
+     * @param message containing the octet, or null for a zero octet
+     * @param start of the octet
+     * @return register value
+     */
+    private static int crc32(int register, BinaryMessage message, int start)
+    {
+        for(int x = start; x < start + 8; x++)
+        {
+            boolean feedback = (register < 0) ^ (message != null && message.get(x));
+            register <<= 1;
+
+            if(feedback)
+            {
+                register ^= 0x04C11DB7;
+            }
+        }
+
+        return register;
+    }
+
+    /**
      * Calculates the value of the message checksum as a long
      */
     public static long getLongChecksum(BinaryMessage message,
