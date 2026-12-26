@@ -70,11 +70,6 @@ public class StunReviveKill extends Ahoy
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isEncrypted())
-        {
-            sb.append(" ENCRYPTED");
-        }
-
         sb.append(" ").append(getCommand()).append(" RADIO:").append(getTargetAddress());
         sb.append(" FM:").append(getSourceRadio());
 

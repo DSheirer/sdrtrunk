@@ -97,11 +97,6 @@ public class TalkgroupVoiceChannelGrant extends ChannelGrant
             sb.append(" EMERGENCY");
         }
 
-        if(isEncrypted())
-        {
-            sb.append(" ENCRYPTED");
-        }
-
         sb.append(" TALKGROUP VOICE CHANNEL GRANT FM:").append(getSourceRadio());
         sb.append(" TO:").append(getDestinationTalkgroup());
         sb.append(" ").append(getChannel());

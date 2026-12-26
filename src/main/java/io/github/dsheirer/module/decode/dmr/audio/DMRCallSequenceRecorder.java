@@ -251,14 +251,14 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
                                 mToIdentifier = hgvcu.getTalkgroup();
                                 mFromIdentifier = hgvcu.getSourceRadio();
                                 mCallType = CALL_TYPE_GROUP;
-                                mEncrypted = hgvcu.isEncrypted();
+                                mEncrypted = hgvcu.getServiceOptions().isEncrypted();
                             }
                             else
                             {
                                 mCallSequence.setToIdentifier(hgvcu.getTalkgroup());
                                 mCallSequence.setFromIdentifier(hgvcu.getSourceRadio());
                                 mCallSequence.setCallType(CALL_TYPE_GROUP);
-                                mCallSequence.setEncrypted(hgvcu.isEncrypted());
+                                mCallSequence.setEncrypted(hgvcu.getServiceOptions().isEncrypted());
                             }
                         }
                         break;
@@ -270,14 +270,14 @@ public class DMRCallSequenceRecorder extends MBECallSequenceRecorder
                                 mToIdentifier = huuvcu.getTargetRadio();
                                 mFromIdentifier = huuvcu.getSourceRadio();
                                 mCallType = CALL_TYPE_INDIVIDUAL;
-                                mEncrypted = huuvcu.isEncrypted();
+                                mEncrypted = huuvcu.getServiceOptions().isEncrypted();
                             }
                             else
                             {
                                 mCallSequence.setToIdentifier(huuvcu.getTargetRadio());
                                 mCallSequence.setFromIdentifier(huuvcu.getSourceRadio());
                                 mCallSequence.setCallType(CALL_TYPE_INDIVIDUAL);
-                                mCallSequence.setEncrypted(huuvcu.isEncrypted());
+                                mCallSequence.setEncrypted(huuvcu.getServiceOptions().isEncrypted());
                             }
                         }
                         break;

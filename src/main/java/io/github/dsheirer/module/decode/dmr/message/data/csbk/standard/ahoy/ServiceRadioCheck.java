@@ -69,11 +69,6 @@ public class ServiceRadioCheck extends Ahoy
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isEncrypted())
-        {
-            sb.append(" ENCRYPTED");
-        }
-
         sb.append(" ").append(getServiceDescription());
         sb.append(" SERVICE RADIO CHECK (").append(isTalkgroupTarget() ? "TALKGROUP" : "INDIVIDUAL");
         sb.append(") TO:").append(getTargetAddress());
