@@ -40,6 +40,7 @@ import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.identifier.TalkgroupFormatSettings;
 import io.github.dsheirer.sample.Broadcaster;
 import io.github.dsheirer.sample.Listener;
+import io.github.dsheirer.source.Source;
 import io.github.dsheirer.source.tuner.manager.TunerManager;
 import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
 import java.text.DecimalFormat;
@@ -245,7 +246,7 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
             //Null when the selection moves to the row of a channel that stopped along with the removed row
             if(mUserSelectedChannel != null)
             {
-                processingChain = mChannelProcessingManager.getProcessingChain(mUserSelectedChannel);
+                processingChain = mChannelProcessingManager.getRunningProcessingChain(mUserSelectedChannel);
             }
         }
 
@@ -457,9 +458,9 @@ public class ChannelMetadataView extends VBox implements ChannelMetadataModel.Li
     private String getTunerName(ChannelMetadata channelMetadata)
     {
         Channel channel = mChannelMetadataModel.getChannelFromMetadata(channelMetadata);
-        ProcessingChain processingChain = channel != null ? mChannelProcessingManager.getProcessingChain(channel) : null;
+        Source source = channel != null ? mChannelProcessingManager.getChannelSource(channel) : null;
 
-        if(processingChain != null && processingChain.getSource() instanceof TunerChannelSource tunerChannelSource)
+        if(source instanceof TunerChannelSource tunerChannelSource)
         {
             return tunerChannelSource.getTunerName();
         }
