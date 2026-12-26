@@ -24,10 +24,11 @@ import io.github.dsheirer.filter.FilterElement;
 import io.github.dsheirer.message.IMessage;
 import java.util.function.Function;
 
-/** P25 HVD slot messages in the channel message history, with an element for each slot of the frame. */
+/** P25 HVD slot messages in the channel message history, with an element for each slot of the frame and for the assembled user data. */
 public class HvdMessageFilter extends Filter<IMessage,String>
 {
     private static final String BLOCK = "Block ";
+    private static final String PACKET = "Packets";
 
     public HvdMessageFilter()
     {
@@ -37,17 +38,24 @@ public class HvdMessageFilter extends Filter<IMessage,String>
         {
             add(new FilterElement<>(BLOCK + slot));
         }
+
+        add(new FilterElement<>(PACKET));
     }
 
     @Override
     public boolean canProcess(IMessage message)
     {
-        return message instanceof HvdMessage;
+        return message instanceof HvdMessage || message instanceof HvdPacketMessage;
     }
 
     @Override
     public Function<IMessage,String> getKeyExtractor()
     {
-        return message -> message instanceof HvdMessage hvd ? BLOCK + hvd.getBlock() : null;
+        return message -> switch(message)
+        {
+            case HvdMessage hvd -> BLOCK + hvd.getBlock();
+            case HvdPacketMessage packet -> PACKET;
+            default -> null;
+        };
     }
 }

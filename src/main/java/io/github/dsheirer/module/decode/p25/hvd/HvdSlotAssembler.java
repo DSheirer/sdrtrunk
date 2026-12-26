@@ -25,11 +25,15 @@ import static io.github.dsheirer.module.decode.p25.hvd.HvdDemodulator.SLOTS;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.sample.Listener;
 
-/** Assembles the dibits that follow a frame sync into one message for each of the four payload slots. */
+/**
+ * Assembles the dibits that follow a frame sync into one message for each of the four payload slots, with a user data
+ * message after the slot that completes it.
+ */
 class HvdSlotAssembler
 {
     private static final String HEX = "0123456789ABCDEF";
     private final Listener<IMessage> mMessages;
+    private final HvdPacketAssembler mPacketAssembler;
     private final StringBuilder mHex = new StringBuilder(BLOCK / 2);
     private int mSlot;
     private int mDibits;
@@ -39,6 +43,7 @@ class HvdSlotAssembler
     HvdSlotAssembler(Listener<IMessage> messages)
     {
         mMessages = messages;
+        mPacketAssembler = new HvdPacketAssembler(messages);
     }
 
     /**
@@ -82,6 +87,7 @@ class HvdSlotAssembler
             mDibits = 0;
             mSlot = mSlot == SLOTS ? 0 : mSlot + 1;
             mMessages.receive(message);
+            mPacketAssembler.receive(message);
         }
     }
 }

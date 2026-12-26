@@ -19,7 +19,9 @@
 
 package io.github.dsheirer.module.decode.p25.hvd;
 
+import io.github.dsheirer.edac.ReedSolomonTestEncoder;
 import io.github.dsheirer.sample.complex.ComplexSamples;
+import java.math.BigInteger;
 import java.util.Random;
 
 /** Synthetic P25 HVD signals */
@@ -51,6 +53,36 @@ public class HvdTestSignal
             sb.append(Integer.toHexString(random.nextInt(16)).toUpperCase());
         }
         return sb.toString();
+    }
+
+    /**
+     * Encodes a slot
+     * @param payload 44 hex digits
+     * @param nac 3 hex digits
+     * @param format 0 for control or 2 for user data
+     * @param number the 8-bit field after the format
+     * @return 69 hex digits
+     */
+    public static String slot(String payload, String nac, int format, int number)
+    {
+        BigInteger bits = new BigInteger(payload + nac, 16).shiftLeft(10).or(BigInteger.valueOf(format << 8 | number));
+        int[] message = new int[35];
+
+        for(int x = 0; x < 33; x++)
+        {
+            message[x] = bits.shiftRight(6 * x).intValue() & 0x3F;
+        }
+
+        int[] codeword = ReedSolomonTestEncoder.encode(message);
+        BigInteger slot = BigInteger.ZERO;
+
+        //Three groups of a 2-bit field and 15 symbols. The first 12 of the 28 parity symbols are sent.
+        for(int x = 0; x < 45; x++)
+        {
+            slot = slot.shiftLeft(x % 15 == 0 ? 8 : 6).or(BigInteger.valueOf(codeword[60 - x]));
+        }
+
+        return String.format("%069X", slot);
     }
 
     /** Modulates the symbols, with a carrier offset, a symbol clock in the envelope, and noise. */

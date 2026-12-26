@@ -19,8 +19,10 @@
 
 package io.github.dsheirer.module.decode.p25.hvd;
 
+import io.github.dsheirer.channel.IBandChannelDescriptor;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.Message;
+import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.List;
 
@@ -30,7 +32,7 @@ import java.util.List;
  * It isn't known if the four blocks of a frame are TDMA timeslots, so every message is for timeslot 0 of a single timeslot
  * channel, and has the block's place in the frame, 1 to 4, for the message views to show and filter.
  */
-public class HvdMessage extends Message
+public class HvdMessage extends Message implements IFrequencyBandReceiver
 {
     private final int mBlock;
     private final String mHex;
@@ -43,7 +45,7 @@ public class HvdMessage extends Message
         mBlock = block;
         mHex = hex;
         mSyncErrors = syncErrors;
-        mPayload = HvdPayload.decode(hex);
+        mPayload = HvdPayload.decode(hex, block);
     }
 
     @Override
@@ -92,6 +94,12 @@ public class HvdMessage extends Message
     public boolean isValid()
     {
         return mPayload != null;
+    }
+
+    @Override
+    public List<IBandChannelDescriptor> getChannels()
+    {
+        return mPayload != null ? mPayload.getChannels() : List.of();
     }
 
     @Override

@@ -321,7 +321,19 @@ public class DecoderFactory
             case P25_HVD:
                 HvdDecoder hvd = new HvdDecoder();
                 modules.add(hvd);
-                HvdDecoderState hvdState = new HvdDecoderState();
+                P25TrafficChannelManager hvdTCM;
+
+                if(channel.isTrafficChannel() && trafficChannelManager instanceof P25TrafficChannelManager parentTCM)
+                {
+                    hvdTCM = parentTCM;
+                }
+                else
+                {
+                    hvdTCM = new P25TrafficChannelManager(channel);
+                    modules.add(hvdTCM);
+                }
+
+                HvdDecoderState hvdState = new HvdDecoderState(hvdTCM);
                 hvd.addSyncListener(hvdState::syncDetected);
                 hvdState.setCurrentChannel(channelDescriptor);
                 modules.add(hvdState);

@@ -46,19 +46,11 @@ import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
-import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
-import io.github.dsheirer.module.decode.ip.IPacket;
-import io.github.dsheirer.module.decode.ip.UnknownPacket;
-import io.github.dsheirer.module.decode.ip.cellocator.MCGPPacket;
-import io.github.dsheirer.module.decode.ip.icmp.ICMPPacket;
-import io.github.dsheirer.module.decode.ip.ipv4.IPV4Packet;
-import io.github.dsheirer.module.decode.ip.mototrbo.ars.ARSPacket;
-import io.github.dsheirer.module.decode.ip.mototrbo.lrrp.LRRPPacket;
-import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
 import io.github.dsheirer.module.decode.p25.IServiceOptionsProvider;
 import io.github.dsheirer.module.decode.p25.P25DecodeEvent;
+import io.github.dsheirer.module.decode.p25.P25PacketEventFactory;
 import io.github.dsheirer.module.decode.p25.P25TrafficChannelManager;
 import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
@@ -174,10 +166,8 @@ import io.github.dsheirer.module.decode.p25.reference.ServiceOptions;
 import io.github.dsheirer.module.decode.p25.reference.VoiceServiceOptions;
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.sample.Listener;
-import io.github.dsheirer.util.PacketUtil;
 import java.util.Collections;
 import java.util.List;
-import io.github.dsheirer.map.GeoPosition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1186,120 +1176,8 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         }
         else if(message.isValid() && message instanceof PacketMessage packetMessage)
         {
-            IPacket packet = packetMessage.getPacket();
-
-            if(packet instanceof IPV4Packet ipv4)
-            {
-                IPacket ipPayload = ipv4.getPayload();
-
-                if(ipPayload instanceof UDPPacket udpPacket)
-                {
-                    IPacket udpPayload = udpPacket.getPayload();
-
-                    if(udpPayload instanceof ARSPacket arsPacket)
-                    {
-                        MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                        DecodeEvent packetEvent = P25DecodeEvent.builder(DecodeEventType.AUTOMATIC_REGISTRATION_SERVICE,
-                                        message.getTimestamp())
-                                .channel(getCurrentChannel())
-                                .identifiers(mic)
-                                .details(arsPacket + " " + ipv4)
-                                .build();
-
-                        broadcast(packetEvent);
-                    }
-                    else if(udpPayload instanceof MCGPPacket mcgp)
-                    {
-                        MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                        DecodeEvent cellocatorEvent = P25DecodeEvent.builder(DecodeEventType.CELLOCATOR,
-                                        message.getTimestamp())
-                                .channel(getCurrentChannel())
-                                .identifiers(mic)
-                                .details(mcgp + " " + ipv4)
-                                .build();
-
-                        broadcast(cellocatorEvent);
-                    }
-                    else if(udpPayload instanceof LRRPPacket lrrpPacket)
-                    {
-                        MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                        DecodeEvent lrrpEvent = P25DecodeEvent.builder(DecodeEventType.LRRP, message.getTimestamp())
-                                .channel(getCurrentChannel())
-                                .details(lrrpPacket + " " + ipv4)
-                                .identifiers(mic)
-                                .protocol(Protocol.LRRP)
-                                .build();
-
-                        broadcast(lrrpEvent);
-
-                        GeoPosition geoPosition = PacketUtil.extractGeoPosition(lrrpPacket);
-
-                        if(geoPosition != null)
-                        {
-                            PlottableDecodeEvent plottableDecodeEvent = PlottableDecodeEvent
-                                    .plottableBuilder(DecodeEventType.GPS, message.getTimestamp())
-                                    .channel(getCurrentChannel())
-                                    .identifiers(mic)
-                                    .protocol(Protocol.LRRP)
-                                    .location(geoPosition)
-                                    .build();
-
-                            broadcast(plottableDecodeEvent);
-                        }
-                    }
-                    else
-                    {
-                        MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                        DecodeEvent packetEvent = P25DecodeEvent.builder(DecodeEventType.UDP_PACKET, message.getTimestamp())
-                                .channel(getCurrentChannel())
-                                .identifiers(mic)
-                                .details(ipv4.toString())
-                                .build();
-
-                        broadcast(packetEvent);
-                    }
-                }
-                else if(ipPayload instanceof ICMPPacket)
-                {
-                    MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                    DecodeEvent packetEvent = P25DecodeEvent.builder(DecodeEventType.ICMP_PACKET, message.getTimestamp())
-                            .channel(getCurrentChannel())
-                            .identifiers(mic)
-                            .details(ipv4.toString())
-                            .build();
-
-                    broadcast(packetEvent);
-                }
-                else
-                {
-                    MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                    DecodeEvent packetEvent = P25DecodeEvent.builder(DecodeEventType.IP_PACKET, message.getTimestamp())
-                            .channel(getCurrentChannel())
-                            .identifiers(mic)
-                            .details(ipv4.toString())
-                            .build();
-
-                    broadcast(packetEvent);
-                }
-            }
-            else if(packet instanceof UnknownPacket)
-            {
-                MutableIdentifierCollection mic = getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp());
-
-                DecodeEvent packetEvent = P25DecodeEvent.builder(DecodeEventType.UNKNOWN_PACKET, message.getTimestamp())
-                        .channel(getCurrentChannel())
-                        .identifiers(mic)
-                        .details(packet.toString())
-                        .build();
-
-                broadcast(packetEvent);
-            }
+            P25PacketEventFactory.create(packetMessage.getPacket(), message.getTimestamp(), getCurrentChannel(),
+                getMutableIdentifierCollection(message.getIdentifiers(), message.getTimestamp())).forEach(this::broadcast);
         }
     }
 

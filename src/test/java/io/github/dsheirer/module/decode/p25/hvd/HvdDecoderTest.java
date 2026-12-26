@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import io.github.dsheirer.alias.AliasModel;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
-import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.symbol.Dibit;
@@ -34,6 +33,7 @@ import io.github.dsheirer.module.analyze.CandidateFactory;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
+import io.github.dsheirer.module.decode.config.WithCallTimeout;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.source.SourceEvent;
 import java.nio.ByteBuffer;
@@ -60,6 +60,7 @@ class HvdDecoderTest
         var restored = mapper.readValue(mapper.writeValueAsString(config), DecodeConfiguration.class);
         assertInstanceOf(DecodeConfigP25HVD.class, restored);
         assertEquals(1, restored.getTimeslotCount());
+        assertEquals(5, assertInstanceOf(WithCallTimeout.class, restored).getCallTimeoutSeconds());
         assertTrue(DecoderType.P25_HVD.providesBitstream());
         Channel channel = new Channel("HVD");
         channel.setDecodeConfiguration(restored);
@@ -78,8 +79,7 @@ class HvdDecoderTest
         decoder.getSourceEventListener().receive(SourceEvent.sampleRateChange(38400, true, "test"));
         feed(decoder, signal(SYNC + "00"));
         assertTrue(messages.isEmpty());
-        assertEquals(1, events.size());
-        assertTrue(events.stream().allMatch(e -> e.getState() == State.DATA));
+        assertTrue(events.isEmpty());
         decoder.reset();
         feed(decoder, signal(FRAME.repeat(2)));
         assertEquals(8, messages.size());
@@ -94,6 +94,8 @@ class HvdDecoderTest
             assertTrue(DecoderFactory.getMessageFilters(modules).passes(message));
             state.receive(message);
         }
+        //Neither a sync nor a slot that fails FEC keeps a traffic channel running
+        assertTrue(events.isEmpty());
     }
 
     @Test
