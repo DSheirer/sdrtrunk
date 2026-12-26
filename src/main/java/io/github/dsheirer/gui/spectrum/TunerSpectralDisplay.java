@@ -24,6 +24,7 @@ import io.github.dsheirer.controller.channel.ChannelProcessingManager;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
 import io.github.dsheirer.gui.spectrum.layer.ChannelCardLayer;
 import io.github.dsheirer.gui.spectrum.layer.ChannelLayer;
+import io.github.dsheirer.gui.spectrum.layer.HoverListenLayer;
 import io.github.dsheirer.gui.spectrum.layer.RadioReferenceLayer;
 import io.github.dsheirer.gui.spectrum.layer.SignalAnalysisLayer;
 import io.github.dsheirer.gui.spectrum.layer.SignalAnalysisPanel;
@@ -59,6 +60,7 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     private static final String CHANNEL_HOVER_DETAILS = "channel.hover.details";
     private static final String RADIO_REFERENCE_HOVER = "radioreference.hover";
     private static final String RADIO_REFERENCE_MARKERS = "radioreference.markers";
+    private static final String LISTEN_HOVER = "listen.hover";
     private static final String ANALYSIS_DURATION = "analysis.duration";
     private static final String ANALYSIS_SHOW_ALL = "analysis.show.all";
     private static final String MESSAGE_NO_TUNER = "No tuner selected - choose a tuner in the display settings";
@@ -94,6 +96,9 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
                 playlistManager != null ? playlistManager.getChannelProcessingManager() : null),
             new RadioReferenceLayer(playlistManager != null && playlistManager.getRadioReference() != null ?
                 playlistManager.getRadioReference().getFrequencyIndex() : null, playlistActions),
+            new HoverListenLayer(playlistManager != null ? playlistManager.getChannelProcessingManager() : null,
+                playlistManager != null && playlistManager.getRadioReference() != null ?
+                    playlistManager.getRadioReference().getFrequencyIndex() : null),
             discoveredTunerModel, saveSettings);
         mSignalAnalysisLayer.setPlaylistActions(playlistActions);
     }
@@ -109,26 +114,30 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
                                 DiscoveredTunerModel discoveredTunerModel, boolean saveSettings)
     {
         this(new ChannelLayer(channelModel, channelProcessingManager), new RadioReferenceLayer(null, null),
-            discoveredTunerModel, saveSettings);
+            new HoverListenLayer(null, null), discoveredTunerModel, saveSettings);
     }
 
     private TunerSpectralDisplay(ChannelLayer channelLayer, RadioReferenceLayer radioReferenceLayer,
-                                 DiscoveredTunerModel discoveredTunerModel, boolean saveSettings)
-    {
-        this(channelLayer, radioReferenceLayer, new SignalAnalysisLayer(), discoveredTunerModel, saveSettings);
-    }
-
-    private TunerSpectralDisplay(ChannelLayer channelLayer, RadioReferenceLayer radioReferenceLayer,
-                                 SignalAnalysisLayer signalAnalysisLayer, DiscoveredTunerModel discoveredTunerModel,
+                                 HoverListenLayer hoverListenLayer, DiscoveredTunerModel discoveredTunerModel,
                                  boolean saveSettings)
     {
+        this(channelLayer, radioReferenceLayer, hoverListenLayer, new SignalAnalysisLayer(), discoveredTunerModel,
+            saveSettings);
+    }
+
+    private TunerSpectralDisplay(ChannelLayer channelLayer, RadioReferenceLayer radioReferenceLayer,
+                                 HoverListenLayer hoverListenLayer, SignalAnalysisLayer signalAnalysisLayer,
+                                 DiscoveredTunerModel discoveredTunerModel, boolean saveSettings)
+    {
         //The channels card draws after the other layers, so it's on top
-        super(SETTINGS_PREFIX, saveSettings, channelLayer, radioReferenceLayer, signalAnalysisLayer,
+        super(SETTINGS_PREFIX, saveSettings, channelLayer, radioReferenceLayer, hoverListenLayer, signalAnalysisLayer,
             new ChannelCardLayer());
         mChannelLayer = channelLayer;
         mRadioReferenceLayer = radioReferenceLayer;
         mSignalAnalysisLayer = signalAnalysisLayer;
         mSignalAnalysisLayer.setTunerSupplier(this::getTuner);
+        //Hover listening uses the Signal Analyzer on the same tuner
+        hoverListenLayer.setTunerSupplier(this::getTuner);
         mDiscoveredTunerModel = discoveredTunerModel;
         getSpectralDisplay().messageProperty().set(MESSAGE_NO_TUNER);
 
@@ -143,6 +152,9 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
         mRadioReferenceLayer.hoverCandidatesProperty().addListener((ob, ov, nv) -> save(RADIO_REFERENCE_HOVER, nv));
         mRadioReferenceLayer.frequencyMarkersProperty().set(properties.get(key(RADIO_REFERENCE_MARKERS), true));
         mRadioReferenceLayer.frequencyMarkersProperty().addListener((ob, ov, nv) -> save(RADIO_REFERENCE_MARKERS, nv));
+        //Hover listening is off until the user turns it on
+        hoverListenLayer.hoverListenProperty().set(properties.get(key(LISTEN_HOVER), false));
+        hoverListenLayer.hoverListenProperty().addListener((ob, ov, nv) -> save(LISTEN_HOVER, nv));
         int duration = properties.get(key(ANALYSIS_DURATION), 30);
         mSignalAnalysisLayer.durationSecondsProperty().set(SignalAnalysisPanel.DURATIONS.contains(duration) ?
             duration : 30);
