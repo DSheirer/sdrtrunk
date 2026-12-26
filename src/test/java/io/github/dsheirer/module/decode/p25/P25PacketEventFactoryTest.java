@@ -28,6 +28,7 @@ import io.github.dsheirer.module.decode.ip.IPacket;
 import io.github.dsheirer.module.decode.ip.PacketMessageFactory;
 import io.github.dsheirer.module.decode.ip.ipv4.IPV4Packet;
 import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
+import io.github.dsheirer.module.decode.ip.workorder.WorkOrderPacketTest;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -98,6 +99,30 @@ public class P25PacketEventFactoryTest
         check(ip(6, "00".repeat(20)), DecodeEventType.IP_PACKET, false);
         check("60" + "00".repeat(39), DecodeEventType.UNKNOWN_PACKET, false);
         assertTrue(events(null).isEmpty());
+    }
+
+    private static void checkWorkOrder(String payload, DecodeEventType type)
+    {
+        IPacket parsed = PacketMessageFactory.create(CorrectedBinaryMessage.loadHex(ip(UDP, udp(17120, payload))), 0);
+        List<IDecodeEvent> events = events(parsed);
+        assertEquals(1, events.size());
+        assertEquals(type, events.getFirst().getEventType());
+        assertEquals(((UDPPacket)((IPV4Packet)parsed).getPayload()).getPayload() +
+            " IP FROM:10.0.0.1 TO:10.0.0.2 UDP PORT FROM:5000 TO:17120", events.getFirst().getDetails());
+        assertTrue(DecodeEventType.DATA_CALLS.contains(type));
+    }
+
+    @Test
+    void workOrders()
+    {
+        checkWorkOrder(WorkOrderPacketTest.SESSION_START, DecodeEventType.WORK_ORDER_SESSION_START);
+        checkWorkOrder(WorkOrderPacketTest.ACKNOWLEDGE, DecodeEventType.WORK_ORDER_ACKNOWLEDGE);
+        checkWorkOrder(WorkOrderPacketTest.details("Text", 0), DecodeEventType.WORK_ORDER_DETAILS);
+        checkWorkOrder(WorkOrderPacketTest.continued(), DecodeEventType.WORK_ORDER_DETAILS_CONTINUED);
+        checkWorkOrder(WorkOrderPacketTest.status(), DecodeEventType.WORK_ORDER_STATUS);
+        checkWorkOrder("004CCC4A0099", DecodeEventType.WORK_ORDER_UNKNOWN);
+        //Other content on the same port
+        check(ip(UDP, udp(17120, "0102030405060708")), DecodeEventType.UDP_PACKET, false);
     }
 
     @Test

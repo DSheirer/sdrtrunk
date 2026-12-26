@@ -75,7 +75,7 @@ class L3HarrisHVDChannelAnnouncementTest
         mRequests.add(request);
     }
 
-    //Decoded Amsterdam TSBKs. Bits 48-63 also resemble a channel but must not trigger another start.
+    //Decoded Amsterdam TSBK. Only the first of the two channels is started.
     private L3HarrisHVDChannelAnnouncement announcement()
     {
         return new L3HarrisHVDChannelAnnouncement(DUID, CorrectedBinaryMessage.loadHex("81A4110D858E8622FFFF1513"),
@@ -92,6 +92,19 @@ class L3HarrisHVDChannelAnnouncementTest
         mProcessor.receive(message);
         assertFalse(message.hasChannel());
         assertTrue(mRequests.isEmpty());
+    }
+
+    @Test
+    void listsAllChannels()
+    {
+        setup(true, 1);
+        band();
+        var message = announcement();
+        mProcessor.receive(message);
+        assertEquals(List.of(HVD, 860_812_500L),
+            message.getHVDChannels().stream().map(APCO25Channel::getDownlinkFrequency).toList());
+        assertEquals(message.getHVDChannels().getFirst(), message.getChannel());
+        assertEquals(3, mState.getActivitySummary().split("HVD Data \\(Announced\\)", -1).length);
     }
 
     private void band()

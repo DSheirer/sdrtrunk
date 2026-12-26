@@ -27,6 +27,7 @@ import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBandReceiver;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.OSPMessage;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -39,10 +40,13 @@ import java.util.List;
  */
 public class L3HarrisHVDChannelAnnouncement extends OSPMessage implements IFrequencyBandReceiver
 {
-    private static final IntField HVD_CHANNEL_BAND = IntField.length4(32);
-    private static final IntField HVD_CHANNEL_NUMBER = IntField.length12(36);
+    private static final IntField CHANNEL_BAND = IntField.length4(32);
+    private static final IntField CHANNEL_NUMBER = IntField.length12(36);
+    private static final int CHANNEL_LENGTH = 16;
+    private static final int CHANNEL_COUNT = 3;
+    private static final int UNUSED_CHANNEL = 0xFFFF;
 
-    private APCO25Channel mChannel;
+    private List<APCO25Channel> mHVDChannels;
 
     public L3HarrisHVDChannelAnnouncement(P25P1DataUnitID dataUnitId, CorrectedBinaryMessage message, int nac,
                                           long timestamp)
@@ -50,26 +54,44 @@ public class L3HarrisHVDChannelAnnouncement extends OSPMessage implements IFrequ
         super(dataUnitId, message, nac, timestamp);
     }
 
-    public APCO25Channel getChannel()
+    /** Channels in the order they are listed, without the unused entries */
+    public List<APCO25Channel> getHVDChannels()
     {
-        if(mChannel == null)
+        if(mHVDChannels == null)
         {
-            mChannel = APCO25Channel.create(getMessage().getInt(HVD_CHANNEL_BAND), getMessage().getInt(HVD_CHANNEL_NUMBER));
+            mHVDChannels = new ArrayList<>();
+
+            for(int offset = 0; offset < CHANNEL_COUNT * CHANNEL_LENGTH; offset += CHANNEL_LENGTH)
+            {
+                int band = getMessage().getInt(CHANNEL_BAND, offset);
+                int number = getMessage().getInt(CHANNEL_NUMBER, offset);
+                int value = (band << 12) + number;
+
+                if(value != 0 && value != UNUSED_CHANNEL)
+                {
+                    mHVDChannels.add(APCO25Channel.create(band, number));
+                }
+            }
         }
 
-        return mChannel;
+        return mHVDChannels;
+    }
+
+    /** First listed channel, that is the only one observed in use, or null if there aren't any channels */
+    public APCO25Channel getChannel()
+    {
+        return hasChannel() ? getHVDChannels().getFirst() : null;
     }
 
     public boolean hasChannel()
     {
-        int word = getMessage().getInt(32, 47);
-        return word != 0 && word != 0xFFFF;
+        return !getHVDChannels().isEmpty();
     }
 
     @Override
     public List<IBandChannelDescriptor> getChannels()
     {
-        return hasChannel() ? List.of(getChannel()) : List.of();
+        return new ArrayList<>(getHVDChannels());
     }
 
     @Override
@@ -81,7 +103,7 @@ public class L3HarrisHVDChannelAnnouncement extends OSPMessage implements IFrequ
     @Override
     public String toString()
     {
-        return getMessageStub() + (hasChannel() ? " CHAN:" + getChannel() : " NO CHANNEL") +
+        return getMessageStub() + (hasChannel() ? " CHANNELS:" + getHVDChannels() : " NO CHANNELS") +
             " MSG:" + getMessage().toHexString();
     }
 }

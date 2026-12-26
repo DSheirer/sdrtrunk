@@ -33,6 +33,8 @@ import io.github.dsheirer.module.decode.ip.ipv4.IPV4Packet;
 import io.github.dsheirer.module.decode.ip.mototrbo.ars.ARSPacket;
 import io.github.dsheirer.module.decode.ip.mototrbo.lrrp.LRRPPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
+import io.github.dsheirer.module.decode.ip.workorder.WorkOrderPacket;
+import io.github.dsheirer.module.decode.ip.workorder.WorkOrderPacketType;
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.util.PacketUtil;
 import java.util.List;
@@ -77,6 +79,12 @@ public class P25PacketEventFactory
                 {
                     return createLRRP(lrrp, ipv4, timestamp, channel, identifiers);
                 }
+                else if(payload instanceof WorkOrderPacket workOrder)
+                {
+                    //The payload can be long, so use the headers instead of repeating the payload with the IP packet
+                    return List.of(create(getEventType(workOrder.getType()),
+                        payload + " " + ipv4.getHeader() + " " + udp.getHeader(), timestamp, channel, identifiers));
+                }
 
                 return List.of(create(DecodeEventType.UDP_PACKET, ipv4.toString(), timestamp, channel, identifiers));
             }
@@ -91,6 +99,19 @@ public class P25PacketEventFactory
         }
 
         return List.of();
+    }
+
+    private static DecodeEventType getEventType(WorkOrderPacketType type)
+    {
+        return switch(type)
+        {
+            case SESSION_START -> DecodeEventType.WORK_ORDER_SESSION_START;
+            case ACKNOWLEDGE -> DecodeEventType.WORK_ORDER_ACKNOWLEDGE;
+            case DETAILS -> DecodeEventType.WORK_ORDER_DETAILS;
+            case DETAILS_CONTINUED -> DecodeEventType.WORK_ORDER_DETAILS_CONTINUED;
+            case STATUS -> DecodeEventType.WORK_ORDER_STATUS;
+            case UNKNOWN -> DecodeEventType.WORK_ORDER_UNKNOWN;
+        };
     }
 
     private static List<IDecodeEvent> createLRRP(LRRPPacket lrrp, IPV4Packet ipv4, long timestamp,
