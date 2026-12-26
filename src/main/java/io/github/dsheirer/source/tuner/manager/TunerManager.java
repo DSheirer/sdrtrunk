@@ -442,7 +442,7 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
     /**
      * Discover network (e.g. rtl_tcp) based tuners
      */
-    private void discoverNetworkTuners()
+    void discoverNetworkTuners()
     {
         List<TunerConfiguration> tunerConfigurations = getTunerConfigurationManager().getTunerConfigurations(TunerType.RTL_TCP);
 
@@ -455,13 +455,7 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
         {
             if(tunerConfiguration instanceof NetworkTunerConfiguration networkTunerConfiguration)
             {
-                DiscoveredNetworkTuner discoveredNetworkTuner =
-                        new DiscoveredNetworkTuner(mSettings, networkTunerConfiguration);
-
-                discoveredNetworkTuner.addTunerStatusListener(this);
-                discoveredNetworkTuner.setEnabled(false);
-                mLog.info("Tuner Added: " + discoveredNetworkTuner);
-                mDiscoveredTunerModel.addDiscoveredTuner(discoveredNetworkTuner);
+                startAndConfigureTuner(new DiscoveredNetworkTuner(mSettings, networkTunerConfiguration));
             }
         }
     }
