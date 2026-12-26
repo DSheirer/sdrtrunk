@@ -49,6 +49,9 @@ import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.configuration.TunerConfigurationManager;
 import io.github.dsheirer.source.tuner.network.NetworkTunerConfiguration;
 import io.github.dsheirer.source.tuner.recording.RecordingTunerConfiguration;
+import io.github.dsheirer.source.tuner.pluto.DiscoveredPlutoPort2Tuner;
+import io.github.dsheirer.source.tuner.pluto.PlutoPortMode;
+import io.github.dsheirer.source.tuner.pluto.PlutoTuner;
 import io.github.dsheirer.source.tuner.sdrplay.DiscoveredRspTuner;
 import io.github.dsheirer.source.tuner.sdrplay.rspDuo.DiscoveredRspDuoTuner1;
 import io.github.dsheirer.source.tuner.ui.DiscoveredTunerModel;
@@ -332,6 +335,90 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
         }
 
         mDiscoveredTunerModel.addDiscoveredTuner(discoveredTuner);
+        updatePlutoPort2(discoveredTuner);
+    }
+
+    /**
+     * Adds the port 2 tuner of a PlutoSDR that is running with both receive ports, after the PlutoSDR itself, and
+     * removes it when the PlutoSDR stops or uses one port.
+     * @param discoveredTuner whose status changed
+     */
+    private void updatePlutoPort2(DiscoveredTuner discoveredTuner)
+    {
+        if(!(discoveredTuner instanceof DiscoveredUSBTuner port1) || port1.getTunerClass() != TunerClass.PLUTOSDR)
+        {
+            return;
+        }
+
+        boolean inModel = mDiscoveredTunerModel.hasTuner(port1);
+        DiscoveredTuner existing = mDiscoveredTunerModel.getDiscoveredTuner(DiscoveredPlutoPort2Tuner.getId(port1));
+        DiscoveredPlutoPort2Tuner port2 = existing instanceof DiscoveredPlutoPort2Tuner tuner ? tuner : null;
+
+        if(port2 != null && port2.getPort1() != port1)
+        {
+            //Port 2 of another instance of this PlutoSDR (the same ID): a stale one, left from before an unplug, is
+            //removed when the current port 1 updates.  An update from a port 1 that was removed leaves it alone.
+            if(!inModel)
+            {
+                return;
+            }
+
+            removePlutoPort2(port2);
+            port2 = null;
+        }
+
+        //Port 1 is removed from the model before it stops (USB unplug), so its port 2 is removed as well
+        boolean wanted = inModel && port1.getTunerStatus() == TunerStatus.ENABLED &&
+                port1.getTuner() instanceof PlutoTuner pluto && pluto.getController().getPortMode() == PlutoPortMode.BOTH;
+
+        if(wanted && port2 == null)
+        {
+            DiscoveredPlutoPort2Tuner rx2 = new DiscoveredPlutoPort2Tuner(port1,
+                    mSettings.getTunerSettings().getChannelizerType());
+
+            //Port 2 is listed before it starts, so a failure to start shows as an error instead of no tuner at all
+            rx2.addTunerStatusListener(this);
+            mDiscoveredTunerModel.addDiscoveredTuner(rx2);
+
+            try
+            {
+                if(mTunerConfigurationManager.isDisabled(rx2))
+                {
+                    rx2.setEnabled(false);
+                    mLog.info("Tuner: " + rx2 + " - Added / Disabled");
+                }
+                else
+                {
+                    mLog.info("Tuner: " + rx2 + " - Added / Starting ...");
+                    tunerStatusUpdated(rx2, TunerStatus.DISABLED, TunerStatus.ENABLED);
+
+                    if(rx2.hasTuner())
+                    {
+                        rx2.getTuner().addTunerEventListener(mDiscoveredTunerModel);
+                    }
+
+                    mLog.info("Tuner: " + rx2 + " - Started, status [" + rx2.getTunerStatus() + "]");
+                }
+            }
+            catch(RuntimeException e)
+            {
+                mLog.error("PlutoSDR port 2 failed to start", e);
+                rx2.setErrorMessage("Port 2 failed to start - " + e);
+            }
+        }
+        else if(!wanted && port2 != null)
+        {
+            removePlutoPort2(port2);
+        }
+    }
+
+    /**
+     * Stops and removes the port 2 tuner of a PlutoSDR.
+     */
+    private void removePlutoPort2(DiscoveredPlutoPort2Tuner port2)
+    {
+        port2.removeTunerStatusListener(this);
+        mDiscoveredTunerModel.removeDiscoveredTuner(port2);
     }
 
     /**
@@ -516,6 +603,9 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
             //Notify tuner configuration manager to apply tuner configuration
             mTunerConfigurationManager.tunerStatusUpdated(discoveredTuner, previous, current);
         }
+
+        //A PlutoSDR that uses both receive ports has a second tuner for port 2
+        updatePlutoPort2(discoveredTuner);
     }
 
     /**
@@ -801,6 +891,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
                 if(removed != null)
                 {
                     mLog.info("Tuner Unplugged: " + removed.getId());
+                    //A PlutoSDR's port 2 tuner isn't a USB tuner of its own: remove it with port 1
+                    updatePlutoPort2(removed);
                 }
             }
             catch(Exception e)
