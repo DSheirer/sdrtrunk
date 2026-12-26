@@ -45,6 +45,23 @@ public abstract class SegmentMessage extends LlcMessage
     public abstract int getSegmentNumber();
 
     /**
+     * Indicates if this is a segment of an unacknowledged TL-SDU (AL-UDATA/AL-UFINAL or AL-X-UDATA/AL-X-UFINAL),
+     * which is numbered separately from the acknowledged ones
+     */
+    public boolean isUnacknowledged()
+    {
+        return getLlcPduType() == 10 || (getLlcPduType() == 13 && getMessage().getInt(4, 5) == 1);
+    }
+
+    /**
+     * Marks this segment invalid: it completed a TL-SDU that failed its frame check sequence
+     */
+    public void setFrameCheckSequenceFailed()
+    {
+        setValid(false);
+    }
+
+    /**
      * Advanced link number, zero for the original advanced link
      */
     public int getLinkNumber()

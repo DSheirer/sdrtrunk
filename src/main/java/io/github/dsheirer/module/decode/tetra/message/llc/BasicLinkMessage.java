@@ -20,16 +20,24 @@
 package io.github.dsheirer.module.decode.tetra.message.llc;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.tetra.coding.TetraFrameCheckSequence;
 import io.github.dsheirer.module.decode.tetra.message.TetraContext;
 
 /**
- * Basic link PDU, where the second bit of the LLC PDU type indicates that a frame check sequence is present
+ * Basic link PDU, where the second bit of the LLC PDU type indicates that a frame check sequence is present.  The
+ * frame check sequence covers the TL-SDU, and the PDU is invalid when it fails.
  */
 public abstract class BasicLinkMessage extends LlcMessage
 {
     protected BasicLinkMessage(CorrectedBinaryMessage message, TetraContext context)
     {
         super(message, context);
+
+        if(hasFcs())
+        {
+            setValid(TetraFrameCheckSequence.check(message, getSduStart(),
+                message.size() - TetraFrameCheckSequence.LENGTH));
+        }
     }
 
     @Override

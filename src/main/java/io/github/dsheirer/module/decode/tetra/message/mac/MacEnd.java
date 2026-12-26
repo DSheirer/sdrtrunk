@@ -34,8 +34,13 @@ public class MacEnd extends MacMessage
     private static final IntField SLOT_GRANT = IntField.range(0, 7);
     private int mSlotGrant = -1;
     private ChannelAllocation mChannelAllocation;
-    private final int mTmSduStart;
+    private int mTmSduStart = -1;
 
+    /**
+     * Constructs an instance
+     * @param message starting at the first bit of the PDU
+     * @param context with the address and encryption mode of the MAC-RESOURCE that started the fragmentation
+     */
     public MacEnd(CorrectedBinaryMessage message, TetraContext context)
     {
         super(message, context);
@@ -49,6 +54,12 @@ public class MacEnd extends MacMessage
 
         if(getMessage().get(pointer++))
         {
+            //The channel allocation element is encrypted with the TM-SDU, so its length is unknown
+            if(context.isEncrypted())
+            {
+                return;
+            }
+
             mChannelAllocation = new ChannelAllocation(message, pointer);
             pointer += mChannelAllocation.getLength();
         }

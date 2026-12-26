@@ -64,6 +64,7 @@ import io.github.dsheirer.module.decode.tetra.message.dmo.DmSetup;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmSetupPresence;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmShortDataMessage;
 import io.github.dsheirer.module.decode.tetra.message.dmo.DmTxCeased;
+import io.github.dsheirer.module.decode.tetra.message.llc.LlcMessage;
 import io.github.dsheirer.module.decode.tetra.message.mac.AccessAssign;
 import io.github.dsheirer.module.decode.tetra.message.mac.AccessAssignFrame18;
 import io.github.dsheirer.module.decode.tetra.message.mac.ChannelAllocation;
@@ -129,6 +130,8 @@ public class TetraDecoderState extends TimeslotDecoderState
     private long mPendingUsageMarkerTimestamp;
     //Channel allocation awaiting the call control PDU that follows it in the same MAC PDU
     private PendingAllocation mPendingAllocation;
+    //MAC-END whose channel allocation awaits the LLC PDU of the TM-SDU that it ends
+    private MacEnd mPendingEnd;
     //Call that last used this timeslot
     private TetraCall mLastCall;
     //Carrier of a traffic channel
@@ -201,6 +204,11 @@ public class TetraDecoderState extends TimeslotDecoderState
         {
             endCall(message.getTimestamp());
             return;
+        }
+
+        if(mPendingEnd != null && message instanceof TetraMessage next && next.getTimeslot() == getTimeslot())
+        {
+            processEndAllocation(next);
         }
 
         if(!(message instanceof TetraMessage tetra) || !tetra.isValid() || tetra.getTimeslot() != getTimeslot())
@@ -349,9 +357,10 @@ public class TetraDecoderState extends TimeslotDecoderState
             }
             case MacEnd end ->
             {
-                if(end.getChannelAllocation() != null)
+                //The MAC-END carries the address of the MAC-RESOURCE that started the fragmented TM-SDU
+                if(end.getChannelAllocation() != null && end.getContext().address().hasSsi())
                 {
-                    processAllocation(end, end.getContext().address().ssi(), -1, end.getChannelAllocation());
+                    mPendingEnd = end;
                 }
             }
             case DSetup setup -> processSetup(setup);
@@ -415,6 +424,26 @@ public class TetraDecoderState extends TimeslotDecoderState
         StringBuilder sb = new StringBuilder();
         groups.forEach(group -> sb.append(' ').append(group));
         return sb.toString();
+    }
+
+    /**
+     * Processes the channel allocation of the MAC-END that preceded the message.  The allocation belongs to the
+     * TM-SDU that the MAC-END ends, whose LLC PDU is dispatched right after it.  It's dropped when that LLC PDU fails
+     * its frame check sequence: the TM-SDU is corrupt, or was joined from the fragments of two TM-SDUs.
+     * @param next message on this timeslot after the MAC-END
+     */
+    private void processEndAllocation(TetraMessage next)
+    {
+        MacEnd end = mPendingEnd;
+        mPendingEnd = null;
+
+        if(next instanceof LlcMessage llc && !llc.isValid())
+        {
+            return;
+        }
+
+        processAllocation(end, end.getContext().address().ssi(), end.getContext().address().usageMarker(),
+            end.getChannelAllocation());
     }
 
     /**
@@ -1189,6 +1218,7 @@ public class TetraDecoderState extends TimeslotDecoderState
         resetState();
         mRecentEvents.clear();
         mPendingAllocation = null;
+        mPendingEnd = null;
         mLastCall = null;
         mDownlinkUsage = -1;
         mPendingDownlinkUsage = -1;
