@@ -437,6 +437,41 @@ tasks.named('runtime') {rt ->
 }
 
 /**
+ * Adds a pause to the error handling in the Windows launch script, so that a user who double-clicks the script can read
+ * the error before the console window closes.  It only pauses when launched without arguments, so that a scripted or
+ * --headless launch doesn't wait for a key press.
+ *
+ * This edits the script that the runtime plugin generates, instead of using a custom script template, so that changes to
+ * the plugin's template are picked up when the plugin is updated.  Fails the build if the plugin's script no longer has
+ * the ':fail' label.
+ */
+tasks.named('runtime') {rt ->
+    rt.doLast {
+        def pause = [':fail',
+                     'if not "%~1" == "" goto failExit',
+                     'echo.',
+                     'echo sdrtrunk stopped because of an error.  Any details are shown above.',
+                     'echo If there is an hs_err_pid log file in this folder, include it when you ask for help:',
+                     'echo "%CD%"',
+                     'echo.',
+                     'pause',
+                     ':failExit'].join('\r\n')
+
+        rt.targetPlatforms.get().keySet().findAll { it.startsWith('windows-') }.each { target ->
+            def script = new File(rt.imageDir.asFile, "${project.name}-${target}/bin/${application.applicationName}.bat")
+            def parts = script.text.split(/(?m)^:fail[ \t]*$/, -1)
+
+            if(parts.length != 2) {
+                throw new GradleException("Launch script pause: expected one ':fail' label in ${script} but found " +
+                        "${parts.length - 1} - update this step to match the runtime plugin's launch script")
+            }
+
+            script.text = parts[0] + pause + parts[1]
+        }
+    }
+}
+
+/**
  * Verifies that each runtime target image contains every module that the sdrtrunk jar requires, as reported by jdeps.
  * This guards against the runtime plugin's module auto-detection silently missing modules (e.g. when it can't parse
  * class files compiled for a newer Java version).
