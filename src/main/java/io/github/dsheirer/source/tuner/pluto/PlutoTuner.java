@@ -21,13 +21,12 @@ package io.github.dsheirer.source.tuner.pluto;
 
 import io.github.dsheirer.settings.source.ChannelizerType;
 import io.github.dsheirer.source.tuner.ITunerErrorListener;
-import io.github.dsheirer.source.tuner.Tuner;
 import io.github.dsheirer.source.tuner.TunerClass;
 
 /**
  * Analog Devices ADALM-PLUTO (PlutoSDR) tuner
  */
-public class PlutoTuner extends Tuner
+public class PlutoTuner extends PlutoPortTuner
 {
     //The USB link carries 16-bit I and Q samples
     private static final int LINK_BITS_PER_SAMPLE = 32;
@@ -43,6 +42,7 @@ public class PlutoTuner extends Tuner
                       ChannelizerType channelizerType)
     {
         super(controller, tunerErrorListener, channelizerType);
+        controller.setReservation(this::isPortReserved);
     }
 
     /**

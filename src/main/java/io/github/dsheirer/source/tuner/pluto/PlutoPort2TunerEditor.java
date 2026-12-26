@@ -216,6 +216,10 @@ public class PlutoPort2TunerEditor extends TunerEditor<PlutoPort2Tuner, PlutoPor
 
             if(port1 != null && hasStartedTuner())
             {
+                //Port 1 sets the shared frequency and PPM at startup
+                PlutoTunerController controller = getTuner().getController().getPort1();
+                port1.setFrequency(controller.getFrequency());
+                port1.setFrequencyCorrection(controller.getFrequencyCorrection());
                 port1.setRx2GainMode(getTuner().getController().getGainMode());
                 port1.setRx2Gain(getTuner().getController().getGain());
             }

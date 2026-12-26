@@ -65,6 +65,16 @@ public class DiscoveredPlutoPort2Tuner extends DiscoveredTuner
         return mPort1;
     }
 
+    /**
+     * Saves a new center frequency to port 1's configuration as well: port 1 sets the shared frequency at startup.
+     */
+    @Override
+    public void setConfiguredFrequency(long frequency)
+    {
+        super.setConfiguredFrequency(frequency);
+        mPort1.setConfiguredFrequency(frequency);
+    }
+
     @Override
     public TunerClass getTunerClass()
     {
@@ -90,8 +100,8 @@ public class DiscoveredPlutoPort2Tuner extends DiscoveredTuner
 
             try
             {
-                mTuner = new PlutoPort2Tuner(new PlutoPort2TunerController(plutoTuner.getController(), this), this,
-                        mChannelizerType);
+                mTuner = new PlutoPort2Tuner(plutoTuner, new PlutoPort2TunerController(plutoTuner.getController(),
+                        this), this, mChannelizerType);
                 mTuner.start();
             }
             catch(SourceException se)

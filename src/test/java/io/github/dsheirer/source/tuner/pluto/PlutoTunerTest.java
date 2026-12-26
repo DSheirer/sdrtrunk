@@ -30,13 +30,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.dsheirer.dsp.filter.channelizer.ComplexPolyphaseChannelizerM2;
+import io.github.dsheirer.settings.source.ChannelizerType;
 import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.TunerClass;
+import io.github.dsheirer.source.tuner.TunerEvent;
 import io.github.dsheirer.source.tuner.TunerFactory;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.manager.DiscoveredUSBTuner;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioContextInfo;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioException;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -393,5 +397,66 @@ class PlutoTunerTest
         PlutoTunerController port1 = new PlutoTunerController(1, "2", null);
         PlutoPort2TunerController port2 = new PlutoPort2TunerController(port1, null);
         assertTrue(port1.getLock() == port2.getLock());
+    }
+
+    @Test
+    void reservationOfOnePortHoldsTheSharedFrequencyOfBoth()
+    {
+        PlutoTunerController controller1 = new PlutoTunerController(1, "2", null);
+        PlutoPort2TunerController controller2 = new PlutoPort2TunerController(controller1, null);
+        PlutoTuner port1 = new PlutoTuner(controller1, null, ChannelizerType.POLYPHASE);
+        PlutoPort2Tuner port2 = new PlutoPort2Tuner(port1, controller2, null, ChannelizerType.POLYPHASE);
+        port1.setOtherPort(port2);
+        port2.setOtherPort(port1);
+
+        assertTrue(port1.reserve("survey"));
+        assertTrue(port2.isReserved()); //So the tuner manager doesn't source channels from it
+        assertEquals("survey on the other port", port2.getReservation());
+        assertFalse(port2.reserve("survey"));
+        assertTrue(controller1.isInUse());
+        assertThrows(SourceException.class, () -> controller2.setFrequency(controller1.getFrequency() + 1_000_000));
+        port1.release("survey");
+        assertFalse(port1.isReserved());
+        assertFalse(port2.isReserved());
+
+        //Channels on the other port hold the frequency that a survey needs to move, but they aren't a reservation
+        controller2.setLockedSampleRate(true);
+        assertFalse(port1.isReserved());
+        assertFalse(port1.reserve("survey"));
+        controller2.setLockedSampleRate(false);
+        assertTrue(port1.reserve("survey"));
+    }
+
+    @Test
+    void lockOfOnePortIsReportedToTheOther()
+    {
+        PlutoTunerController controller1 = new PlutoTunerController(1, "2", null);
+        PlutoPort2TunerController controller2 = new PlutoPort2TunerController(controller1, null);
+        PlutoTuner port1 = new PlutoTuner(controller1, null, ChannelizerType.POLYPHASE);
+        PlutoPort2Tuner port2 = new PlutoPort2Tuner(port1, controller2, null, ChannelizerType.POLYPHASE);
+        port1.setOtherPort(port2);
+        port2.setOtherPort(port1);
+        List<TunerEvent> events = new ArrayList<>();
+        port1.addTunerEventListener(events::add);
+
+        controller2.setLockedSampleRate(true);
+
+        assertEquals(1, events.size());
+        assertEquals(TunerEvent.Event.UPDATE_LOCK_STATE, events.getFirst().getEvent());
+        assertEquals(port1, events.getFirst().getTuner());
+    }
+
+    @Test
+    void portTwoFrequencyIsSavedForPortOne()
+    {
+        DiscoveredUSBTuner port1 = new DiscoveredUSBTuner(TunerClass.PLUTOSDR, 1, "2", ChannelizerType.POLYPHASE);
+        DiscoveredPlutoPort2Tuner port2 = new DiscoveredPlutoPort2Tuner(port1, ChannelizerType.POLYPHASE);
+        port1.setTunerConfiguration(new PlutoTunerConfiguration("port 1"));
+        port2.setTunerConfiguration(new PlutoPort2TunerConfiguration("port 2"));
+
+        port2.setConfiguredFrequency(851_000_000L);
+
+        assertEquals(851_000_000L, port2.getTunerConfiguration().getFrequency());
+        assertEquals(851_000_000L, port1.getTunerConfiguration().getFrequency());
     }
 }

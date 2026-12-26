@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -158,6 +159,11 @@ public class PlutoTunerController extends TunerController
     //Highest manual gain of the band that the manual gain was last written for (0 = none yet)
     private int mGainBandMaximum;
     private PlutoPortMode mPortMode = PlutoPortMode.DEFAULT;
+    //True once the first configuration was applied after a start.  The tuner manager adds port 2 after that, so the mode
+    //can't move into or out of BOTH any more until the tuner restarts.
+    private boolean mPortModeConfigured;
+    //Indicates if port 1's tuner is reserved, such as by a survey
+    private volatile BooleanSupplier mReservation = () -> false;
     private long mMinimumTunableFrequency = MINIMUM_TUNABLE_FREQUENCY_HZ;
     private long mMaximumTunableFrequency = MAXIMUM_TUNABLE_FREQUENCY_HZ;
     private IioRange mBandwidthRange = DEFAULT_BANDWIDTH_RANGE;
@@ -350,6 +356,7 @@ public class PlutoTunerController extends TunerController
             mGainMode[1] = null;
             mGainBandMaximum = 0;
             mPortMode = PlutoPortMode.DEFAULT;
+            mPortModeConfigured = false;
 
             setSampleRate(PlutoSampleRate.getClosest(mSampleRates, PlutoSampleRate.DEFAULT.getRate()));
             setFrequency(getDefaultFrequency(mMinimumTunableFrequency, mMaximumTunableFrequency));
@@ -779,6 +786,7 @@ public class PlutoTunerController extends TunerController
         }
 
         setPortMode(portMode);
+        mPortModeConfigured = true;
         config.setPortMode(portMode);
 
         setBufferSampleCount(BUFFER_SIZES.contains(config.getBufferSampleCount()) ? config.getBufferSampleCount() :
@@ -806,8 +814,7 @@ public class PlutoTunerController extends TunerController
             config.setReferencePpm(mReferencePpm);
         }
 
-        //Invoke super for frequency, frequency correction and autoPPM
-        super.apply(config);
+        applyTuning(config);
 
         applyOptional("quadrature tracking", () -> setQuadratureTracking(config.isQuadratureTracking()));
         applyOptional("RF DC offset tracking", () -> setRfDcTracking(config.isRfDcTracking()));
@@ -834,6 +841,43 @@ public class PlutoTunerController extends TunerController
                     getDefaultGainMode(mGainModes);
             setGainMode(receiver, mode);
             config.setGainMode(receiver, mode);
+        }
+    }
+
+    /**
+     * Applies the frequency, frequency limits, frequency correction and auto-PPM.  While either port is in use, the
+     * shared frequency stays where it is: channels can have moved it away from the saved frequency, which is kept in
+     * the configuration for the next start.
+     */
+    private void applyTuning(PlutoTunerConfiguration config) throws SourceException
+    {
+        getLock().lock();
+
+        try
+        {
+            long saved = config.getFrequency();
+            boolean inUse = isInUse();
+
+            if(inUse)
+            {
+                config.setFrequency(getFrequency());
+            }
+
+            try
+            {
+                super.apply(config);
+            }
+            finally
+            {
+                if(inUse)
+                {
+                    config.setFrequency(saved);
+                }
+            }
+        }
+        finally
+        {
+            getLock().unlock();
         }
     }
 
@@ -897,7 +941,7 @@ public class PlutoTunerController extends TunerController
 
     /**
      * Sets the shared center frequency.  Port 2, when it's in use, follows.
-     * @throws SourceException if port 2 has channels that the new frequency would move
+     * @throws SourceException if port 2 has channels, or a reservation, that the new frequency would move
      */
     @Override
     public void setFrequency(long frequency) throws SourceException
@@ -908,10 +952,10 @@ public class PlutoTunerController extends TunerController
         {
             PlutoPort2TunerController port2 = mPort2;
 
-            if(port2 != null && port2.isLockedSampleRate() && frequency != getFrequency())
+            if(port2 != null && port2.isPortInUse() && frequency != getFrequency())
             {
-                throw new SourceException("Can't retune the PlutoSDR: port 2 has active channels, and both ports " +
-                        "share one frequency");
+                throw new SourceException("Can't retune the PlutoSDR: port 2 has active channels or is reserved, and " +
+                        "both ports share one frequency");
             }
 
             super.setFrequency(frequency);
@@ -925,7 +969,7 @@ public class PlutoTunerController extends TunerController
 
     /**
      * Moves the shared center frequency for port 2.
-     * @throws SourceException if port 1 has channels that the new frequency would move
+     * @throws SourceException if port 1 has channels, or a reservation, that the new frequency would move
      */
     void setFrequencyForPort2(long frequency) throws SourceException
     {
@@ -933,10 +977,10 @@ public class PlutoTunerController extends TunerController
 
         try
         {
-            if(isLockedSampleRate() && frequency != getFrequency())
+            if(isPortInUse() && frequency != getFrequency())
             {
-                throw new SourceException("Can't retune the PlutoSDR: port 1 has active channels, and both ports " +
-                        "share one frequency");
+                throw new SourceException("Can't retune the PlutoSDR: port 1 has active channels or is reserved, and " +
+                        "both ports share one frequency");
             }
 
             super.setFrequency(frequency);
@@ -977,6 +1021,32 @@ public class PlutoTunerController extends TunerController
     }
 
     // ---------------------------------------------------------------------------------------------------- port 2
+
+    /**
+     * Sets the check for a reservation of port 1's tuner.
+     */
+    void setReservation(BooleanSupplier reservation)
+    {
+        mReservation = reservation;
+    }
+
+    /**
+     * Indicates if port 1 has channels or its tuner is reserved, such as by a survey, which has no channels while it
+     * steps through its frequencies.
+     */
+    boolean isPortInUse()
+    {
+        return isLockedSampleRate() || mReservation.getAsBoolean();
+    }
+
+    /**
+     * Indicates if either port has channels or is reserved, so that the settings that both ports share can't change.
+     */
+    public boolean isInUse()
+    {
+        PlutoPort2TunerController port2 = mPort2;
+        return isPortInUse() || (port2 != null && port2.isPortInUse());
+    }
 
     /**
      * Attaches the port 2 tuner, in {@link PlutoPortMode#BOTH} mode.
@@ -1056,8 +1126,10 @@ public class PlutoTunerController extends TunerController
     /**
      * Sets the receive ports.  A running stream restarts with the new ports.  The port 2 tuner of
      * {@link PlutoPortMode#BOTH} is added and removed by the tuner manager when the tuner is enabled, so a change into
-     * or out of BOTH is made by saving the configuration and restarting the tuner.
-     * @throws SourceException if the Pluto doesn't have the second receiver, or channels are active
+     * or out of BOTH is made by saving the configuration and restarting the tuner.  It's refused on a tuner that is
+     * running, where it would leave the port 2 tuner out of step with the device.
+     * @throws SourceException if the Pluto doesn't have the second receiver, either port is in use, the change needs a
+     * restart, or the stream doesn't restart (the ports then stay as they were)
      */
     public void setPortMode(PlutoPortMode mode) throws SourceException
     {
@@ -1076,23 +1148,16 @@ public class PlutoTunerController extends TunerController
                         "use port 2");
             }
 
-            if(isLockedSampleRate())
+            if(mPortModeConfigured && (mode == PlutoPortMode.BOTH || mPortMode == PlutoPortMode.BOTH))
             {
-                throw new SourceException("Can't change PlutoSDR ports while channels are active");
+                throw new SourceException("Can't change the PlutoSDR ports from [" + mPortMode + "] to [" + mode +
+                        "] while the tuner is running - disable the tuner, change the ports, then enable it");
             }
 
-            boolean streaming = isStreaming();
-
-            if(streaming)
+            if(isInUse())
             {
-                stopStream();
-            }
-
-            mPortMode = mode;
-
-            if(mode != PlutoPortMode.BOTH)
-            {
-                mPort2 = null;
+                throw new SourceException("Can't change PlutoSDR ports while channels are active or the tuner is " +
+                        "reserved");
             }
 
             //Gain settings of a receiver that wasn't in use
@@ -1104,10 +1169,8 @@ public class PlutoTunerController extends TunerController
                 }
             }
 
-            if(streaming)
-            {
-                updateStreaming();
-            }
+            PlutoPortMode previous = mPortMode;
+            restartStreamFor(() -> mPortMode = mode, () -> mPortMode = previous);
         }
         finally
         {
@@ -1166,11 +1229,10 @@ public class PlutoTunerController extends TunerController
         {
             if(rate != mSampleRate && mReceivers[0] != null)
             {
-                PlutoPort2TunerController port2 = mPort2;
-
-                if(isLockedSampleRate() || (port2 != null && port2.isLockedSampleRate()))
+                if(isInUse())
                 {
-                    throw new SourceException("Can't change PlutoSDR sample rate while channels are allocated");
+                    throw new SourceException("Can't change PlutoSDR sample rate while channels are allocated or the " +
+                            "tuner is reserved");
                 }
 
                 try
@@ -1754,7 +1816,7 @@ public class PlutoTunerController extends TunerController
                     {
                         failure[0] = e;
                     }
-                });
+                }, null);
 
                 if(failure[0] instanceof IioException iioException)
                 {
@@ -1838,22 +1900,60 @@ public class PlutoTunerController extends TunerController
 
     /**
      * Sets the number of buffers that the Pluto queues for the USB link.  More buffers ride out longer pauses of the
-     * computer.  A running stream restarts.
+     * computer.  A running stream restarts when the value changes.
+     * @throws SourceException if the stream doesn't restart with the new value, which is then undone
      */
     public void setKernelBufferCount(int count) throws SourceException
     {
-        restartStreamFor(() -> mKernelBufferCount = count);
+        getLock().lock();
+
+        try
+        {
+            int previous = mKernelBufferCount;
+
+            if(count != previous)
+            {
+                restartStreamFor(() -> mKernelBufferCount = count, () -> mKernelBufferCount = previous);
+            }
+        }
+        finally
+        {
+            getLock().unlock();
+        }
     }
 
     /**
-     * Sets the complex samples per receiver in each USB buffer.  A running stream restarts.
+     * Sets the complex samples per receiver in each USB buffer.  A running stream restarts when the value changes.
+     * @throws SourceException if the stream doesn't restart with the new value, which is then undone
      */
     public void setBufferSampleCount(int samples) throws SourceException
     {
-        restartStreamFor(() -> mBufferSampleCount = samples);
+        getLock().lock();
+
+        try
+        {
+            int previous = mBufferSampleCount;
+
+            if(samples != previous)
+            {
+                restartStreamFor(() -> mBufferSampleCount = samples, () -> mBufferSampleCount = previous);
+            }
+        }
+        finally
+        {
+            getLock().unlock();
+        }
     }
 
-    private void restartStreamFor(Runnable change) throws SourceException
+    /**
+     * Makes a change with the stream stopped, then starts a stream that was running again.  If it doesn't start, the
+     * change is undone and the stream is started as it was.  If that fails as well, or the change can't be undone, a
+     * tuner error is reported, since the listeners no longer receive samples.
+     * @param change to make
+     * @param undo of the change, or null when it can't be undone
+     * @throws SourceException if the stream didn't start after the change
+     */
+    private void restartStreamFor(Runnable change, Runnable undo) throws SourceException
     {
         getLock().lock();
 
@@ -1870,7 +1970,24 @@ public class PlutoTunerController extends TunerController
 
             if(streaming)
             {
-                updateStreaming();
+                try
+                {
+                    startStream();
+                }
+                catch(SourceException e)
+                {
+                    if(undo != null)
+                    {
+                        undo.run();
+                        updateStreaming();
+                    }
+                    else
+                    {
+                        streamStartFailed(e);
+                    }
+
+                    throw e;
+                }
             }
         }
         finally
@@ -1955,7 +2072,8 @@ public class PlutoTunerController extends TunerController
     }
 
     /**
-     * Starts or stops the stream to match the listeners of both ports.  Called with the lock held.
+     * Starts or stops the stream to match the listeners of both ports.  A stream that doesn't start is reported as a
+     * tuner error.  Called with the lock held.
      */
     void updateStreaming()
     {
@@ -1971,13 +2089,44 @@ public class PlutoTunerController extends TunerController
             }
             catch(SourceException se)
             {
-                mLog.error("Error starting streaming on PlutoSDR tuner", se);
+                streamStartFailed(se);
             }
         }
         else if(!wanted && isStreaming())
         {
             stopStream();
         }
+    }
+
+    /**
+     * Reports a stream that has listeners but didn't start as a tuner error, instead of leaving the tuner enabled
+     * without samples.  Called with the lock held.
+     */
+    private void streamStartFailed(SourceException failure)
+    {
+        mLog.error("Error starting streaming on PlutoSDR tuner", failure);
+        IioContext context = mContext;
+        //Reported from another thread, since reporting the error stops the tuner and its channels, and the caller can be
+        //a channel that is starting
+        ThreadPool.CACHED.execute(() -> {
+            boolean failed;
+            getLock().lock();
+
+            try
+            {
+                //Not when the tuner was stopped, or a stream was started, in the meantime
+                failed = context != null && mContext == context && !isStreaming();
+            }
+            finally
+            {
+                getLock().unlock();
+            }
+
+            if(failed)
+            {
+                setErrorMessage("PlutoSDR sample stream didn't start - " + failure.getMessage());
+            }
+        });
     }
 
     /**

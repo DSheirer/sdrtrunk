@@ -27,6 +27,7 @@ import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,6 +45,8 @@ public class PlutoPort2TunerController extends TunerController
     private static final Logger mLog = LoggerFactory.getLogger(PlutoPort2TunerController.class);
     private final PlutoTunerController mPort1;
     private boolean mSyncing;
+    //Indicates if port 2's tuner is reserved, such as by a survey
+    private volatile BooleanSupplier mReservation = () -> false;
 
     /**
      * Constructs an instance
@@ -56,6 +59,22 @@ public class PlutoPort2TunerController extends TunerController
         mPort1 = port1;
         setMiddleUnusableHalfBandwidth(0);
         setUsableBandwidthPercentage(port1.getUsableBandwidthPercent());
+    }
+
+    /**
+     * Sets the check for a reservation of port 2's tuner.
+     */
+    void setReservation(BooleanSupplier reservation)
+    {
+        mReservation = reservation;
+    }
+
+    /**
+     * Indicates if port 2 has channels or its tuner is reserved.
+     */
+    boolean isPortInUse()
+    {
+        return isLockedSampleRate() || mReservation.getAsBoolean();
     }
 
     /**
@@ -160,7 +179,7 @@ public class PlutoPort2TunerController extends TunerController
     }
 
     /**
-     * Moves the shared frequency of both ports, when port 1 has no channels.
+     * Moves the shared frequency of both ports, when port 1 has no channels and isn't reserved.
      */
     @Override
     public void setFrequency(long frequency) throws SourceException

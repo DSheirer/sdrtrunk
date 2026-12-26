@@ -166,7 +166,7 @@ public class TunersController
 
         if(tuner.hasTunerConfiguration())
         {
-            tuner.getTunerConfiguration().setFrequency(controller.getFrequency());
+            tuner.setConfiguredFrequency(controller.getFrequency());
             mTunerManager.saveConfigurations();
         }
 

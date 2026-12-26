@@ -20,27 +20,50 @@
 package io.github.dsheirer.source.tuner.pluto;
 
 import io.github.dsheirer.settings.source.ChannelizerType;
+import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.tuner.ITunerErrorListener;
-import io.github.dsheirer.source.tuner.Tuner;
 import io.github.dsheirer.source.tuner.TunerClass;
+import io.github.dsheirer.source.tuner.TunerEvent;
 
 /**
  * Port 2 (RX2) of a PlutoSDR that uses both receive ports.
  */
-public class PlutoPort2Tuner extends Tuner
+public class PlutoPort2Tuner extends PlutoPortTuner
 {
+    private final PlutoTuner mPort1;
     private static final double SAMPLE_SIZE_12_BIT = 12.0;
 
     /**
      * Constructs an instance
+     * @param port1 tuner that shares the device
      * @param controller for port 2
      * @param tunerErrorListener to listen for errors from this tuner
      * @param channelizerType for the channelizer
      */
-    public PlutoPort2Tuner(PlutoPort2TunerController controller, ITunerErrorListener tunerErrorListener,
-                           ChannelizerType channelizerType)
+    public PlutoPort2Tuner(PlutoTuner port1, PlutoPort2TunerController controller,
+                           ITunerErrorListener tunerErrorListener, ChannelizerType channelizerType)
     {
         super(controller, tunerErrorListener, channelizerType);
+        mPort1 = port1;
+        controller.setReservation(this::isPortReserved);
+    }
+
+    @Override
+    public void start() throws SourceException
+    {
+        super.start();
+        setOtherPort(mPort1);
+        mPort1.setOtherPort(this);
+    }
+
+    @Override
+    public void stop()
+    {
+        //Stopping releases this port's channels, which port 1's listeners are told about, so it's unlinked afterwards
+        super.stop();
+        setOtherPort(null);
+        mPort1.setOtherPort(null);
+        mPort1.otherPortChanged(TunerEvent.Event.UPDATE_LOCK_STATE);
     }
 
     public PlutoPort2TunerController getController()

@@ -27,6 +27,7 @@ import io.github.dsheirer.source.tuner.ui.TunerEditor;
 import io.github.dsheirer.source.tuner.ui.TunerSection;
 import io.github.dsheirer.util.ThreadPool;
 import java.util.List;
+import java.util.function.Function;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -200,10 +201,9 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
             PlutoTunerController controller = getTuner().getController();
             getSampleRateCombo().getItems().setAll(controller.getSampleRates());
             getSampleRateCombo().setValue(controller.getPlutoSampleRate());
-            getSampleRateCombo().setDisable(controller.isLockedSampleRate());
+            updateSharedControls();
             getPortModeCombo().getItems().setAll(controller.getPortModes());
             getPortModeCombo().setValue(controller.getPortMode());
-            getPortModeCombo().setDisable(controller.isLockedSampleRate() || controller.getPortModes().size() < 2);
             getPortNote().setText(controller.hasSecondReceiver() ? getPortModeText(controller.getPortMode()) :
                     SINGLE_RECEIVER_NOTE);
             getGainModeCombo().getItems().setAll(controller.getGainModes());
@@ -371,6 +371,10 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                     adjustForSampleRate(rate.getRate());
                     save();
                 }
+                else
+                {
+                    showControllerValue(mSampleRateCombo, PlutoTunerController::getPlutoSampleRate);
+                }
             });
         }
 
@@ -391,6 +395,16 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
 
                 if(hasStartedTuner() && !isLoading() && mode != null && mode != getTuner().getController().getPortMode())
                 {
+                    //Port 2's channels would be stopped as well.  The controls follow its lock, but it can change
+                    //just before the choice is made.
+                    if(getTuner().getController().isInUse())
+                    {
+                        showControllerValue(mPortModeCombo, PlutoTunerController::getPortMode);
+                        updateSharedControls();
+                        showError("Can't change the ports while either port has channels or is reserved");
+                        return;
+                    }
+
                     //Port 2's tuner is added and removed when the tuner starts, so save the mode and restart the tuner
                     getConfiguration().setPortMode(mode);
                     save();
@@ -657,6 +671,10 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                 {
                     save();
                 }
+                else
+                {
+                    showControllerValue(mBufferSizeCombo, PlutoTunerController::getBufferSampleCount);
+                }
             });
         }
 
@@ -677,6 +695,10 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                     applyToTuner("queued buffers", () -> getTuner().getController().setKernelBufferCount(count)))
                 {
                     save();
+                }
+                else
+                {
+                    showControllerValue(mKernelBuffersCombo, PlutoTunerController::getKernelBufferCount);
                 }
             });
         }
@@ -794,11 +816,41 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
     @Override
     protected void tunerLockStateUpdated(boolean locked)
     {
-        getSampleRateCombo().setDisable(!hasStartedTuner() || locked);
-        getSampleRateCombo().setTooltip(new Tooltip(locked ? "Sample rate is locked.  Disable decoding channels " +
-                "to unlock." : SAMPLE_RATE_TOOLTIP));
-        getPortModeCombo().setDisable(!hasStartedTuner() || locked ||
-                getTuner().getController().getPortModes().size() < 2);
+        updateSharedControls();
+    }
+
+    /**
+     * Enables the sample rate and ports controls, which change both ports, while neither port is in use.  Port 2's
+     * tuner sends its lock and reservation changes to this editor as well.
+     */
+    private void updateSharedControls()
+    {
+        boolean started = hasStartedTuner();
+        boolean inUse = started && getTuner().getController().isInUse();
+        getSampleRateCombo().setDisable(!started || inUse);
+        getSampleRateCombo().setTooltip(new Tooltip(inUse ? "Sample rate is locked.  Disable decoding channels " +
+                "on both ports to unlock." : SAMPLE_RATE_TOOLTIP));
+        getPortModeCombo().setDisable(!started || inUse || getTuner().getController().getPortModes().size() < 2);
+    }
+
+    /**
+     * Shows the controller's value in a control, without applying it, after a change was refused.
+     */
+    private <V> void showControllerValue(ComboBox<V> combo, Function<PlutoTunerController,V> value)
+    {
+        if(hasStartedTuner() && !isLoading())
+        {
+            setLoading(true);
+
+            try
+            {
+                combo.setValue(value.apply(getTuner().getController()));
+            }
+            finally
+            {
+                setLoading(false);
+            }
+        }
     }
 
     @Override
