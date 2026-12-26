@@ -23,7 +23,7 @@ import io.github.dsheirer.gui.power.SignalPowerView;
 import io.github.dsheirer.gui.spectrum.ChannelSpectralDisplay;
 import io.github.dsheirer.gui.spectrum.DftSpectralDisplay;
 import io.github.dsheirer.gui.squelch.NoiseSquelchView;
-import io.github.dsheirer.gui.symbol.SymbolView;
+import io.github.dsheirer.gui.symbol.SymbolTabView;
 import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.module.decode.FeedbackDecoder;
 import io.github.dsheirer.module.decode.PrimaryDecoder;
@@ -55,7 +55,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Display for channel spectrum, frequency corrections and the decoder squelch, power or symbol view.
+ * Display for channel spectrum, frequency corrections and the decoder squelch, power or symbol (and modulation analysis) view.
  *
  * Use this class on the JavaFX application thread.
  */
@@ -78,7 +78,7 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
     private final Label mDecoderCorrectionLabel = new Label(LABEL_PREFIX_DECODER);
     private final NoiseSquelchView mNoiseSquelchView;
     private final SignalPowerView mSignalPowerView;
-    private final SymbolView mSymbolView = new SymbolView();
+    private final SymbolTabView mSymbolView = new SymbolTabView();
     private ProcessingChain mProcessingChain;
     private boolean mPanelVisible = false;
 

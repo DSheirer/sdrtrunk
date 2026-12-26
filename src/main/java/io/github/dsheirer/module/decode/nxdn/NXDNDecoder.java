@@ -189,6 +189,7 @@ public class NXDNDecoder extends FeedbackDecoder implements IByteBufferProvider,
                 mConfig.getTransmissionMode().getSymbolRate(), RECEIVE_FILTER_ALPHA, rrcSymbolSpan,
                 inverseSyncSymbolSpan);
         mPulseShapingFilter = new RealFIRFilter(taps);
+        setSymbolMagnitudeDelay(taps.length);
 
         ChannelSpecification channel = mConfig.getChannelSpecification();
         float[] basebandTaps = ChannelFilterDesigner.designRemezLowPass(decimatedSampleRate,
@@ -223,11 +224,14 @@ public class NXDNDecoder extends FeedbackDecoder implements IByteBufferProvider,
             q = mBasebandFilterQ.filter(q);
         }
 
+        //Signal magnitude for the modulation analysis display, only while it's showing
+        float[] magnitudes = getSymbolMagnitudes(i, q);
+
         float[] demodulated = mDemodulator.demodulate(i, q);
         demodulated = mPulseShapingFilter.filter(demodulated);
 
         //Process demodulated samples into symbols and apply message sync detection and framing.
-        mSymbolProcessor.process(demodulated);
+        mSymbolProcessor.process(demodulated, null, null, magnitudes);
     }
 
     /**
