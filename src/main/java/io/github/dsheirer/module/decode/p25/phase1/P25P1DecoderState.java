@@ -1891,15 +1891,16 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         }
         else if(tsbk instanceof MotorolaExtendedFunctionCommand mefc)
         {
-            if(mefc.isSupergroupCreate())
+            //Individual regrouping moves one radio and leaves patch groups alone (AABH 3.5)
+            if(mefc.isIndividualRegroup())
             {
-                mPatchGroupManager.addPatchGroup(mefc.getSuperGroup(), tsbk.getTimestamp());
-                broadcastEvent(tsbk, DecodeEventType.COMMAND, "CREATE SUPERGROUP:" + mefc.getSuperGroup());
+                broadcastEvent(tsbk, DecodeEventType.COMMAND, "INDIVIDUAL REGROUP RADIO:" + mefc.getTargetAddress() +
+                        " TO TALKGROUP:" + mefc.getDynamicTalkgroup());
             }
-            else if(mefc.isSupergroupCancel())
+            else if(mefc.isIndividualRegroupCancel())
             {
-                mPatchGroupManager.removePatchGroup(mefc.getSuperGroup());
-                broadcastEvent(tsbk, DecodeEventType.COMMAND, "CANCEL SUPERGROUP:" + mefc.getSuperGroup());
+                broadcastEvent(tsbk, DecodeEventType.COMMAND, "INDIVIDUAL REGROUP CANCEL RADIO:" +
+                        mefc.getTargetAddress());
             }
             else
             {

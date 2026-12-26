@@ -22,17 +22,21 @@ package io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.identifier.Identifier;
-import io.github.dsheirer.identifier.patch.PatchGroupIdentifier;
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
-import io.github.dsheirer.module.decode.p25.identifier.patch.APCO25PatchGroup;
+import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
+import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.VendorOSPMessage;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Motorola extended function command
+ * Motorola extended function command (MOT_EXT_FNCT_CMD).
+ *
+ * Class $02 is individual regrouping (AABH 3.5, Table 4-2): operand $00 moves the target radio onto the dynamic
+ * talkgroup in the arguments and operand $01 returns it to its own selected talkgroup.  Neither creates, changes or
+ * cancels a patch or supergroup.
  */
 public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
 {
@@ -41,7 +45,7 @@ public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
     private static final IntField ARGUMENTS = IntField.length24(OCTET_4_BIT_32);
     private static final IntField TARGET_ADDRESS = IntField.length24(OCTET_7_BIT_56);
 
-    private APCO25PatchGroup mSupergroup;
+    private TalkgroupIdentifier mDynamicTalkgroup;
     private RadioIdentifier mTargetAddress;
     private List<Identifier> mIdentifiers;
 
@@ -65,18 +69,18 @@ public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
         sb.append(getMessageStub());
         sb.append(" ").append(getDescription());
         sb.append(" FOR RADIO:").append(getTargetAddress());
-        return super.toString();
+        return sb.toString();
     }
 
     public String getDescription()
     {
-        if(isSupergroupCancel())
+        if(isIndividualRegroupCancel())
         {
-            return "CANCEL SUPERGROUP:" + getSuperGroup();
+            return "INDIVIDUAL REGROUP CANCEL";
         }
-        else if(isSupergroupCreate())
+        else if(isIndividualRegroup())
         {
-            return "CREATE SUPERGROUP:" + getSuperGroup();
+            return "INDIVIDUAL REGROUP TO TALKGROUP:" + getDynamicTalkgroup();
         }
         else
         {
@@ -86,37 +90,33 @@ public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
     }
 
     /**
-     * Indicates if this is an supergroup creation command.
+     * Indicates if this is an individual regroup command that moves the target radio onto a dynamic talkgroup.
      */
-    public boolean isSupergroupCreate()
+    public boolean isIndividualRegroup()
     {
         return getFunctionClass() == 0x02 && getFunctionOperand() == 0x00;
     }
 
     /**
-     * Indicates if this is a supergroup cancel command.
+     * Indicates if this is an individual regroup cancel command that returns the target radio to its own talkgroup.
      */
-    public boolean isSupergroupCancel()
+    public boolean isIndividualRegroupCancel()
     {
         return getFunctionClass() == 0x02 && getFunctionOperand() == 0x01;
     }
 
     /**
-     * Supergroup / Patch Group
+     * Dynamic talkgroup for an individual regroup command.
+     * @return talkgroup or null if this is not an individual regroup command.
      */
-    public PatchGroupIdentifier getSuperGroup()
+    public TalkgroupIdentifier getDynamicTalkgroup()
     {
-        if(mSupergroup == null)
+        if(mDynamicTalkgroup == null && isIndividualRegroup())
         {
-            mSupergroup = APCO25PatchGroup.create(getInt(ARGUMENTS));
-
-            if(isSupergroupCreate())
-            {
-                mSupergroup.getValue().addPatchedRadio(getTargetAddress());
-            }
+            mDynamicTalkgroup = APCO25Talkgroup.create(getInt(ARGUMENTS));
         }
 
-        return mSupergroup;
+        return mDynamicTalkgroup;
     }
 
     /**
@@ -144,13 +144,13 @@ public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
     }
 
     /**
-     * Requesting SU radio.
+     * Radio this command is sent to.
      */
     public RadioIdentifier getTargetAddress()
     {
         if(mTargetAddress == null)
         {
-            mTargetAddress = APCO25RadioIdentifier.createFrom(getInt(TARGET_ADDRESS));
+            mTargetAddress = APCO25RadioIdentifier.createTo(getInt(TARGET_ADDRESS));
         }
 
         return mTargetAddress;
@@ -166,9 +166,9 @@ public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTargetAddress());
-            if(getFunctionClass() == 0x02)
+            if(isIndividualRegroup())
             {
-                mIdentifiers.add(getSuperGroup());
+                mIdentifiers.add(getDynamicTalkgroup());
             }
         }
 

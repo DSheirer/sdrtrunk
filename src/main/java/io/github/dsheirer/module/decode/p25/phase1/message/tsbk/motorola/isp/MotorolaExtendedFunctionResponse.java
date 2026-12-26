@@ -41,7 +41,7 @@ public class MotorolaExtendedFunctionResponse extends VendorISPMessage
     private static final IntField ARGUMENTS = IntField.length24(OCTET_4_BIT_32);
     private static final IntField SOURCE_ADDRESS = IntField.length24(OCTET_7_BIT_56);
 
-    private TalkgroupIdentifier mSupergroup;
+    private TalkgroupIdentifier mDynamicTalkgroup;
     private RadioIdentifier mSourceAddress;
     private List<Identifier> mIdentifiers;
 
@@ -64,18 +64,19 @@ public class MotorolaExtendedFunctionResponse extends VendorISPMessage
         StringBuilder sb = new StringBuilder();
         sb.append(getMessageStub());
         sb.append(" ").append(getDescription());
-        return super.toString();
+        sb.append(" FROM RADIO:").append(getSourceAddress());
+        return sb.toString();
     }
 
     public String getDescription()
     {
-        if(isAcknowledgeSupergroupCancel())
+        if(isAcknowledgeIndividualRegroupCancel())
         {
-            return "ACKNOWLEDGE CANCEL SUPERGROUP:" + getSuperGroup();
+            return "ACKNOWLEDGE INDIVIDUAL REGROUP CANCEL OLD TALKGROUP:" + getDynamicTalkgroup();
         }
-        else if(isAcknowledgeSupergroupCreate())
+        else if(isAcknowledgeIndividualRegroup())
         {
-            return "ACKNOWLEDGE CREATE SUPERGROUP:" + getSuperGroup();
+            return "ACKNOWLEDGE INDIVIDUAL REGROUP TALKGROUP:" + getDynamicTalkgroup();
         }
         else
         {
@@ -85,33 +86,32 @@ public class MotorolaExtendedFunctionResponse extends VendorISPMessage
     }
 
     /**
-     * Indicates if this is an acknowledge supergroup create command.
+     * Indicates if this acknowledges an individual regroup command (AABH 4.2.2).
      */
-    public boolean isAcknowledgeSupergroupCreate()
+    public boolean isAcknowledgeIndividualRegroup()
     {
         return getFunctionClass() == 0x02 && getFunctionOperand() == 0x80;
     }
 
     /**
-     * Indicates if this is an acknowledge supergroup cancel command.
+     * Indicates if this acknowledges an individual regroup cancel command (AABH 4.2.2).
      */
-    public boolean isAcknowledgeSupergroupCancel()
+    public boolean isAcknowledgeIndividualRegroupCancel()
     {
         return getFunctionClass() == 0x02 && getFunctionOperand() == 0x81;
     }
 
     /**
-     *
-     * @return
+     * New dynamic talkgroup for an individual regroup ACK, or the old one for a cancel ACK.
      */
-    public TalkgroupIdentifier getSuperGroup()
+    public TalkgroupIdentifier getDynamicTalkgroup()
     {
-        if(mSupergroup == null)
+        if(mDynamicTalkgroup == null)
         {
-            mSupergroup = APCO25Talkgroup.create(getInt(ARGUMENTS));
+            mDynamicTalkgroup = APCO25Talkgroup.create(getInt(ARGUMENTS));
         }
 
-        return mSupergroup;
+        return mDynamicTalkgroup;
     }
 
     /**
@@ -161,9 +161,9 @@ public class MotorolaExtendedFunctionResponse extends VendorISPMessage
         {
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getSourceAddress());
-            if(getFunctionClass() == 0x02)
+            if(isAcknowledgeIndividualRegroup() || isAcknowledgeIndividualRegroupCancel())
             {
-                mIdentifiers.add(getSuperGroup());
+                mIdentifiers.add(getDynamicTalkgroup());
             }
         }
 

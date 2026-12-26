@@ -131,23 +131,23 @@ public class MacMessageFactoryTest
     @Test
     public void motorolaExtendedFunctionCommandIsOpcode0x84()
     {
-        //Opcode 0x84, MFID 0x90, length 11, create supergroup (class 0x02, operand 0x00), supergroup 300, target 1000
+        //Opcode 0x84, MFID 0x90, length 11, individual regroup (class 0x02, operand 0x00), talkgroup 300, target 1000
         List<MacMessage> messages = decode(new int[]{0x84, 0x90, 0x0B, 0x02, 0x00, 0x00, 0x01, 0x2C, 0x00, 0x03, 0xE8});
         MotorolaGroupRegroupExtendedFunctionCommand command =
             assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
         assertEquals(MacOpcode.MOTOROLA_84_GROUP_REGROUP_EXTENDED_FUNCTION_COMMAND, command.getOpcode());
-        assertEquals(ExtendedFunction.GROUP_REGROUP_CREATE_SUPERGROUP, command.getExtendedFunction());
+        assertEquals(ExtendedFunction.INDIVIDUAL_REGROUP, command.getExtendedFunction());
         assertEquals(1000, command.getTargetAddress().getValue());
         assertReleaseFollows(messages);
     }
 
     @Test
-    public void motorolaExtendedFunctionCommandSupergroupArgumentIsATalkgroup()
+    public void motorolaExtendedFunctionCommandIndividualRegroupArgumentIsATalkgroup()
     {
         List<MacMessage> messages = decode(new int[]{0x84, 0x90, 0x0B, 0x02, 0x00, 0x00, 0x01, 0x2C, 0x00, 0x03, 0xE8});
         MotorolaGroupRegroupExtendedFunctionCommand command =
             assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
-        APCO25Talkgroup supergroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
-        assertEquals(300, supergroup.getValue());
+        APCO25Talkgroup talkgroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
+        assertEquals(300, talkgroup.getValue());
     }
 }
