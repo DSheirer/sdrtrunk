@@ -174,7 +174,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
      * {@link #getChannelHealthReport(Channel)}, {@link #getChannelSource(Channel)} or
      * {@link #getRunningProcessingChain(Channel)}.
      */
-    ProcessingChain getProcessingChain(Channel channel)
+    public ProcessingChain getProcessingChain(Channel channel)
     {
         return mProcessingChainsMap.get(channel);
     }
