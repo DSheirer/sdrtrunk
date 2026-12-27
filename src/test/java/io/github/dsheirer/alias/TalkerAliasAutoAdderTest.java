@@ -30,6 +30,9 @@ import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25FullyQualifie
 import io.github.dsheirer.module.decode.p25.identifier.radio.APCO25RadioIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javafx.application.Platform;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,8 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for automatically adding talker aliases to an alias list.  The JavaFX toolkit isn't running, so the alias model
- * updates run on the calling thread.
+ * Tests for automatically adding talker aliases to an alias list.  When the JavaFX toolkit isn't running, the alias
+ * model updates run on the calling thread.  Other tests in the same JVM may start the toolkit, so each decode waits for
+ * any alias model updates queued on the JavaFX thread.
  */
 public class TalkerAliasAutoAdderTest
 {
@@ -60,6 +64,33 @@ public class TalkerAliasAutoAdderTest
     private void decode(RadioIdentifier radio, String alias)
     {
         mManager.update(radio, P25TalkerAliasIdentifier.create(alias));
+        waitForFxThread();
+    }
+
+    /**
+     * Waits for tasks already queued on the JavaFX thread, when the JavaFX toolkit is running.
+     */
+    private static void waitForFxThread()
+    {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+
+        try
+        {
+            Platform.runLater(() -> done.complete(null));
+        }
+        catch(IllegalStateException ise)
+        {
+            return; //The toolkit isn't running, so the updates ran on this thread
+        }
+
+        try
+        {
+            done.get(10, TimeUnit.SECONDS);
+        }
+        catch(Exception e)
+        {
+            throw new IllegalStateException("Timed out waiting for the JavaFX thread", e);
+        }
     }
 
     private List<Alias> aliases()

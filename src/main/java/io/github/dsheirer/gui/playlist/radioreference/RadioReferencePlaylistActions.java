@@ -114,9 +114,9 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.MPT1327);
         }
-        else if(protocol.startsWith("edacs") && RadioReferenceDecoder.isExtendedAddressing(protocol))
+        else if(protocol.startsWith("edacs") && RadioReferenceDecoder.isSupportedEDACS(protocol))
         {
-            //Only EDACS Extended Addressing is supported
+            //EDACS SCAT is not supported
             return EnumSet.of(DecoderType.EDACS);
         }
         else if(protocol.startsWith("motorola") && RadioReferenceDecoder.isMotorolaTypeIIVoice(site.voice()))
@@ -565,7 +565,7 @@ public class RadioReferencePlaylistActions
                 return;
             }
 
-            add(channel, start, onError);
+            addChannel(channel, start, onError);
         });
     }
 
@@ -602,7 +602,7 @@ public class RadioReferencePlaylistActions
                 return;
             }
 
-            add(channels.get(0), start, onError);
+            addChannel(channels.get(0), start, onError);
         });
     }
 
@@ -639,14 +639,14 @@ public class RadioReferencePlaylistActions
             return;
         }
 
-        add(channel, start, onError);
+        addChannel(channel, start, onError);
     }
 
     /**
      * Adds the channel to the playlist and optionally starts it, unless the playlist already has a channel for its
      * frequencies and protocol, which is started instead when starting
      */
-    private void add(Channel channel, boolean start, Consumer<String> onError)
+    public void addChannel(Channel channel, boolean start, Consumer<String> onError)
     {
         Channel existing = findChannel(getFrequencies(channel.getSourceConfiguration()),
             getProtocolFamily(channel.getDecodeConfiguration().getDecoderType()));

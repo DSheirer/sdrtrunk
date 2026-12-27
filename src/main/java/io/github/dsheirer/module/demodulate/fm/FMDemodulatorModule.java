@@ -122,6 +122,44 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
      * Broadcasts the demodulated audio samples to the registered listener.
      * @param demodulatedSamples to broadcast
      */
+    /**
+     * Decimation rate that the demodulator applies to the channel sample rate: a power of 2 that keeps the decimated
+     * rate at least twice the channel bandwidth, or 0 for no decimation.
+     * @param sampleRate of the channel
+     * @param channelBandwidth of the demodulator
+     * @return decimation rate, or 0
+     */
+    public static int getDecimationRate(double sampleRate, double channelBandwidth)
+    {
+        int decimationRate = 0;
+
+        if(sampleRate / 2 >= (channelBandwidth * 2))
+        {
+            decimationRate = 2;
+
+            while(sampleRate / decimationRate / 2 >= (channelBandwidth * 2))
+            {
+                decimationRate *= 2;
+            }
+        }
+
+        return decimationRate;
+    }
+
+    /**
+     * Sample rate at which the demodulator measures the phase change between samples.  The demodulated audio values
+     * are radians per sample at this rate, and resampling the audio to 8 kHz doesn't change them: a carrier offset of
+     * F Hertz is a DC offset of 2 * PI * F / rate in the audio.
+     * @param sampleRate of the channel
+     * @param channelBandwidth of the demodulator
+     * @return demodulation sample rate
+     */
+    public static double getDemodulatedSampleRate(double sampleRate, double channelBandwidth)
+    {
+        int decimationRate = getDecimationRate(sampleRate, channelBandwidth);
+        return decimationRate > 0 ? sampleRate / decimationRate : sampleRate;
+    }
+
     protected void broadcast(float[] demodulatedSamples)
     {
         if(mResampledBufferListener != null)
@@ -214,23 +252,8 @@ public class FMDemodulatorModule extends Module implements ISourceEventListener,
                 mBasebandFilterSkipped = false;
                 double sampleRate = sourceEvent.getValue().doubleValue();
 
-                int decimationRate = 0;
-                double decimatedSampleRate = sampleRate;
-
-                if(sampleRate / 2 >= (mChannelBandwidth * 2))
-                {
-                    decimationRate = 2;
-
-                    while(sampleRate / decimationRate / 2 >= (mChannelBandwidth * 2))
-                    {
-                        decimationRate *= 2;
-                    }
-                }
-
-                if(decimationRate > 0)
-                {
-                    decimatedSampleRate /= decimationRate;
-                }
+                int decimationRate = getDecimationRate(sampleRate, mChannelBandwidth);
+                double decimatedSampleRate = getDemodulatedSampleRate(sampleRate, mChannelBandwidth);
 
                 mIDecimationFilter = DecimationFilterFactory.getRealDecimationFilter(decimationRate);
                 mQDecimationFilter = DecimationFilterFactory.getRealDecimationFilter(decimationRate);

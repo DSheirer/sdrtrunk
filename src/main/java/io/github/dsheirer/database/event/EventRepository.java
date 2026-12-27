@@ -458,6 +458,12 @@ public class EventRepository implements IEventRepository
             parameters.add(getLikePattern(criteria.system()));
         }
 
+        if(!criteria.talkerAlias().isEmpty())
+        {
+            clauses.add("LOWER(talker_alias) LIKE ? ESCAPE '!'");
+            parameters.add(getLikePattern(criteria.talkerAlias()));
+        }
+
         if(!criteria.details().isEmpty())
         {
             clauses.add("LOWER(details) LIKE ? ESCAPE '!'");

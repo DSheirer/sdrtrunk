@@ -347,16 +347,24 @@ public class TalkgroupEditor extends IdentifierEditor<Talkgroup>
                 "Format: 1 - FFFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65535"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.FORMATTED, new IntegerFormatter(0,0xFFFF),
+                "Format: 0 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
                 "Format: 0 - FFFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.NXDN, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65,535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
                 "Format: 0 - FFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.OPENSKY, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
+                "Format: 1 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRA, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFFF),
                 "Format: 1 - 16,777,215"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
                 "Format: 1 - FFFFFF"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFF),
+                "Format: 0 - 4,095"));
+        mTalkgroupDetails.add(new TalkgroupDetail(Protocol.TETRAPOL, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFF),
+                "Format: 0 - FFF"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
                 "Format: 0 - 65535"));
         mTalkgroupDetails.add(new TalkgroupDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),

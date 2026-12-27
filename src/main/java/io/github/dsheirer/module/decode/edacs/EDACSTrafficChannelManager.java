@@ -32,8 +32,8 @@ import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.edacs.channel.EDACSChannel;
-import io.github.dsheirer.module.decode.edacs.message.ea.IndividualCall;
-import io.github.dsheirer.module.decode.edacs.message.ea.VoiceChannelGrant;
+import io.github.dsheirer.module.decode.edacs.message.IDataChannelGrant;
+import io.github.dsheirer.module.decode.edacs.message.IVoiceChannelGrant;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
@@ -64,6 +64,8 @@ import org.slf4j.LoggerFactory;
  * A call is one talkgroup, or called radio, from one calling radio.  The manager keeps one call event for each
  * working channel, which the control channel's updates and the traffic channel's voice both update.
  *
+ * A data call is reported as an event only.  There is no decoder for the data, so it does not get a traffic channel.
+ *
  * Every method that changes the call state synchronizes on this manager.
  */
 public class EDACSTrafficChannelManager extends TrafficChannelManager implements IDecodeEventProvider,
@@ -74,6 +76,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     public static final String MAX_TRAFFIC_CHANNELS_EXCEEDED = "MAX TRAFFIC CHANNELS EXCEEDED";
     public static final String ENCRYPTED = "ENCRYPTED";
     private static final String TRAFFIC_CHANNEL_GRANT = "Traffic Channel Grant - LCN ";
+    private static final String DATA_CHANNEL_GRANT = "Data Channel Grant - LCN ";
 
     /**
      * Time without a control channel update or voice after which a call event is ended, and after which an update
@@ -110,6 +113,11 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     private final Map<EDACSChannel, Long> mLastActivityTimestampMap = new ConcurrentHashMap<>();
     private final Map<EDACSChannel, Long> mLastGrantBroadcastTimestampMap = new ConcurrentHashMap<>();
     private final Map<EDACSChannel, PendingChannelGrant> mPendingChannelGrantMap = new ConcurrentHashMap<>();
+
+    /**
+     * Event of the data call in progress on each working channel
+     */
+    private final Map<EDACSChannel, DataCall> mDataCallMap = new ConcurrentHashMap<>();
 
     /**
      * The last call that ended on each working channel
@@ -172,7 +180,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      * @param identifierCollection with the TO and FROM identifiers of the call
      * @param edacsChannel working channel
      */
-    public synchronized void processChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
+    public synchronized void processChannelGrant(IVoiceChannelGrant message, IdentifierCollection identifierCollection,
                                                  EDACSChannel edacsChannel)
     {
         if(mStopped || edacsChannel == null || identifierCollection == null)
@@ -185,6 +193,9 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         {
             return;
         }
+
+        //A voice call on the working channel ends the data call that it had
+        endDataCall(edacsChannel);
 
         //The traffic channel of the previous call is still stopping: start this call when it has stopped
         Channel stoppingTrafficChannel = mStoppingSet.contains(edacsChannel) ?
@@ -269,8 +280,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
         String callKey = CallOutcomes.key(edacsChannel.getChannelNumber(), 0);
 
-        DecodeEvent grantEvent = DecodeEvent.builder(message instanceof IndividualCall ?
-                DecodeEventType.CALL_UNIT_TO_UNIT : DecodeEventType.CALL_GROUP, message.getTimestamp())
+        DecodeEvent grantEvent = DecodeEvent.builder(message.getCallEventType(), message.getTimestamp())
                 .channel(edacsChannel)
                 .details(TRAFFIC_CHANNEL_GRANT + edacsChannel.getChannelNumber())
                 .identifiers(identifierCollection)
@@ -302,6 +312,72 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     }
 
     /**
+     * Processes a data call assignment.  Creates an event for a new data call, or updates the event of the data call in
+     * progress when the control channel repeats the assignment.  The call is not counted in the node health reports,
+     * because it is not a call that this manager could have recorded.
+     *
+     * @param message assignment
+     * @param identifierCollection with the identifiers of the call
+     * @param edacsChannel working channel
+     */
+    public synchronized void processDataCall(IDataChannelGrant message, IdentifierCollection identifierCollection,
+                                             EDACSChannel edacsChannel)
+    {
+        if(mStopped)
+        {
+            return;
+        }
+
+        long timestamp = message.getTimestamp();
+        String details = DATA_CHANNEL_GRANT + edacsChannel.getChannelNumber() + " - " + message.getDataCallDetails();
+        DataCall dataCall = mDataCallMap.get(edacsChannel);
+
+        if(dataCall != null)
+        {
+            DecodeEvent event = dataCall.event();
+
+            if(details.equals(event.getDetails()) && !isStale(event, timestamp) &&
+                isSameCall(identifierCollection, event.getIdentifierCollection()))
+            {
+                event.update(timestamp);
+
+                if(timestamp - dataCall.lastBroadcast() >= CALL_UPDATE_BROADCAST_INTERVAL_MS)
+                {
+                    mDataCallMap.put(edacsChannel, new DataCall(event, timestamp));
+                    broadcast(event);
+                }
+
+                return;
+            }
+
+            endDataCall(edacsChannel);
+        }
+
+        DecodeEvent event = DecodeEvent.builder(DecodeEventType.DATA_CALL, timestamp)
+            .channel(edacsChannel)
+            .details(details)
+            .identifiers(identifierCollection)
+            .protocol(Protocol.EDACS)
+            .build();
+        mDataCallMap.put(edacsChannel, new DataCall(event, timestamp));
+        broadcast(event);
+    }
+
+    /**
+     * Ends the data call on a working channel, if it has one.  The event keeps the time of its last assignment as its
+     * end time.  This is its last broadcast.
+     */
+    private void endDataCall(EDACSChannel edacsChannel)
+    {
+        DataCall dataCall = mDataCallMap.remove(edacsChannel);
+
+        if(dataCall != null)
+        {
+            broadcast(dataCall.event());
+        }
+    }
+
+    /**
      * Starts a traffic channel for a call, if the pool has one.
      * @param message assignment or update of the call
      * @param edacsChannel working channel
@@ -309,7 +385,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      * @param newCall true to count a new call, false for a call that has been counted
      * @return true if a traffic channel was started
      */
-    private boolean startTrafficChannel(VoiceChannelGrant message, EDACSChannel edacsChannel, DecodeEvent event,
+    private boolean startTrafficChannel(IVoiceChannelGrant message, EDACSChannel edacsChannel, DecodeEvent event,
                                         boolean newCall)
     {
         Channel trafficChannel = mAvailableTrafficChannelQueue.poll();
@@ -338,7 +414,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
      * Holds a call that is waiting for the traffic channel of the previous call on its working channel to stop.  A
      * waiting call that is replaced by another is counted as a call without a recorder, under its own key.
      */
-    private void setPendingChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
+    private void setPendingChannelGrant(IVoiceChannelGrant message, IdentifierCollection identifierCollection,
                                         EDACSChannel edacsChannel)
     {
         PendingChannelGrant waiting = mPendingChannelGrantMap.get(edacsChannel);
@@ -404,7 +480,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     /**
      * Creates the decode configuration for the traffic channel of a call: analog or ProVoice.
      */
-    private DecodeConfigEDACS getTrafficDecodeConfiguration(VoiceChannelGrant message)
+    private DecodeConfigEDACS getTrafficDecodeConfiguration(IVoiceChannelGrant message)
     {
         DecodeConfigEDACS config = new DecodeConfigEDACS();
         config.setTrafficChannel(true);
@@ -454,6 +530,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         mLastGrantBroadcastTimestampMap.clear();
         mPendingChannelGrantMap.clear();
         mEndedCallMap.clear();
+        mDataCallMap.clear();
         mStaleCallSet.clear();
         mPendingTeardownSet.clear();
     }
@@ -482,6 +559,7 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
         //No call starts a traffic channel after the stop, and none is left waiting for one
         mStopped = true;
         mPendingChannelGrantMap.clear();
+        mDataCallMap.keySet().forEach(this::endDataCall);
         mStoppingSet.addAll(mAllocatedTrafficChannelMap.keySet());
         mPendingTeardownSet.addAll(mAllocatedTrafficChannelMap.keySet());
         List<Channel> channels = new ArrayList<>(mAllocatedTrafficChannelMap.values());
@@ -503,11 +581,20 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
 
     /**
      * Ends the call event of each call that has had no control channel update or voice within the stale call time,
-     * and stops the traffic channel of each call that has had neither within the teardown time.
+     * and stops the traffic channel of each call that has had neither within the teardown time.  Ends each data call
+     * that has not been assigned again within the stale call time.
      * @param now current time
      */
     synchronized void checkStaleCalls(long now)
     {
+        for(Map.Entry<EDACSChannel, DataCall> entry : mDataCallMap.entrySet())
+        {
+            if(isStale(entry.getValue().event(), now))
+            {
+                endDataCall(entry.getKey());
+            }
+        }
+
         for(Map.Entry<EDACSChannel, Long> entry : mLastActivityTimestampMap.entrySet())
         {
             EDACSChannel edacsChannel = entry.getKey();
@@ -616,8 +703,12 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
             if(details == null || !details.startsWith(ENCRYPTED))
             {
                 event.setDetails(details == null ? ENCRYPTED : ENCRYPTED + " - " + details);
-                event.setDecodeEventType(event.getEventType() == DecodeEventType.CALL_UNIT_TO_UNIT ?
-                    DecodeEventType.CALL_UNIT_TO_UNIT_ENCRYPTED : DecodeEventType.CALL_GROUP_ENCRYPTED);
+                event.setDecodeEventType(switch(event.getEventType())
+                {
+                    case CALL_UNIT_TO_UNIT -> DecodeEventType.CALL_UNIT_TO_UNIT_ENCRYPTED;
+                    case CALL_INTERCONNECT -> DecodeEventType.CALL_INTERCONNECT_ENCRYPTED;
+                    default -> DecodeEventType.CALL_GROUP_ENCRYPTED;
+                });
                 calls().tally(CallOutcomes.key(call.getKey().getChannelNumber(), 0), false, CallOutcome.ENCRYPTED);
             }
         }
@@ -875,7 +966,16 @@ public class EDACSTrafficChannelManager extends TrafficChannelManager implements
     {
     }
 
-    private record PendingChannelGrant(VoiceChannelGrant message, IdentifierCollection identifierCollection,
+    /**
+     * A data call in progress on a working channel.
+     * @param event of the call
+     * @param lastBroadcast time of the last broadcast of the event
+     */
+    private record DataCall(DecodeEvent event, long lastBroadcast)
+    {
+    }
+
+    private record PendingChannelGrant(IVoiceChannelGrant message, IdentifierCollection identifierCollection,
                                        EDACSChannel edacsChannel)
     {
     }

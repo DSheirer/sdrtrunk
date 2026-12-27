@@ -483,12 +483,13 @@ public class LiveHub
     {
         Function<String,String> parameter = parameterReader(params);
 
+        var model = mSources.aliasModel();
         return switch(topic)
         {
-            case CALLS, AUDIO_LIVE -> new Subscription.Filter(RecordFilters.calls(parameter),
+            case CALLS, AUDIO_LIVE -> new Subscription.Filter(RecordFilters.calls(parameter, model),
                 RecordFilters.flag(parameter, "includeDuplicates", false), null, null,
                 parseProgressInterval(parameter.apply("progressIntervalMs")));
-            case EVENTS -> new Subscription.Filter(null, false, RecordFilters.events(parameter), null);
+            case EVENTS -> new Subscription.Filter(null, false, RecordFilters.events(parameter, model), null);
             case CHANNELS_STATUS -> {
                 String channel = parameter.apply("channelId");
 

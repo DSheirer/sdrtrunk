@@ -22,7 +22,7 @@ import io.github.dsheirer.buffer.INativeBuffer;
 import io.github.dsheirer.sample.ConversionUtils;
 import io.github.dsheirer.sample.complex.InterleavedComplexSamples;
 import io.github.dsheirer.source.wave.ComplexWaveSource;
-import io.github.dsheirer.source.wave.SDRSharpIQRecording;
+import io.github.dsheirer.source.wave.IQRecording;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,7 +47,7 @@ public class IQWriterTest
     void writesHeaderlessSamplesReadableByComplexWaveSource() throws Exception
     {
         float[] samples = new float[]{0.5f, -0.25f, 0.125f, -1.0f, 0.0f, 0.75f};
-        String name = SDRSharpIQRecording.createFileName(LocalDateTime.now(), "test", "AIRSPY", 851_000_000L, 25_000);
+        String name = IQRecording.createFileName(LocalDateTime.now(), "test", "AIRSPY", 851_000_000L, 25_000);
         Path path = mTempDir.resolve(name);
 
         try(IQWriter writer = new IQWriter(path))

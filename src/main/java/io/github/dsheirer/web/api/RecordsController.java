@@ -56,6 +56,7 @@ public class RecordsController
     private static final int MAX_OFFSET = 1_000_000;
 
     private final Supplier<CallDatabase> mDatabase;
+    private final AliasModel mAliasModel;
     private final CallAliasResolver mAliases;
 
     /**
@@ -66,6 +67,7 @@ public class RecordsController
     public RecordsController(Supplier<CallDatabase> database, AliasModel aliasModel)
     {
         mDatabase = database;
+        mAliasModel = aliasModel;
         mAliases = new CallAliasResolver(aliasModel);
     }
 
@@ -82,10 +84,10 @@ public class RecordsController
 
     @OpenApi(path = API_V1 + "/calls", methods = HttpMethod.GET, tags = "Calls", summary = "Stored calls, newest first",
         queryParams = {
-            @OpenApiParam(name = "to", description = "Talkgroup, patch group or radio: value or text"),
+            @OpenApiParam(name = "to", description = "Talkgroup, patch group or radio: value, text or alias"),
             @OpenApiParam(name = "toValue", description = "Exactly this talkgroup or radio value, including calls " +
                 "where it is patched into a patch group; not with to"),
-            @OpenApiParam(name = "from", description = "Radio: value or text"),
+            @OpenApiParam(name = "from", description = "Radio: value, text or alias"),
             @OpenApiParam(name = "talkerAlias"),
             @OpenApiParam(name = "protocol", description = "For example APCO25, DMR"),
             @OpenApiParam(name = "type", description = "GROUP, PATCH, PRIVATE, TELEPHONE or UNKNOWN"),
@@ -98,7 +100,7 @@ public class RecordsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = CallView[].class)))
     private void listCalls(Context ctx)
     {
-        CallSearchCriteria criteria = RecordFilters.calls(ctx::queryParam);
+        CallSearchCriteria criteria = RecordFilters.calls(ctx::queryParam, mAliasModel);
         int limit = ApiSupport.getLimit(ctx);
         int offset = getOffset(ctx);
         List<CallRecord> rows = query(database -> {
@@ -121,7 +123,7 @@ public class RecordsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = CountView.class)))
     private void countCalls(Context ctx)
     {
-        CallSearchCriteria criteria = RecordFilters.calls(ctx::queryParam);
+        CallSearchCriteria criteria = RecordFilters.calls(ctx::queryParam, mAliasModel);
         long count = query(database -> {
             try(Connection connection = database.getConnection())
             {
@@ -235,8 +237,9 @@ public class RecordsController
     @OpenApi(path = API_V1 + "/events", methods = HttpMethod.GET, tags = "Events",
         summary = "Stored decode events, newest first",
         queryParams = {
-            @OpenApiParam(name = "talkgroup", description = "TO talkgroup or patch group: value or text"),
-            @OpenApiParam(name = "radio", description = "Radio in either role: value or text"),
+            @OpenApiParam(name = "talkgroup", description = "TO talkgroup or patch group: value, text or alias"),
+            @OpenApiParam(name = "radio", description = "Radio in either role: value, text or alias"),
+            @OpenApiParam(name = "talkerAlias"),
             @OpenApiParam(name = "category",
                 description = "VOICE_CALL, ENCRYPTED_CALL, DATA, COMMAND, REGISTRATION or OTHER"),
             @OpenApiParam(name = "type", description = "Decode event type, for example CALL_GROUP, GPS"),
@@ -251,7 +254,7 @@ public class RecordsController
         responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = EventView[].class)))
     private void listEvents(Context ctx)
     {
-        EventSearchCriteria criteria = RecordFilters.events(ctx::queryParam);
+        EventSearchCriteria criteria = RecordFilters.events(ctx::queryParam, mAliasModel);
         int limit = ApiSupport.getLimit(ctx);
         int offset = getOffset(ctx);
         List<EventRecord> rows = query(database -> {

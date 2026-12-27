@@ -415,6 +415,35 @@ public class CallDatabase implements AutoCloseable
         }
     }
 
+    /**
+     * Compacts the H2 database file.  H2 never overwrites data in place, so replacing every row (e.g. a restore) leaves
+     * the old pages in the file and the file grows with each one.  SHUTDOWN COMPACT rewrites the file with only the
+     * live data and closes the database; the pooled connections are evicted so the next connection reopens it.  Does
+     * nothing for the network databases, which reclaim space with their own vacuum/purge.
+     *
+     * Call with no other work using the database: statements running on other connections fail when it closes.
+     */
+    public void compact() throws SQLException
+    {
+        if(mConfiguration.type() != DatabaseType.H2)
+        {
+            return;
+        }
+
+        Connection connection = getConnection();
+
+        try(Statement statement = connection.createStatement())
+        {
+            statement.execute("SHUTDOWN COMPACT");
+        }
+        finally
+        {
+            //The connections are dead after the shutdown - Hikari throws when a dead connection is returned to the pool
+            mDataSource.evictConnection(connection);
+            mDataSource.getHikariPoolMXBean().softEvictConnections();
+        }
+    }
+
     @Override
     public void close()
     {

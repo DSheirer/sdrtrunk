@@ -369,6 +369,16 @@ public class BackupManagerTest
 
             assertEquals(2, BackupManager.applyRetention(backups, 0).size());
             assertEquals(1, BackupManager.list(backups).size(), "retention is at least 1");
+
+            //The kept backup (e.g. the one just restored) survives even when it's the oldest
+            BackupInfo oldest = BackupManager.list(backups).getFirst();
+            BackupManager.writeBackup(database, backups, BackupManager.TAG_PRE_RESTORE, now + 10 * 60_000L);
+            BackupManager.writeBackup(database, backups, BackupManager.TAG_PRE_RESTORE, now + 11 * 60_000L);
+            assertEquals(1, BackupManager.applyRetention(backups, 1, oldest.path()).size());
+            List<BackupInfo> kept = BackupManager.list(backups);
+            assertEquals(2, kept.size());
+            assertEquals(now - now % 1000 + 11 * 60_000L, kept.getFirst().created(), "newest pre-restore kept");
+            assertEquals(oldest.path(), kept.getLast().path(), "kept backup survives");
         }
     }
 

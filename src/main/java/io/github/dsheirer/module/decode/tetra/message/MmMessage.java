@@ -52,7 +52,7 @@ public abstract class MmMessage extends TetraLayer3Message
     }
 
     @Override
-    protected String getElementName(int identifier)
+    public String getElementName(int identifier)
     {
         if(isUplink())
         {

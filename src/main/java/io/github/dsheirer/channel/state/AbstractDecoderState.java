@@ -45,7 +45,9 @@ public abstract class AbstractDecoderState extends Module implements ActivitySum
     protected Broadcaster<IDecodeEvent> mDecodeEventBroadcaster = new Broadcaster<>();
     protected Listener<DecoderStateEvent> mDecoderStateListener;
     private DecoderStateEventListener mDecoderStateEventListener = new DecoderStateEventListener();
-    private static final DecodeEventDuplicateDetector mDuplicateEventDetector = new DecodeEventDuplicateDetector();
+    /* Shared by all decoder states, to suppress duplicate decode events across channels */
+    private static final DecodeEventDuplicateDetector SHARED_DUPLICATE_EVENT_DETECTOR = new DecodeEventDuplicateDetector();
+    private DecodeEventDuplicateDetector mDuplicateEventDetector = SHARED_DUPLICATE_EVENT_DETECTOR;
     private boolean mRunning;
 
     public abstract DecoderType getDecoderType();
@@ -103,11 +105,21 @@ public abstract class AbstractDecoderState extends Module implements ActivitySum
     public abstract String getActivitySummary();
 
     /**
+     * Sets the duplicate decode event detector for this decoder state, in place of the detector shared by all decoder
+     * states, for example to isolate the decoding of a recording from the decoding of other channels.
+     * @param detector to use
+     */
+    public void setDuplicateEventDetector(DecodeEventDuplicateDetector detector)
+    {
+        mDuplicateEventDetector = detector != null ? detector : SHARED_DUPLICATE_EVENT_DETECTOR;
+    }
+
+    /**
      * Broadcasts a decode event to any registered listeners
      */
     protected void broadcast(IDecodeEvent event)
     {
-        if(!mDuplicateEventDetector.isDuplicate(event, System.currentTimeMillis()))
+        if(!mDuplicateEventDetector.isDuplicate(event))
         {
             mDecodeEventBroadcaster.broadcast(event);
         }

@@ -26,6 +26,7 @@ import io.github.dsheirer.channel.metadata.ChannelMetadata;
 import io.github.dsheirer.channel.metadata.ChannelMetadataModel;
 import io.github.dsheirer.channel.metadata.SignalLevelMonitor;
 import io.github.dsheirer.channel.state.AbstractChannelState;
+import io.github.dsheirer.channel.state.State;
 import io.github.dsheirer.controller.channel.event.ChannelStartProcessingRequest;
 import io.github.dsheirer.controller.channel.event.ChannelStopProcessingRequest;
 import io.github.dsheirer.controller.channel.event.PreloadDataContent;
@@ -34,11 +35,13 @@ import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierClass;
 import io.github.dsheirer.identifier.IdentifierUpdateNotification;
+import io.github.dsheirer.identifier.decoder.ChannelStateIdentifier;
 import io.github.dsheirer.identifier.decoder.DecoderLogicalChannelNameIdentifier;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.ProcessingChain;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
+import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.log.EventLogManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.RecorderFactory;
@@ -50,7 +53,7 @@ import io.github.dsheirer.source.SourceException;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
 import io.github.dsheirer.source.tuner.channel.TunerChannelSource;
-import io.github.dsheirer.source.tuner.manager.TunerManager;
+import io.github.dsheirer.source.tuner.manager.ChannelSourceProvider;
 import io.github.dsheirer.util.ThreadPool;
 import java.awt.GraphicsEnvironment;
 import java.util.ArrayList;
@@ -78,6 +81,8 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     private static final String DIVIDER = "-------------------------------------------------------------------------\n";
     private final static Logger mLog = LoggerFactory.getLogger(ChannelProcessingManager.class);
     private static final String TUNER_UNAVAILABLE_DESCRIPTION = "TUNER UNAVAILABLE";
+    private static final String TRAFFIC_NOT_ALLOWED_DESCRIPTION = "TRAFFIC CHANNELS NOT FOLLOWED";
+    private volatile boolean mTrafficChannelsAllowed = true;
     private Map<Channel,ProcessingChain> mProcessingChainsMap = new ConcurrentHashMap<>();
     private Lock mLock = new ReentrantLock();
 
@@ -89,7 +94,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     private ChannelMapModel mChannelMapModel;
     private ChannelMetadataModel mChannelMetadataModel;
     private EventLogManager mEventLogManager;
-    private TunerManager mTunerManager;
+    private ChannelSourceProvider mTunerManager;
     private AliasModel mAliasModel;
     private Settings mSettings;
     private List<Long> mLoggedFrequencies = new ArrayList<>();
@@ -105,7 +110,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
      * @param settings for user defined behavior and settings
      */
     public ChannelProcessingManager(ChannelMapModel channelMapModel, EventLogManager eventLogManager,
-                                    TunerManager tunerManager, AliasModel aliasModel, Settings settings)
+                                    ChannelSourceProvider tunerManager, AliasModel aliasModel, Settings settings)
     {
         mChannelMapModel = channelMapModel;
         mEventLogManager = eventLogManager;
@@ -164,11 +169,104 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
 
     /**
      * Returns the current processing chain associated with the channel, or
-     * null if a processing chain is not currently setup for the channel
+     * null if a processing chain is not currently setup for the channel.
+     * The processing chain map is owned by this manager.  Callers outside this package use
+     * {@link #getChannelHealthReport(Channel)}, {@link #getChannelSource(Channel)} or
+     * {@link #getRunningProcessingChain(Channel)}.
      */
     public ProcessingChain getProcessingChain(Channel channel)
     {
         return mProcessingChainsMap.get(channel);
+    }
+
+    /**
+     * Snapshot of the health of a channel, for reporting.  The snapshot copies the channel's current decoder
+     * states and overflow flag so the caller does not read the processing chain.
+     *
+     * @param channel to report
+     * @return health report.  A null channel, or a channel that is not processing, reports not processing,
+     * no overflow and no states.
+     */
+    public ChannelHealthReport getChannelHealthReport(Channel channel)
+    {
+        if(channel == null)
+        {
+            return ChannelHealthReport.NOT_PROCESSING;
+        }
+
+        ProcessingChain chain = getProcessingChain(channel);
+
+        if(chain == null)
+        {
+            return ChannelHealthReport.NOT_PROCESSING;
+        }
+
+        boolean overflow = false;
+        List<State> states = new ArrayList<>();
+        AbstractChannelState channelState = chain.getChannelState();
+
+        if(channelState != null)
+        {
+            overflow = channelState.isOverflow();
+            List<ChannelMetadata> metadata = channelState.getChannelMetadata();
+
+            if(metadata != null)
+            {
+                for(ChannelMetadata channelMetadata: new ArrayList<>(metadata))
+                {
+                    if(channelMetadata == null)
+                    {
+                        continue;
+                    }
+
+                    ChannelStateIdentifier state = channelMetadata.getChannelStateIdentifier();
+
+                    if(state != null && state.getValue() != null)
+                    {
+                        states.add(state.getValue());
+                    }
+                }
+            }
+        }
+
+        return new ChannelHealthReport(true, overflow, states);
+    }
+
+    /**
+     * Source currently feeding a processing channel, or null when the channel is not processing.
+     * @param channel to look up
+     * @return source, or null
+     */
+    public Source getChannelSource(Channel channel)
+    {
+        ProcessingChain chain = channel != null ? getProcessingChain(channel) : null;
+        return chain != null ? chain.getSource() : null;
+    }
+
+    /**
+     * Processing chain currently decoding the channel, for the application views that follow the selected channel.
+     * @param channel to look up
+     * @return processing chain, or null when the channel is not processing
+     */
+    public ProcessingChain getRunningProcessingChain(Channel channel)
+    {
+        return channel != null ? getProcessingChain(channel) : null;
+    }
+
+    /**
+     * Health of one channel at the moment it was snapshotted.
+     * @param processing true when the channel currently has a processing chain
+     * @param overflow true when the channel's sample buffer is dropping samples
+     * @param states decoder state of each timeslot the channel is reporting
+     */
+    public record ChannelHealthReport(boolean processing, boolean overflow, List<State> states)
+    {
+        private static final ChannelHealthReport NOT_PROCESSING = new ChannelHealthReport(false, false, List.of());
+
+        public ChannelHealthReport
+        {
+            states = states == null ? List.of() : List.copyOf(states);
+        }
     }
 
     /**
@@ -318,6 +416,15 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
     }
 
     /**
+     * Sets if the trunking decoders may start traffic channels.  When not, each traffic channel request is rejected,
+     * e.g. for a survey that finds the traffic channels itself.
+     */
+    public void setTrafficChannelsAllowed(boolean allowed)
+    {
+        mTrafficChannelsAllowed = allowed;
+    }
+
+    /**
      * Starts the specified channel.
      * @param channel to start
      * @throws ChannelException if the channel can't be started
@@ -396,6 +503,13 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
         if(isProcessing(channel))
         {
             return;
+        }
+
+        if(!mTrafficChannelsAllowed && channel.isTrafficChannel())
+        {
+            mChannelEventBroadcaster.broadcast(new ChannelEvent(channel,
+                ChannelEvent.Event.NOTIFICATION_PROCESSING_START_REJECTED, TRAFFIC_NOT_ALLOWED_DESCRIPTION));
+            throw new ChannelException("Traffic channels aren't allowed");
         }
 
         //Ensure that we can get a source before we construct a new processing chain
@@ -499,7 +613,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
         }
 
         //Setup event logging
-        List<Module> loggers = mEventLogManager.getLoggers(channel);
+        List<Module> loggers = mEventLogManager != null ? mEventLogManager.getLoggers(channel) : List.of();
 
         if(!loggers.isEmpty())
         {
@@ -515,9 +629,14 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
         //Inject the channel identifier for traffic channels and preload user identifiers
         if(channel.isTrafficChannel())
         {
+            //The band plan can describe two TDMA timeslots for an HVD channel, but it's decoded as a single timeslot 0.
+            boolean singleTimeslot = channel.getDecodeConfiguration() instanceof DecodeConfigP25HVD;
+
             if(request.hasChannelDescriptor() && request.hasIdentifierCollection())
             {
-                for(int timeslot = 0; timeslot < request.getChannelDescriptor().getTimeslotCount(); timeslot++)
+                int timeslotCount = singleTimeslot ? 1 : request.getChannelDescriptor().getTimeslotCount();
+
+                for(int timeslot = 0; timeslot < timeslotCount; timeslot++)
                 {
                     DecoderLogicalChannelNameIdentifier identifier =
                         DecoderLogicalChannelNameIdentifier.create(request.getChannelDescriptor().toString(),
@@ -540,7 +659,7 @@ public class ChannelProcessingManager implements Listener<ChannelEvent>
 
             for(Identifier userIdentifier : request.getIdentifierCollection().getIdentifiers(IdentifierClass.USER))
             {
-                if(request.getChannelDescriptor().getTimeslotCount() > 1)
+                if(!singleTimeslot && request.getChannelDescriptor().getTimeslotCount() > 1)
                 {
                     //Only broadcast an identifier update for the timeslot specified in the originating collection
                     IdentifierUpdateNotification notification = new IdentifierUpdateNotification(userIdentifier,

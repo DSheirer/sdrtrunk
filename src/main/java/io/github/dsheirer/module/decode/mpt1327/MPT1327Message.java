@@ -116,6 +116,17 @@ public class MPT1327Message extends Message
 
     public MPT1327Message(BinaryMessage message)
     {
+        this(message, System.currentTimeMillis());
+    }
+
+    /**
+     * Constructs an instance
+     * @param message bits
+     * @param timestamp of the message
+     */
+    public MPT1327Message(BinaryMessage message, long timestamp)
+    {
+        super(timestamp);
         mMessage = message;
 
         checkParity(0, BLOCK_1_START, BLOCK_2_START);
@@ -291,6 +302,14 @@ public class MPT1327Message extends Message
         int value = mMessage.getInt(B1_MESSAGE_TYPE);
 
         return MPTMessageType.fromNumber(value);
+    }
+
+    /**
+     * Message type number from block 1, as transmitted
+     */
+    public int getMessageTypeNumber()
+    {
+        return mMessage.getInt(B1_MESSAGE_TYPE);
     }
 
     /**
@@ -473,6 +492,15 @@ public class MPT1327Message extends Message
     public String format(int number, int decimalPlaces)
     {
         return StringUtils.leftPad(Integer.valueOf(number).toString(), decimalPlaces, '0');
+    }
+
+    /**
+     * Hexadecimal value of the 64-bit first codeword (address codeword) of the message: 48 information bits and the
+     * 16 check bits, as received or after single-bit error correction.
+     */
+    public String getCodewordHex()
+    {
+        return mMessage.getHex(BLOCK_1_START, BLOCK_2_START - 1);
     }
 
     public String getMessage()
@@ -725,6 +753,18 @@ public class MPT1327Message extends Message
             case HEAD_PLUS4:
                 sb.append(" ");
                 sb.append(getSDM());
+                break;
+            case UNKN:
+                if(isValid())
+                {
+                    sb.append(" MESSAGE TYPE:").append(mMessage.getInt(B1_MESSAGE_TYPE));
+                }
+                else
+                {
+                    sb.append(" CRC FAIL");
+                }
+
+                sb.append(" CODEWORD:").append(getCodewordHex());
                 break;
             default:
                 break;

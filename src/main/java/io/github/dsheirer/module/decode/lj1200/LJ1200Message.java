@@ -63,23 +63,7 @@ public class LJ1200Message extends Message
     public LJ1200Message(BinaryMessage message)
     {
         mMessage = message;
-
         checkCRC();
-
-        switch(mCRC)
-        {
-            case CORRECTED:
-                mLog.debug("CORR:" + message.toString());
-                break;
-            case FAILED_CRC:
-                mLog.debug("FAIL:" + message.toString());
-                break;
-            case PASSED:
-                mLog.debug("PASS:" + message.toString());
-                break;
-            default:
-                break;
-        }
     }
 
     private void checkCRC()

@@ -61,7 +61,8 @@ public enum MotorolaTypeIIMessageType
     STATUS_ACKNOWLEDGE("Status Acknowledge"),
     SYSTEM_ID("System ID"),
     SYSTEM_INFORMATION("System Information"),
-    SYSTEM_STATUS("System Status");
+    SYSTEM_STATUS("System Status"),
+    UNKNOWN("Unknown Command");
 
     private final String mLabel;
 

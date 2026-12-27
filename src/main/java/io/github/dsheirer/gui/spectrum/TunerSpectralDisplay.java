@@ -25,6 +25,8 @@ import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActi
 import io.github.dsheirer.gui.spectrum.layer.ChannelCardLayer;
 import io.github.dsheirer.gui.spectrum.layer.ChannelLayer;
 import io.github.dsheirer.gui.spectrum.layer.RadioReferenceLayer;
+import io.github.dsheirer.gui.spectrum.layer.SignalAnalysisLayer;
+import io.github.dsheirer.gui.spectrum.layer.SignalAnalysisPanel;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.properties.SystemProperties;
 import io.github.dsheirer.source.ISourceEventProcessor;
@@ -57,16 +59,20 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     private static final String CHANNEL_HOVER_DETAILS = "channel.hover.details";
     private static final String RADIO_REFERENCE_HOVER = "radioreference.hover";
     private static final String RADIO_REFERENCE_MARKERS = "radioreference.markers";
+    private static final String ANALYSIS_DURATION = "analysis.duration";
+    private static final String ANALYSIS_SHOW_ALL = "analysis.show.all";
     private static final String MESSAGE_NO_TUNER = "No tuner selected - choose a tuner in the display settings";
 
     private final ChannelLayer mChannelLayer;
     private final RadioReferenceLayer mRadioReferenceLayer;
+    private final SignalAnalysisLayer mSignalAnalysisLayer;
     private final DiscoveredTunerModel mDiscoveredTunerModel;
     private final Object mTunerLock = new Object();
     private final ReadOnlyObjectWrapper<Tuner> mDisplayedTuner = new ReadOnlyObjectWrapper<>();
     private Consumer<Tuner> mTunerSelectionHandler;
     private Tuner mTuner;
     private boolean mProcessing;
+    private boolean mPaused;
 
     /**
      * Constructs an instance.
@@ -77,12 +83,19 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     public TunerSpectralDisplay(PlaylistManager playlistManager, DiscoveredTunerModel discoveredTunerModel,
                                 boolean saveSettings)
     {
+        this(playlistManager, playlistManager != null ? new RadioReferencePlaylistActions(playlistManager) : null,
+            discoveredTunerModel, saveSettings);
+    }
+
+    private TunerSpectralDisplay(PlaylistManager playlistManager, RadioReferencePlaylistActions playlistActions,
+                                 DiscoveredTunerModel discoveredTunerModel, boolean saveSettings)
+    {
         this(new ChannelLayer(playlistManager != null ? playlistManager.getChannelModel() : null,
                 playlistManager != null ? playlistManager.getChannelProcessingManager() : null),
             new RadioReferenceLayer(playlistManager != null && playlistManager.getRadioReference() != null ?
-                playlistManager.getRadioReference().getFrequencyIndex() : null,
-                playlistManager != null ? new RadioReferencePlaylistActions(playlistManager) : null),
+                playlistManager.getRadioReference().getFrequencyIndex() : null, playlistActions),
             discoveredTunerModel, saveSettings);
+        mSignalAnalysisLayer.setPlaylistActions(playlistActions);
     }
 
     /**
@@ -102,10 +115,20 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     private TunerSpectralDisplay(ChannelLayer channelLayer, RadioReferenceLayer radioReferenceLayer,
                                  DiscoveredTunerModel discoveredTunerModel, boolean saveSettings)
     {
+        this(channelLayer, radioReferenceLayer, new SignalAnalysisLayer(), discoveredTunerModel, saveSettings);
+    }
+
+    private TunerSpectralDisplay(ChannelLayer channelLayer, RadioReferenceLayer radioReferenceLayer,
+                                 SignalAnalysisLayer signalAnalysisLayer, DiscoveredTunerModel discoveredTunerModel,
+                                 boolean saveSettings)
+    {
         //The channels card draws after the other layers, so it's on top
-        super(SETTINGS_PREFIX, saveSettings, channelLayer, radioReferenceLayer, new ChannelCardLayer());
+        super(SETTINGS_PREFIX, saveSettings, channelLayer, radioReferenceLayer, signalAnalysisLayer,
+            new ChannelCardLayer());
         mChannelLayer = channelLayer;
         mRadioReferenceLayer = radioReferenceLayer;
+        mSignalAnalysisLayer = signalAnalysisLayer;
+        mSignalAnalysisLayer.setTunerSupplier(this::getTuner);
         mDiscoveredTunerModel = discoveredTunerModel;
         getSpectralDisplay().messageProperty().set(MESSAGE_NO_TUNER);
 
@@ -120,6 +143,13 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
         mRadioReferenceLayer.hoverCandidatesProperty().addListener((ob, ov, nv) -> save(RADIO_REFERENCE_HOVER, nv));
         mRadioReferenceLayer.frequencyMarkersProperty().set(properties.get(key(RADIO_REFERENCE_MARKERS), true));
         mRadioReferenceLayer.frequencyMarkersProperty().addListener((ob, ov, nv) -> save(RADIO_REFERENCE_MARKERS, nv));
+        int duration = properties.get(key(ANALYSIS_DURATION), 30);
+        mSignalAnalysisLayer.durationSecondsProperty().set(SignalAnalysisPanel.DURATIONS.contains(duration) ?
+            duration : 30);
+        mSignalAnalysisLayer.durationSecondsProperty().addListener((ob, ov, nv) ->
+            save(ANALYSIS_DURATION, nv.intValue()));
+        mSignalAnalysisLayer.showAllProperty().set(properties.get(key(ANALYSIS_SHOW_ALL), false));
+        mSignalAnalysisLayer.showAllProperty().addListener((ob, ov, nv) -> save(ANALYSIS_SHOW_ALL, nv));
 
         installConfigPanel();
     }
@@ -252,6 +282,7 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
                 stopProcessing();
                 tuner.getTunerController().removeListener(this);
                 mTuner = null;
+                mSignalAnalysisLayer.close();
             }
 
             getSpectralDisplay().clear();
@@ -282,11 +313,26 @@ public class TunerSpectralDisplay extends DftSpectralDisplay implements ISourceE
     }
 
     /**
+     * Pauses or resumes processing the tuner's sample stream, e.g. while another display is shown in this one's
+     * place.  A paused display keeps its tuner, zoom and settings, and its spectrum and waterfall start again from
+     * empty when it resumes.  Can block while the tuner stops or starts its sample stream: not on the JavaFX
+     * application thread.
+     */
+    public void setPaused(boolean paused)
+    {
+        synchronized(mTunerLock)
+        {
+            mPaused = paused;
+            updateProcessing();
+        }
+    }
+
+    /**
      * Starts or stops processing the tuner sample stream.  Hold the tuner lock when calling.
      */
     private void updateProcessing()
     {
-        if(mTuner != null && isProcessingEnabled())
+        if(mTuner != null && isProcessingEnabled() && !mPaused)
         {
             startProcessing();
         }

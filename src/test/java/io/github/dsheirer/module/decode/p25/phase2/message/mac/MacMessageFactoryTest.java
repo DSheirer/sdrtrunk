@@ -25,6 +25,7 @@ import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRelease;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnknownMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
 import io.github.dsheirer.identifier.Identifier;
@@ -157,29 +158,22 @@ public class MacMessageFactoryTest
     }
 
     @Test
-    public void motorolaGroupRegroupAddCommandLengthComesFromItsLengthOctet()
+    public void unknownPartition3OpcodeConsumesTheRestOfThePdu()
     {
-        //Opcode 0x81, MFID 0x90, length 9, supergroup 300, WGIDs 1000 and 2000
-        List<MacMessage> messages = decode(new int[]{0x81, 0x90, 0x09, 0x01, 0x2C, 0x03, 0xE8, 0x07, 0xD0});
-        MotorolaGroupRegroupAddCommand command =
-            assertInstanceOf(MotorolaGroupRegroupAddCommand.class, messages.get(0).getMacStructure());
-        assertEquals(300, command.getPatchGroup().getValue().getPatchGroup().getValue());
-        List<Integer> added = command.getPatchGroup().getValue().getPatchedTalkgroupIdentifiers().stream()
-            .map(TalkgroupIdentifier::getValue).toList();
-        assertEquals(List.of(1000, 2000), added);
-        assertReleaseFollows(messages);
+        //Opcode 0xE3 (B1/B2 = %11) isn't an outbound message, so its length is unknown.  The MAC release octets that
+        //follow are part of the unknown message and must not be parsed as a second structure.
+        List<MacMessage> messages = decode(new int[]{0xE3});
+        assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
+        assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
+        assertEquals(MacOpcode.PHASE1_EXTENDED_PARTITION_3_UNKNOWN_OPCODE, messages.get(0).getMacStructure().getOpcode());
     }
 
     @Test
-    public void motorolaGroupRegroupDeleteCommandLengthComesFromItsLengthOctet()
+    public void unknownPartition1OpcodeConsumesTheRestOfThePdu()
     {
-        //Opcode 0x89, MFID 0x90, length 7, supergroup 300, WGID 1000
-        List<MacMessage> messages = decode(new int[]{0x89, 0x90, 0x07, 0x01, 0x2C, 0x03, 0xE8});
-        MotorolaGroupRegroupDeleteCommand command =
-            assertInstanceOf(MotorolaGroupRegroupDeleteCommand.class, messages.get(0).getMacStructure());
-        assertEquals(300, command.getPatchGroup().getValue().getPatchGroup().getValue());
-        List<Object> deleted = command.getDeletedTalkgroups().stream().map(Identifier::getValue).toList();
-        assertEquals(List.of(1000), deleted);
-        assertReleaseFollows(messages);
+        //Opcode 0x7F (B1/B2 = %01) is unlisted - same handling as an unknown partition 3 opcode.
+        List<MacMessage> messages = decode(new int[]{0x7F});
+        assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
+        assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
     }
 }

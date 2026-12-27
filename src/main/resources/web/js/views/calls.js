@@ -10,7 +10,7 @@ import {ColumnEditor, ColumnModel} from '../columns.js';
 import {OpusPlayer} from '../opus-player.js';
 import {AudioChannel} from '../audio-channels.js';
 
-const PROTOCOLS = ['APCO25', 'APCO25_PHASE2', 'DMR', 'DPMR', 'NXDN', 'NBFM', 'AM', 'LTR', 'LTR_NET', 'MPT1327', 'PASSPORT', 'YSF'];
+const PROTOCOLS = ['APCO25', 'APCO25_PHASE2', 'DMR', 'DPMR', 'DSTAR', 'M17', 'NXDN', 'NBFM', 'AM', 'LTR', 'LTR_NET', 'MPT1327', 'PASSPORT', 'YSF'];
 const TYPES = ['GROUP', 'PATCH', 'PRIVATE', 'TELEPHONE'];
 const QUIET_MS = 1500;
 
@@ -167,8 +167,9 @@ export function mount(container, toast, me) {
     el('select', {name}, el('option', {value: '', text: 'Any'}),
       ...values.map((value) => el('option', {value, text: value, selected: state.filters[name] === value}))));
   const form = el('form', {class: 'filters'},
-    field('to', 'To', {placeholder: 'talkgroup or radio'}),
-    field('from', 'From', {placeholder: 'radio'}),
+    field('to', 'To', {placeholder: 'ID or alias'}),
+    field('from', 'From', {placeholder: 'radio or alias'}),
+    field('talkerAlias', 'Talker alias'),
     field('system', 'System'),
     choice('protocol', 'Protocol', PROTOCOLS),
     choice('type', 'Type', TYPES),

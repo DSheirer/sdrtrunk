@@ -57,6 +57,7 @@ import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25ExplicitCha
 import io.github.dsheirer.module.decode.p25.identifier.channel.P25Channel;
 import io.github.dsheirer.module.decode.p25.identifier.channel.P25P2Channel;
 import io.github.dsheirer.module.decode.p25.identifier.channel.P25P2ExplicitChannel;
+import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase1.message.P25P1Message;
@@ -119,11 +120,14 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
 
     private Queue<Channel> mAvailablePhase1TrafficChannelQueue = new LinkedTransferQueue<>();
     private Queue<Channel> mAvailablePhase2TrafficChannelQueue = new LinkedTransferQueue<>();
+    private DecodeConfigP25Phase1 mPhase1PoolConfig;
     private List<Channel> mManagedPhase1TrafficChannels;
     private List<Channel> mManagedPhase2TrafficChannels;
     private Map<Long,Channel> mAllocatedTrafficChannelMap = new HashMap<>();
     private Map<Long, P25ChannelEventTracker> mTS1ChannelGrantEventMap = new HashMap<>();
     private Map<Long, P25ChannelEventTracker> mTS2ChannelGrantEventMap = new HashMap<>();
+    //Data calls on an HVD channel, by radio, since several radios can use the channel at the same time
+    private Map<Integer, P25ChannelEventTracker> mHVDDataCallEventMap = new HashMap<>();
     private ReentrantLock mLock = new ReentrantLock();
     private Map<Integer, IFrequencyBand> mFrequencyBandMap = new ConcurrentHashMap<>();
     private Listener<ChannelEvent> mChannelEventListener;
@@ -164,6 +168,12 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
             DecoderFactory.transferJMBESettings(phase2, phase1);
             createPhase1TrafficChannels(phase2.getTrafficChannelPoolSize(), phase1);
             createPhase2TrafficChannels(phase2.getTrafficChannelPoolSize(), phase2);
+        }
+        else
+        {
+            //An HVD parent channel doesn't have traffic channels, but uses this manager to track its events
+            createPhase1TrafficChannels(0, new DecodeConfigP25Phase1());
+            createPhase2TrafficChannels(0, new DecodeConfigP25Phase2());
         }
     }
 
@@ -259,6 +269,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
                 }
             }
 
+            mPhase1PoolConfig = decodeConfigP25Phase1;
             mAvailablePhase1TrafficChannelQueue.addAll(trafficChannelList);
             mManagedPhase1TrafficChannels = Collections.unmodifiableList(trafficChannelList);
         }
@@ -304,7 +315,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
         if(mDecodeEventListener != null)
         {
             if(decodeEvent.getEventType() == DecodeEventType.DATA_CALL &&
-                    mDuplicateDetector.isDuplicate(decodeEvent, System.currentTimeMillis()))
+                    mDuplicateDetector.isDuplicate(decodeEvent))
             {
                 return;
             }
@@ -1227,6 +1238,114 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
     }
 
     /**
+     * Follow the entire HVD carrier. The TDMA band plan supplies the frequency only. A normal
+     * Phase 2 voice grant would select the wrong decoder and only two timeslots.
+     *
+     * The announcement is a constant broadcast of the channels configured for HVD and not a grant. It doesn't show that
+     * HVD is on the air: Harris sites also announce no channel at all, or a channel that is a backup control channel.
+     * So the channel is started to find out, and shuts down after a short timeout when no HVD messages are decoded.
+     */
+    public void processHVDChannelAnnouncement(APCO25Channel channel, long timestamp)
+    {
+        long frequency = channel.getDownlinkFrequency();
+        if(mIgnoreDataCalls || frequency <= 0 || !mParentChannel.isStandardChannel())
+        {
+            return;
+        }
+
+        mLock.lock();
+        try
+        {
+            if(frequency != getCurrentControlFrequency() && !mAllocatedTrafficChannelMap.containsKey(frequency))
+            {
+                Channel trafficChannel = mAvailablePhase1TrafficChannelQueue.poll();
+                if(trafficChannel != null)
+                {
+                    trafficChannel.setDecodeConfiguration(new DecodeConfigP25HVD());
+                    requestTrafficChannelStart(trafficChannel, channel, new IdentifierCollection(), timestamp);
+                }
+            }
+        }
+        finally
+        {
+            mLock.unlock();
+        }
+    }
+
+    /**
+     * Creates or updates the event for a radio's data call on an HVD traffic channel.
+     * @param radio that is using the channel
+     * @param channel where the activity is taking place
+     * @param ic identifiers for the event
+     * @param details for the event
+     * @param timestamp of the message
+     */
+    public void processHVDTrafficDataCall(RadioIdentifier radio, IChannelDescriptor channel,
+                                          MutableIdentifierCollection ic, String details, long timestamp)
+    {
+        mLock.lock();
+
+        try
+        {
+            P25ChannelEventTracker tracker = mHVDDataCallEventMap.get(radio.getValue());
+
+            if(tracker == null)
+            {
+                getTalkerAliasManager().enrichMutable(ic);
+                tracker = new P25ChannelEventTracker(P25ChannelGrantEvent.builder(DecodeEventType.DATA_CALL, timestamp,
+                        new DataServiceOptions(0))
+                    .channelDescriptor(channel)
+                    .details(details)
+                    .identifiers(ic)
+                    .build());
+                mHVDDataCallEventMap.put(radio.getValue(), tracker);
+            }
+
+            tracker.setDetails(details);
+            tracker.updateDurationTraffic(timestamp);
+            broadcast(tracker);
+        }
+        finally
+        {
+            mLock.unlock();
+        }
+    }
+
+    /**
+     * Ends the event for a radio's data call on an HVD traffic channel.
+     * @param radio that was using the channel
+     * @param timestamp for the end of the call
+     */
+    public void processHVDTrafficDataCallEnd(RadioIdentifier radio, long timestamp)
+    {
+        mLock.lock();
+
+        try
+        {
+            P25ChannelEventTracker tracker = mHVDDataCallEventMap.remove(radio.getValue());
+
+            if(tracker != null && tracker.completeTraffic(timestamp))
+            {
+                broadcast(tracker);
+            }
+        }
+        finally
+        {
+            mLock.unlock();
+        }
+    }
+
+    /** Restore the shared pool configuration on stop, rejection, or a failed start. */
+    private void releasePhase1Channel(Channel channel)
+    {
+        if(channel.getDecodeConfiguration() instanceof DecodeConfigP25HVD)
+        {
+            channel.setDecodeConfiguration(mPhase1PoolConfig);
+        }
+        mAvailablePhase1TrafficChannelQueue.add(channel);
+    }
+
+    /**
      * Sends a channel start request to the ChannelProcessingManager.
      *
      * Note: this method is not thread safe and the calling method must protect access using mLock.
@@ -1267,7 +1386,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
             //Return the channel to the traffic channel pool since we didn't start it.
             if(mManagedPhase1TrafficChannels.contains(trafficChannel))
             {
-                mAvailablePhase1TrafficChannelQueue.add(trafficChannel);
+                releasePhase1Channel(trafficChannel);
             }
             else if(mManagedPhase2TrafficChannels.contains(trafficChannel))
             {
@@ -1898,6 +2017,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
         mAvailablePhase2TrafficChannelQueue.clear();
         mTS1ChannelGrantEventMap.clear();
         mTS2ChannelGrantEventMap.clear();
+        mHVDDataCallEventMap.clear();
     }
 
     /**
@@ -1989,7 +2109,7 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
                                     .ifPresent(frequency -> {
                                         mAllocatedTrafficChannelMap.remove(frequency);
                                         removeTracker(frequency, P25P1Message.TIMESLOT_1);
-                                        mAvailablePhase1TrafficChannelQueue.add(channel);
+                                        releasePhase1Channel(channel);
                                     });
                             break;
                         case NOTIFICATION_PROCESSING_START_REJECTED:
@@ -1999,7 +2119,13 @@ public class P25TrafficChannelManager extends TrafficChannelManager implements I
                                     .findFirst()
                                     .ifPresent(rejectedFrequency -> {
                                         mAllocatedTrafficChannelMap.remove(rejectedFrequency);
-                                        mAvailablePhase1TrafficChannelQueue.add(channel);
+                                        boolean hvd = channel.getDecodeConfiguration() instanceof DecodeConfigP25HVD;
+                                        releasePhase1Channel(channel);
+                                        if(hvd)
+                                        {
+                                            //HVD announcements have no voice grant tracker to update.
+                                            return;
+                                        }
 
                                         //Leave the event in the map so that it doesn't get recreated.  The channel
                                         //processing manager set the 'tuner not available' in the details already

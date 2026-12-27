@@ -20,6 +20,19 @@ public class NXDNSymbolProcessor extends C4FMSymbolProcessor
     private static final float SYNC_THRESHOLD_DETECTED = 37;
     private static final float SYNC_THRESHOLD_OPTIMIZED = 40;
     private static final float SYNC_THRESHOLD_EQUALIZED = 40;
+    //Some transmitters are under-deviated: an NXDN96 repeater sample measures ~1800 Hz outer symbol deviation
+    //instead of 2400 Hz.  The 10 symbol sync pattern score scales with the sample gain, so at the nominal gain that
+    //signal never reaches the sync detection threshold.  While there is no sync, the initial gain alternates between
+    //nominal and boosted each inactivity period, and the gain can then rise for transmitters down to 2/3 of nominal
+    //deviation (NXDN96: 1600 Hz, NXDN48: 700 Hz).  A fixed boosted initial gain cost valid messages on a nominal
+    //deviation recording with a large frequency error.
+    private static final double GAIN_MINIMUM_FACTOR = 0.9;
+    private static final double GAIN_MAXIMUM_FACTOR = 1.5;
+    private static final double GAIN_INITIAL_FACTOR_BOOSTED = 1.25;
+    //Five frames without a sync detection: resets the gain so that a bad detection between transmissions can't leave
+    //the gain too low to detect the next transmission, and alternates the initial gain.
+    private static final int SYNC_INACTIVITY_TIMEOUT_SYMBOLS = MAX_MESSAGE_DIBIT_LENGTH * 5;
+    private boolean mGainBoosted = false;
     private final TransmissionMode mTransmissionMode;
 
     /**
@@ -77,6 +90,46 @@ public class NXDNSymbolProcessor extends C4FMSymbolProcessor
     public double getOuterSymbolDeviation()
     {
         return mTransmissionMode.getOuterSymbolDeviation();
+    }
+
+    @Override
+    protected int getSyncInactivityTimeoutSymbolCount()
+    {
+        return SYNC_INACTIVITY_TIMEOUT_SYMBOLS;
+    }
+
+    @Override
+    protected boolean isSyncInactivityTimeoutRepeating()
+    {
+        return true;
+    }
+
+    /**
+     * Alternates the initial gain between nominal and boosted and resets the sample gain to it.
+     */
+    @Override
+    protected void syncInactivityTimeout()
+    {
+        mGainBoosted = !mGainBoosted;
+        resetBalance();
+    }
+
+    @Override
+    public double getSampleGainInitialFactor()
+    {
+        return mGainBoosted ? GAIN_INITIAL_FACTOR_BOOSTED : 1.0;
+    }
+
+    @Override
+    public double getSampleGainMinimumFactor()
+    {
+        return GAIN_MINIMUM_FACTOR;
+    }
+
+    @Override
+    public double getSampleGainMaximumFactor()
+    {
+        return GAIN_MAXIMUM_FACTOR;
     }
 
     @Override

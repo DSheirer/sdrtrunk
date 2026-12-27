@@ -26,6 +26,7 @@ import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1Interleave;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.isp.UnknownHarrisISPMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisHVDChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.L3HarrisGroupRegroupExplicitEncryptionCommand;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.harris.osp.UnknownHarrisOSPMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.isp.MotorolaExtendedFunctionResponse;
@@ -496,6 +497,9 @@ public class TSBKMessageFactory
 
             case HARRIS_ISP_UNKNOWN:
                 tsbk = new UnknownHarrisISPMessage(dataUnitID, message, nac, timestamp);
+                break;
+            case HARRIS_OSP_HVD_CHANNEL_ANNOUNCEMENT:
+                tsbk = new L3HarrisHVDChannelAnnouncement(dataUnitID, message, nac, timestamp);
                 break;
             case HARRIS_OSP_GRG_EXENC_CMD:
                 tsbk = new L3HarrisGroupRegroupExplicitEncryptionCommand(dataUnitID, message, nac, timestamp);

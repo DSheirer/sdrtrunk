@@ -272,7 +272,10 @@ public class DCSDecoder extends Decoder implements IRealBufferListener, Listener
                         {
                             if(DCSCode.hasValue(mCode))
                             {
-                                DCSMessage detectionMessage = new DCSMessage(DCSCode.fromValue(mCode));
+                                //The detected code, not the configured code, so the decoder state sees it
+                                DCSMessage detectionMessage = new DCSMessage();
+                                detectionMessage.setDCSCode(DCSCode.fromValue(mCode));
+                                detectionMessage.setMutedStatus(false);
                                 getMessageListener().receive(detectionMessage);
                             }
                         }

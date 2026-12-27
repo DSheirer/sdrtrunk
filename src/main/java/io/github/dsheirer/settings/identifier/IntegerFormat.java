@@ -45,4 +45,5 @@ public enum IntegerFormat
 
     public static EnumSet<IntegerFormat> DECIMAL_HEXADECIMAL = EnumSet.of(DECIMAL, HEXADECIMAL);
     public static EnumSet<IntegerFormat> DECIMAL_FORMATTED = EnumSet.of(DECIMAL, FORMATTED);
+    public static EnumSet<IntegerFormat> DECIMAL_FORMATTED_HEXADECIMAL = EnumSet.allOf(IntegerFormat.class);
 }

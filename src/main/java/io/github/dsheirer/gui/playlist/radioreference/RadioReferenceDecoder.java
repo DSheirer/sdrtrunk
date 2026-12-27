@@ -23,7 +23,10 @@ import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.dmr.DecodeConfigDMR;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSStandardTalkgroup;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -172,7 +175,9 @@ public class RadioReferenceDecoder
             case DMR:
                 return DMRTalkgroup.create(value);
             case EDACS:
-                return new EDACSTalkgroup(value);
+                Flavor flavor = getFlavor(system);
+                return flavor != null && !isExtendedAddressing(flavor.getName()) ? new EDACSStandardTalkgroup(value) :
+                    new EDACSTalkgroup(value);
             case LTR:
                 return LTRTalkgroup.create(value);
             case MPT1327:
@@ -537,8 +542,8 @@ public class RadioReferenceDecoder
             case "NXDN":
                 return Protocol.NXDN;
             case "EDACS":
-                //Only EDACS Extended Addressing is supported
-                if(flavor == null || !isExtendedAddressing(flavor.getName()))
+                //EDACS SCAT is not supported
+                if(flavor == null || !isSupportedEDACS(flavor.getName()))
                 {
                     break;
                 }
@@ -624,8 +629,8 @@ public class RadioReferenceDecoder
                     return DecoderType.NXDN;
 
                 case "EDACS":
-                    //Only EDACS Extended Addressing is supported
-                    if(flavor == null || !isExtendedAddressing(flavor.getName()))
+                    //EDACS SCAT is not supported
+                    if(flavor == null || !isSupportedEDACS(flavor.getName()))
                     {
                         break;
                     }
@@ -706,6 +711,15 @@ public class RadioReferenceDecoder
                 //messages of an ESK system are decoded as other messages.  The system flavor says if it is used.
                 Flavor edacsFlavor = getFlavor(systemInformation);
                 edacs.setEsk(edacsFlavor != null && isEsk(edacsFlavor.getName()));
+
+                //The addressing and the control channel rate can't be detected either
+                if(edacsFlavor != null)
+                {
+                    edacs.setAddressing(isExtendedAddressing(edacsFlavor.getName()) ? Addressing.EXTENDED :
+                        Addressing.STANDARD);
+                    edacs.setSignalRate(isNarrowband(edacsFlavor.getName()) ? SignalRate.NARROWBAND :
+                        SignalRate.WIDEBAND);
+                }
 
                 if(site != null)
                 {
@@ -835,11 +849,38 @@ public class RadioReferenceDecoder
     }
 
     /**
-     * Indicates if an EDACS system flavor or site protocol name is EDACS Extended Addressing (EA) wideband, which is
-     * the only EDACS variant that the EDACS decoder supports.  EDACS Standard and Networked systems use other control
-     * channel messages, and narrowband and SCAT systems use another signal.
+     * Indicates if an EDACS system flavor or site protocol name is one that the EDACS decoder supports: Standard,
+     * Networked, Narrowband or Extended Addressing (EA).  EDACS SCAT is not supported.
      * @param name of the radio reference system flavor or site protocol
-     * @return true if the name is for an Extended Addressing wideband system
+     * @return true if the name is for a supported system
+     */
+    public static boolean isSupportedEDACS(String name)
+    {
+        if(name == null)
+        {
+            return false;
+        }
+
+        String lower = name.toLowerCase();
+        return !lower.contains("scat") && (isExtendedAddressing(name) || isNarrowband(name) ||
+            lower.contains("standard") || lower.contains("networked"));
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for a system with 4800 baud control channels.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for a narrowband system
+     */
+    public static boolean isNarrowband(String name)
+    {
+        return name != null && name.toLowerCase().contains("narrowband");
+    }
+
+    /**
+     * Indicates if an EDACS system flavor or site protocol name is for an Extended Addressing (EA) system.  EDACS
+     * Standard and Networked systems use other control channel messages.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for an Extended Addressing system
      */
     public static boolean isExtendedAddressing(String name)
     {
@@ -849,8 +890,7 @@ public class RadioReferenceDecoder
         }
 
         String lower = name.toLowerCase();
-        return (lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*")) &&
-            !lower.contains("narrowband") && !lower.contains("scat");
+        return lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*");
     }
 
     /**

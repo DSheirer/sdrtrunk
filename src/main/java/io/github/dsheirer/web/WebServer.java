@@ -696,6 +696,8 @@ public class WebServer
      */
     private void problem(Context ctx, int status, String title, String detail, List<ApiException.FieldError> errors)
     {
+        drainRequestBody(ctx);
+
         Map<String,Object> body = new LinkedHashMap<>();
         body.put("type", "about:blank");
         body.put("title", title);
@@ -719,6 +721,24 @@ public class WebServer
         catch(Exception e)
         {
             ctx.status(500).result("Server error");
+        }
+    }
+
+    /**
+     * Reads any request body the rejected request didn't consume.  When a handler finishes before an unread body has
+     * arrived, Jetty closes the connection with the body still unread.  On Windows that close sends a TCP reset,
+     * which can discard the error response before the client reads it.  Javalin caches the body and limits it to the
+     * maximum request size, so this is safe when a handler already read the body.
+     */
+    private static void drainRequestBody(Context ctx)
+    {
+        try
+        {
+            ctx.bodyAsBytes();
+        }
+        catch(Exception e)
+        {
+            //Too large or already gone: Jetty closes the connection, which is the right outcome for those
         }
     }
 

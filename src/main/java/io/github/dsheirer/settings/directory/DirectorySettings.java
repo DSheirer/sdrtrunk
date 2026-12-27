@@ -49,6 +49,7 @@ public class DirectorySettings extends AbstractSettings
     private static final String DIRECTORY_RECORDING = "recordings";
     private static final String DIRECTORY_SCREEN_CAPTURE = "screen_captures";
     private static final String DIRECTORY_STREAMING = "streaming";
+    private static final String DIRECTORY_SURVEYS = "surveys";
 
 
     private Path mDirectoryApplicationRoot;
@@ -60,6 +61,7 @@ public class DirectorySettings extends AbstractSettings
     private Path mDirectoryRecording;
     private Path mDirectoryScreenCapture;
     private Path mDirectoryStreaming;
+    private Path mDirectorySurveys;
     private Integer mDirectoryMaxUsageRecordings;
     private Integer mDirectoryMaxUsageEventLogs;
 
@@ -121,6 +123,7 @@ public class DirectorySettings extends AbstractSettings
         mDirectoryRecording = null;
         mDirectoryScreenCapture = null;
         mDirectoryStreaming = null;
+        mDirectorySurveys = null;
     }
 
     /**
@@ -458,6 +461,48 @@ public class DirectorySettings extends AbstractSettings
         Setting.DIRECTORY_STREAMING.remove();
         mDirectoryStreaming = null;
         notifySettingsUpdated();
+    }
+
+    /**
+     * Path to the folder that holds the live survey folders
+     */
+    public Path getDirectorySurveys()
+    {
+        if(mDirectorySurveys == null)
+        {
+            mDirectorySurveys = getPath(Setting.DIRECTORY_SURVEYS, getDefaultSurveysDirectory());
+            createDirectory(mDirectorySurveys);
+        }
+
+        return mDirectorySurveys;
+    }
+
+    /**
+     * Sets the path to the surveys folder
+     */
+    public void setDirectorySurveys(Path path)
+    {
+        mDirectorySurveys = path;
+        Setting.DIRECTORY_SURVEYS.put(path.toString());
+        notifySettingsUpdated();
+    }
+
+    /**
+     * Removes a stored surveys directory setting so that the default path can be used again
+     */
+    public void resetDirectorySurveys()
+    {
+        Setting.DIRECTORY_SURVEYS.remove();
+        mDirectorySurveys = null;
+        notifySettingsUpdated();
+    }
+
+    /**
+     * Default surveys directory
+     */
+    public Path getDefaultSurveysDirectory()
+    {
+        return getDirectoryApplicationRoot().resolve(DIRECTORY_SURVEYS);
     }
 
     /**

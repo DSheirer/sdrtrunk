@@ -208,6 +208,18 @@ public abstract class C4FMSymbolProcessor
     }
 
     /**
+     * Initial sample equalizer gain, as a factor of the nominal gain (see getNominalGainScalar()), applied when the
+     * sample equalizer is configured or reset.  Default is 1.0.  The sync detection score scales with the gain, so a
+     * protocol with a short sync pattern can vary this to acquire under-deviated transmitters, after which the
+     * sync-based gain adjustment converges.
+     * @return initial gain factor, within the minimum and maximum gain factors.
+     */
+    public double getSampleGainInitialFactor()
+    {
+        return 1.0;
+    }
+
+    /**
      * Minimum sample equalizer gain, as a factor of the nominal gain (see getNominalGainScalar()).  Default is 0.9,
      * allowing the gain to float down by 10%.  Protocols whose transmitters vary widely from the nominal deviation (ie
      * YSF wide and narrow deviation modes) can override this to widen the range.
@@ -335,6 +347,15 @@ public abstract class C4FMSymbolProcessor
     protected int getSyncInactivityTimeoutSymbolCount()
     {
         return 0;
+    }
+
+    /**
+     * Indicates if syncInactivityTimeout() repeats every timeout period while no sync is detected, instead of being
+     * invoked once per period of inactivity.  Default is false.
+     */
+    protected boolean isSyncInactivityTimeoutRepeating()
+    {
+        return false;
     }
 
     /**
@@ -482,7 +503,10 @@ public abstract class C4FMSymbolProcessor
 
                     symbolsSinceLastSync++;
 
-                    if(symbolsSinceLastSync == getSyncInactivityTimeoutSymbolCount())
+                    int inactivityTimeout = getSyncInactivityTimeoutSymbolCount();
+
+                    if(inactivityTimeout > 0 && (symbolsSinceLastSync == inactivityTimeout ||
+                            (isSyncInactivityTimeoutRepeating() && symbolsSinceLastSync % inactivityTimeout == 0)))
                     {
                         syncInactivityTimeout();
                     }
@@ -1164,6 +1188,7 @@ public abstract class C4FMSymbolProcessor
         private float mBalance = 0.0f;
         private float mGain = 1.0f;
         private float mGainInitial = 1.0f;
+        private float mGainNominal = 1.0f;
         private float mGainMax = 1.0f;
         private float mGainMin = 1.0f;
         private final boolean mDynamicBalanceTracking;
@@ -1287,7 +1312,8 @@ public abstract class C4FMSymbolProcessor
         public void configure(double samplesPerSymbol)
         {
             double nominalGain = samplesPerSymbol * getNominalGainScalar();
-            mGainInitial = (float)nominalGain;
+            mGainNominal = (float)nominalGain;
+            mGainInitial = (float)(nominalGain * getSampleGainInitialFactor());
             mGain = mGainInitial;
 
             //Allow the gain to float up/down by a fraction of the nominal gain
@@ -1301,6 +1327,7 @@ public abstract class C4FMSymbolProcessor
         public void reset()
         {
             mSynchronized = false;
+            mGainInitial = mGainNominal * (float)getSampleGainInitialFactor();
             mGain = mGainInitial;
         }
 
