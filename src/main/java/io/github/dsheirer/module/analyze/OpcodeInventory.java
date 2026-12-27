@@ -56,6 +56,7 @@ import io.github.dsheirer.module.decode.ysf.message.UnknownFrame;
 import io.github.dsheirer.module.decode.ysf.message.data.GPSPosition;
 import io.github.dsheirer.module.decode.ysf.message.data.YaesuRadioModel;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.ProtectedCSBKMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.header.MBCHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.full.FullLCMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.lc.shorty.ShortLCMessage;
@@ -269,8 +270,10 @@ public class OpcodeInventory
         io.github.dsheirer.module.decode.dmr.message.type.Vendor standard =
             io.github.dsheirer.module.decode.dmr.message.type.Vendor.STANDARD;
 
-        if(message instanceof CSBKMessage csbk && csbk.isValid())
+        if(message instanceof CSBKMessage csbk && csbk.isValid() && !(csbk instanceof ProtectedCSBKMessage))
         {
+            //A protected CSBK reports Opcode.UNKNOWN, so it would otherwise be recorded as an unknown opcode for its
+            //real (raw) opcode value - the TETRA inventory skips encrypted PDUs for the same reason.
             var vendor = csbk.getVendor();
             add(details, csbk instanceof MBCHeader ? "MBC" : "CSBK", vendor == standard, vendor.getLabel(),
                 csbk.getVendorID(), csbk.getOpcodeValue(), name(csbk.getOpcode()));

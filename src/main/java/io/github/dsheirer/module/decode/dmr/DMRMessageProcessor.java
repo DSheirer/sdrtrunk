@@ -33,6 +33,7 @@ import io.github.dsheirer.module.decode.dmr.message.data.DataMessageWithLinkCont
 import io.github.dsheirer.module.decode.dmr.message.data.IDLEMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.ProtectedCSBKMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.CapacityMaxAdvantageModeVoiceChannelUpdate;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.CapacityMaxOpenModeVoiceChannelUpdate;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.ConnectPlusDataChannelGrant;
@@ -135,10 +136,16 @@ public class DMRMessageProcessor implements Listener<IMessage>
             mFLCAssemblerTimeslot2.reset();
         }
 
-        //Detect and correct messages employing an alternate CRC mask pattern (ie RAS) when ignore CRC is disabled
-        if(message instanceof CSBKMessage csbk && !message.isValid())
+        //Detect and correct messages employing an alternate CRC mask pattern (ie RAS) when ignore CRC is disabled.
+        //A protected CSBK reports Opcode.UNKNOWN (value -1), which the mask manager always rejects, so key its
+        //relearning on the raw opcode value instead - otherwise a good protected CSBK on a RAS system is logged as a
+        //CRC error forever.  Other CSBKs keep the opcode-enum value, so a genuinely unknown opcode stays unlearnable
+        //as before.  A protected multi-block CSBK is excluded: its residual covers only the header, so a failed last
+        //block could otherwise be relearned as valid.
+        if(message instanceof CSBKMessage csbk && !message.isValid() &&
+            !(csbk instanceof ProtectedCSBKMessage protectedCsbk && protectedCsbk.isMultiBlock()))
         {
-            int opcode = csbk.getOpcode().getValue();
+            int opcode = csbk instanceof ProtectedCSBKMessage ? csbk.getOpcodeValue() : csbk.getOpcode().getValue();
             int residual = CRCDMR.calculateResidual(csbk.getMessage(), 0, 80);
             csbk.setValid(mCrcMaskManager.isValidCSBK(opcode, residual, csbk.getTimestamp()));
         }

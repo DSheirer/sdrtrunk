@@ -51,6 +51,7 @@ import io.github.dsheirer.module.decode.dmr.event.DMRDecodeEvent;
 import io.github.dsheirer.module.decode.dmr.message.DMRMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.DataMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.CSBKMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.ProtectedCSBKMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.UnknownCSBKMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.hytera.HyteraTrafficChannelTalkerStatus;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.CapacityMaxAdvantageModeVoiceChannelUpdate;
@@ -739,6 +740,16 @@ public class DMRDecoderState extends TimeslotDecoderState
 
     private void processCSBK(CSBKMessage csbk)
     {
+        if(csbk instanceof ProtectedCSBKMessage)
+        {
+            //A protected CSBK can't be parsed, so it must not fall through to the default ACTIVE case below: on a
+            //standard channel that would end an in-progress call and squelch audio until the fade timeout, and
+            //following voice frames can't bring it back.  Leaving the state unchanged keeps the call and lets the
+            //next voice or control burst drive the state.  Only single-block protected CSBKs reach here; a protected
+            //multi-block CSBK is an MBC header and, like every assembled MBC, isn't routed to processCSBK().
+            return;
+        }
+
         switch(csbk.getOpcode())
         {
             case STANDARD_ACKNOWLEDGE_RESPONSE_INBOUND_PAYLOAD:
