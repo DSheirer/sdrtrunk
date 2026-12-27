@@ -232,3 +232,30 @@ p { margin: 0 0 1em; }
   html { scroll-behavior: auto; }
   .btn, .support, .feature { transition: none; }
 }
+
+/* Identify: signal analyzer and survey */
+.proto-data { border-left-color: var(--green); } .proto-data .tag { color: var(--green); }
+.id-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; align-items: center; }
+.id-split + .id-split { margin-top: 72px; }
+.id-split p { color: var(--muted); }
+.id-split-rev { align-items: start; }
+.id-cards { display: grid; gap: 16px; }
+.feature-ai { border-color: rgba(46, 230, 166, .45); background: linear-gradient(160deg, rgba(46, 230, 166, .08), var(--panel) 60%); }
+.mock { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px;
+  box-shadow: 0 30px 60px -35px rgba(34, 211, 238, .45); font-size: 0.92rem; }
+.mock-head { display: flex; justify-content: space-between; font-family: var(--display); font-weight: 600; margin-bottom: 10px; }
+.mock-x { color: var(--muted); }
+.mock-freq { font-family: var(--mono); color: var(--text) !important; margin: 0 0 10px; }
+.mock-freq span { color: var(--muted); font-size: 0.85em; margin-left: 8px; }
+.mock-bar { height: 4px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin-bottom: 14px; }
+.mock-bar i { display: block; height: 100%; width: 100%; background: var(--grad); }
+.mock-best { color: var(--green) !important; font-weight: 600; margin: 0 0 4px; }
+.mock-detail { font-family: var(--mono); font-size: 0.8rem; margin: 0 0 14px; }
+.mock-rows { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px; }
+.mock-rows li { display: grid; grid-template-columns: 1fr 120px; gap: 12px; align-items: center; font-size: 0.85rem; color: var(--muted); }
+.mock-rows b { position: relative; font-family: var(--mono); font-weight: 400; font-size: 0.75rem; text-align: right; padding-right: 2px; color: var(--text); }
+.mock-rows b::before { content: ""; position: absolute; left: 0; top: 50%; height: 6px; transform: translateY(-50%);
+  width: calc(var(--w) * 0.7); max-width: 70%; border-radius: 3px; background: var(--cyan); opacity: .7; }
+.mock-play { display: inline-block; font-weight: 600; font-size: 0.85rem; padding: 6px 14px; border-radius: 8px; background: var(--grad); color: #04210f; }
+.mock figcaption { margin-top: 14px; font-size: 0.78rem; color: var(--muted); opacity: .8; }
+@media (max-width: 1000px) { .id-split { grid-template-columns: 1fr; gap: 32px; } }

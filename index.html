@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>sdrtrunk – Decode trunked radio with a software defined radio</title>
-  <meta name="description" content="sdrtrunk is a free, open source application for Windows, macOS and Linux that decodes, monitors, records and streams P25, DMR, NXDN, TETRA, EDACS, Motorola Type II and other trunked radio systems, plus dPMR and Yaesu System Fusion, using software defined radios.">
+  <meta name="description" content="sdrtrunk is a free, open source application for Windows, macOS and Linux that decodes, monitors, records and streams P25, DMR, NXDN, TETRA, TETRAPOL, EDACS, OpenSky, Motorola Type II and other trunked radio systems, plus dPMR, D-STAR, M17 and Yaesu System Fusion, using software defined radios. It identifies unknown signals and surveys whole bands.">
   <meta name="theme-color" content="#08121d">
   <meta property="og:title" content="sdrtrunk">
-  <meta property="og:description" content="Free, open source trunked radio decoder for software defined radios. P25 Phase 1 &amp; 2, DMR, NXDN, TETRA, EDACS, Motorola Type II, dPMR, Yaesu System Fusion and more on Windows, macOS and Linux.">
+  <meta property="og:description" content="Free, open source trunked radio decoder for software defined radios. P25 Phase 1 &amp; 2, DMR, NXDN, TETRA, TETRAPOL, EDACS, OpenSky, Motorola Type II, dPMR, D-STAR, M17, Yaesu System Fusion and more on Windows, macOS and Linux.">
   <meta property="og:image" content="https://dsheirer.github.io/sdrtrunk/assets/brand/sdrtrunk-social.png">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
@@ -29,6 +29,7 @@
     </a>
     <nav class="nav" aria-label="Main">
       <a href="#features">Features</a>
+      <a href="#identify">Identify</a>
       <a href="#protocols">Protocols</a>
       <a href="#tuners">Tuners</a>
       <a href="#download">Download</a>
@@ -52,7 +53,7 @@
         <h1>Hear every call on your trunked radio system.</h1>
         <p class="lede">sdrtrunk turns an inexpensive software defined radio into a multi-system trunking scanner. It follows
           P25, DMR, NXDN and TETRA calls across the whole system, names who is talking, and lets you listen, record and
-          stream every call.</p>
+          stream every call. Don't know what a signal is? Right-click it, and sdrtrunk tells you.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#download" data-latest-button>
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 011 1v9.59l3.3-3.3a1 1 0 111.4 1.42l-5 5a1 1 0 01-1.4 0l-5-5a1 1 0 111.4-1.42l3.3 3.3V4a1 1 0 011-1zM5 19a1 1 0 100 2h14a1 1 0 100-2H5z"/></svg>
@@ -73,7 +74,7 @@
   <!-- STATS -->
   <section class="stats" aria-label="At a glance">
     <div class="wrap stats-grid">
-      <div><b>15</b><span>primary decoders</span></div>
+      <div><b>22</b><span>primary decoders</span></div>
       <div><b>8</b><span>SDR families</span></div>
       <div><b>8</b><span>streaming services</span></div>
       <div><b>6</b><span>platform builds</span></div>
@@ -146,7 +147,7 @@
         <article class="feature">
           <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg></div>
           <h3>Automatic trunk tracking</h3>
-          <p>Follows calls across P25, DMR, NXDN, TETRA, EDACS, Motorola Type II, MPT-1327 and LTR systems, including simulcast and Phase 2 TDMA. No
+          <p>Follows calls across P25, DMR, NXDN, TETRA, TETRAPOL, EDACS, Motorola Type II, MPT-1327 and LTR systems, including simulcast and Phase 2 TDMA. No
             frequency lists to babysit.</p>
         </article>
         <article class="feature">
@@ -182,7 +183,8 @@
         <article class="feature">
           <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0112 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></svg></div>
           <h3>Map radio locations</h3>
-          <p>Plot GPS positions reported by P25, DMR, Fleetsync and Tait radios on a built-in map.</p>
+          <p>Plot GPS positions from P25, DMR, dPMR, Fleetsync and Tait radios, YSF, D-STAR, M17 and APRS stations, and
+            OpenSky sites on a built-in map.</p>
         </article>
         <article class="feature">
           <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 9a4 4 0 010 6M18.5 6a8 8 0 010 12"/></svg></div>
@@ -233,8 +235,83 @@
     </div>
   </section>
 
+  <!-- IDENTIFY -->
+  <section class="section" id="identify">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">Signal analyzer &amp; survey</p>
+        <h2>Find out what's on the air</h2>
+        <p>You don't have to know the protocol before you start. sdrtrunk can identify a signal for you, or sweep a
+          whole band and identify everything it hears.</p>
+      </header>
+
+      <div class="id-split">
+        <div>
+          <h3>Right-click any signal to identify it</h3>
+          <p>The signal analyzer runs every decoder in sdrtrunk on the signal at the same time, and scores each one by the
+            valid messages it decodes. You get the protocol, the system details it found and measurements of the signal.
+            When it's sure, <b>Play now</b> adds the channel to your playlist and starts decoding.</p>
+          <ul class="ticks">
+            <li>System details: WACN, system, site and NAC, color code, RAN, TETRA network codes and more</li>
+            <li>Control, voice or data channel, and the radio vendor</li>
+            <li>Symbol rate, FSK or PSK, TDMA bursts, bandwidth and SNR for anything it can't decode</li>
+            <li>Recognizes iDEN, AIS, ACARS, AX.25, marine DSC, NOAA SAME, railroad EOT/HOT and modem tones, so
+              you can stop chasing them</li>
+          </ul>
+          <p class="section-foot"><a href="https://github.com/DSheirer/sdrtrunk/wiki/Signal-Analyzer">Read about the signal analyzer →</a></p>
+        </div>
+        <figure class="mock" aria-label="Illustration of a signal analysis result">
+          <div class="mock-head"><span>Signal Analysis</span><span class="mock-x" aria-hidden="true">×</span></div>
+          <p class="mock-freq">851.0125 MHz <span>12.1 kHz · SNR 24 dB</span></p>
+          <div class="mock-bar"><i></i></div>
+          <p class="mock-best">Identified: P25 Phase 1 C4FM</p>
+          <p class="mock-detail">WACN 92C15 · System 3A1 · Site 7 · NAC 3A3<br>Control channel · Motorola</p>
+          <ul class="mock-rows">
+            <li><span>P25 Phase 1 C4FM</span><b style="--w:99%">0.99</b></li>
+            <li><span>P25 Phase 1 LSM</span><b style="--w:42%">0.42</b></li>
+            <li><span>DMR</span><b style="--w:3%">0.03</b></li>
+          </ul>
+          <span class="mock-play">Play now</span>
+          <figcaption>Illustration of the analysis panel</figcaption>
+        </figure>
+      </div>
+
+      <div class="id-split id-split-rev">
+        <div class="survey-card">
+          <h3>Survey a band, or a whole recording</h3>
+          <p>The Survey tab takes a tuner, steps it across the frequency ranges you choose, and identifies every
+            signal it finds, including traffic channels as they key up. Run it now, for a set time, or on a schedule,
+            or point it at your baseband recordings.</p>
+          <ul class="ticks">
+            <li>Every signal with its protocol, channel type, system, activity and peak SNR</li>
+            <li>A summary that groups channels by system and site</li>
+            <li>Compare what's on the air with the Radio Reference listings near you</li>
+            <li>Turn the results into a ready-made playlist in one click</li>
+          </ul>
+          <p class="section-foot"><a href="https://github.com/DSheirer/sdrtrunk/wiki/Survey">Read about surveys →</a></p>
+        </div>
+        <div class="id-cards">
+          <article class="feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg></div>
+            <h3>Second opinions: re-evaluate</h3>
+            <p>A survey listens to many signals at once, often in short bursts, so it sometimes gets one wrong. Select
+              the signal and click <b>Re-evaluate</b>: sdrtrunk takes 30 seconds of that signal alone from the
+              recording and analyzes it again for a better answer. On a live survey, run <b>Analyze Signal</b> on it.</p>
+          </article>
+          <article class="feature feature-ai">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg></div>
+            <h3>Ask an AI about the unknowns</h3>
+            <p>Still a mystery? Right-click the signal and choose <b>Extract Baseband Channel</b>. sdrtrunk saves it as
+              a 50 kHz I/Q recording that you can share with an AI assistant such as Claude or Codex, to work out its
+              modulation, framing and likely protocol.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- PROTOCOLS -->
-  <section class="section" id="protocols">
+  <section class="section section-alt" id="protocols">
     <div class="wrap">
       <header class="section-head">
         <p class="eyebrow">Radio protocols</p>
@@ -254,6 +331,11 @@
           <h3>APCO-25 Phase 2</h3>
           <p>TDMA traffic channels followed from a Phase 1 or Phase 2 control channel.</p>
         </article>
+        <article class="proto proto-data">
+          <span class="tag">Data · trunked</span>
+          <h3>APCO-25 HVD</h3>
+          <p>Harris high velocity data channels, followed from the control channel: radio IDs, data calls and IP packets.</p>
+        </article>
         <article class="proto proto-digital">
           <span class="tag">Digital voice · trunked &amp; conventional</span>
           <h3>DMR</h3>
@@ -271,8 +353,18 @@
         </article>
         <article class="proto proto-digital">
           <span class="tag">Digital voice · trunked</span>
-          <h3>EDACS Extended Addressing</h3>
-          <p>EDACS EA control channels with automatic call following and ProVoice digital voice.</p>
+          <h3>TETRAPOL</h3>
+          <p>Control and traffic channels with automatic call following. Voice is experimental.</p>
+        </article>
+        <article class="proto proto-digital">
+          <span class="tag">Digital voice · trunked</span>
+          <h3>EDACS</h3>
+          <p>Standard, Networked and Extended Addressing, wideband and narrowband, with analog and ProVoice calls followed.</p>
+        </article>
+        <article class="proto proto-digital">
+          <span class="tag">Digital voice · trunked</span>
+          <h3>OpenSky</h3>
+          <p>L3Harris four-slot TDMA: site broadcasts, registrations, calls and AMBE+2 voice.</p>
         </article>
         <article class="proto proto-digital">
           <span class="tag">Digital voice · conventional</span>
@@ -284,10 +376,20 @@
           <h3>Yaesu System Fusion</h3>
           <p>YSF repeaters and simplex: DN and VW voice, callsigns, DG-ID and GPS positions on the map.</p>
         </article>
+        <article class="proto proto-digital">
+          <span class="tag">Digital voice · amateur</span>
+          <h3>D-STAR</h3>
+          <p>DV repeaters and simplex: voice, callsigns, text messages and GPS positions.</p>
+        </article>
+        <article class="proto proto-digital">
+          <span class="tag">Digital voice · amateur</span>
+          <h3>M17</h3>
+          <p>Open Codec 2 voice, built in with no extra library, plus callsigns, text and GPS positions.</p>
+        </article>
         <article class="proto proto-trunk">
           <span class="tag">Analog trunking</span>
           <h3>Motorola Type II</h3>
-          <p>SmartNet and SmartZone control channels with automatic following of analog voice calls.</p>
+          <p>SmartNet and SmartZone control channels with automatic following of analog and P25 digital voice calls.</p>
         </article>
         <article class="proto proto-trunk">
           <span class="tag">Analog trunking</span>
@@ -314,23 +416,33 @@
           <h3>AM</h3>
           <p>AM with squelch, for aviation and other AM voice channels.</p>
         </article>
+        <article class="proto proto-data">
+          <span class="tag">Data</span>
+          <h3>APRS</h3>
+          <p>1200 baud amateur packet: positions, weather, telemetry and messages on the map.</p>
+        </article>
+        <article class="proto proto-data">
+          <span class="tag">Data</span>
+          <h3>DGPS</h3>
+          <p>Trimble CMR differential GPS reference stations: station, position and corrections.</p>
+        </article>
       </div>
 
       <h3 class="sub-head">Plus data decoders alongside NBFM channels</h3>
       <ul class="chips">
-        <li>CTCSS</li><li>DCS</li><li>Fleetsync II</li><li>MDC-1200</li><li>Tait 1200 GPS</li><li>LoJack LJ1200</li><li>POCSAG &amp; FLEX pagers</li><li>Morse code (CW) station ID</li>
+        <li>4FSK 9600 bursts</li><li>CTCSS</li><li>DCS</li><li>Fleetsync II</li><li>MDC-1200</li><li>Tait 1200 GPS</li><li>LoJack LJ1200</li><li>POCSAG &amp; FLEX pagers</li><li>Morse code (CW) station ID</li>
       </ul>
       <p class="section-foot"><a href="https://github.com/DSheirer/sdrtrunk/wiki/How-To-Guides#data-decoders">Set up the pager and Morse code ID decoders →</a></p>
 
-      <p class="note">Digital voice (P25, DMR, NXDN, TETRA, EDACS ProVoice, dPMR and YSF) uses the JMBE audio library, which sdrtrunk
-        can build for you the first time you need it. TETRA voice needs JMBE version 3.1 or later, and EDACS ProVoice
-        needs version 3.0 or later. Encrypted calls can't be decoded. Protocol names are used for identification
+      <p class="note">Digital voice uses the JMBE audio library, which sdrtrunk can build for you the first time you
+        need it, and tells you when an update is available. JMBE 3.3 or later supports every decoder. M17 needs no
+        library at all. Encrypted calls can't be decoded. Protocol names are used for identification
         only, and trademarks belong to their owners.</p>
     </div>
   </section>
 
   <!-- TUNERS -->
-  <section class="section section-alt" id="tuners">
+  <section class="section" id="tuners">
     <div class="wrap">
       <header class="section-head">
         <p class="eyebrow">Supported hardware</p>
@@ -382,7 +494,7 @@
         </article>
         <article class="tuner tuner-soft">
           <h3>Network &amp; recordings</h3>
-          <p class="models">Remote rtl_tcp servers, plus sdrtrunk .wav and SDR# .iq baseband recordings</p>
+          <p class="models">Remote rtl_tcp servers, plus sdrtrunk .wav, SDR# .iq and raw .cs16, .cu8, .cs8 and .cf32 I/Q recordings</p>
           <p class="spec"><span>No hardware needed</span></p>
         </article>
       </div>
@@ -391,7 +503,7 @@
   </section>
 
   <!-- DOWNLOAD -->
-  <section class="section" id="download">
+  <section class="section section-alt" id="download">
     <div class="wrap">
       <header class="section-head">
         <p class="eyebrow">Download</p>
@@ -470,7 +582,7 @@
   </section>
 
   <!-- SUPPORT -->
-  <section class="section section-alt" id="support">
+  <section class="section" id="support">
     <div class="wrap">
       <header class="section-head">
         <p class="eyebrow">Community &amp; support</p>
