@@ -92,6 +92,14 @@ public class Packet extends M17Message
         return mLinkSetup;
     }
 
+    /**
+     * Protocol identifier value of the packet, as transmitted
+     */
+    public int getProtocolIdentifier()
+    {
+        return mProtocolIdentifier;
+    }
+
     public PacketProtocol getPacketProtocol()
     {
         return PacketProtocol.fromValue(mProtocolIdentifier);

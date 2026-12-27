@@ -215,7 +215,8 @@ public class EDACSCandidate extends BasebandCandidate
         List<String> lines = details.getDetails();
         return new CandidateResult(flavor.getName(), result.group(), getScore(), best.mPlausible,
             mMessageCount - best.mPlausible, lines.isEmpty() ? null :
-            lines.stream().collect(Collectors.joining(" \u00B7 ")), result.status(), details.getDetailValues());
+            lines.stream().collect(Collectors.joining(" \u00B7 ")), result.status(), details.getDetailValues(),
+            best.mDetails.getOpcodes());
     }
 
     /**
@@ -252,6 +253,7 @@ public class EDACSCandidate extends BasebandCandidate
         private void receive(CorrectedBinaryMessage frame, long timestamp)
         {
             EDACSControlMessage message = EDACSMessageFactory.create(frame, mAddressing, mEsk, timestamp);
+            OpcodeInventory.edacs(message, mDetails);
 
             if(!isPlausible(message))
             {

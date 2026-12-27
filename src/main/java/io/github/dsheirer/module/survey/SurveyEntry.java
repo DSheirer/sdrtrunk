@@ -21,6 +21,7 @@ package io.github.dsheirer.module.survey;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.github.dsheirer.module.analyze.OpcodeCount;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,6 +56,8 @@ public class SurveyEntry
     private int mMissedAnalyses;
     private long mLastAnalyzed;
     private List<SurveyRecording> mRecordings = new ArrayList<>();
+    private List<OpcodeCount> mOpcodes = new ArrayList<>();
+    private boolean mOpcodeInventory;
 
     public SurveyEntry()
     {
@@ -87,6 +90,8 @@ public class SurveyEntry
         mMissedAnalyses = other.mMissedAnalyses;
         mLastAnalyzed = other.mLastAnalyzed;
         mRecordings = new ArrayList<>(other.mRecordings);
+        mOpcodes = new ArrayList<>(other.mOpcodes);
+        mOpcodeInventory = other.mOpcodeInventory;
     }
 
     /**
@@ -390,6 +395,33 @@ public class SurveyEntry
     /**
      * Details as one line, e.g. "WACN BEE00 · System 1A2 · Site 3"
      */
+    /**
+     * Opcode inventory: counts of the vendor-specific opcodes, and the standard opcodes that the decoder doesn't
+     * recognize, in the signal's valid messages, largest count first.  Empty unless the survey takes an inventory.
+     */
+    public List<OpcodeCount> getOpcodes()
+    {
+        return mOpcodes;
+    }
+
+    public void setOpcodes(List<OpcodeCount> opcodes)
+    {
+        mOpcodes = opcodes != null ? new ArrayList<>(opcodes) : new ArrayList<>();
+    }
+
+    /**
+     * Indicates if an analysis took the signal's opcode inventory, so that no opcode counts means none were seen
+     */
+    public boolean isOpcodeInventory()
+    {
+        return mOpcodeInventory;
+    }
+
+    public void setOpcodeInventory(boolean opcodeInventory)
+    {
+        mOpcodeInventory = opcodeInventory;
+    }
+
     @JsonIgnore
     public String getDetailsText()
     {

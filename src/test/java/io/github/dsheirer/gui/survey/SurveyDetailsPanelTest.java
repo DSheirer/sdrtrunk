@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.survey;
 
+import io.github.dsheirer.module.analyze.OpcodeCount;
 import io.github.dsheirer.module.survey.SurveyEntry;
 import io.github.dsheirer.module.survey.SurveyRecording;
 import java.util.LinkedHashMap;
@@ -81,6 +82,8 @@ public class SurveyDetailsPanelTest
         entry.setHeuristics(List.of("Symbol rate 4800"));
         entry.setRecordings(List.of(new SurveyRecording(SurveyRecording.Type.values()[0], "signals/851.wav",
             1_700_000_100_000L, 10_000, 1000)));
+        entry.setOpcodes(List.of(new OpcodeCount("LC", "MOTOROLA", 0x90, 0x05, OpcodeCount.UNKNOWN, 8),
+            new OpcodeCount("LC", "MOTOROLA", 0x90, 0x17, "MOTOROLA_TALKER_ALIAS_DATA_BLOCK", 14)));
 
         CompletableFuture<String> copied = new CompletableFuture<>();
 
@@ -103,9 +106,43 @@ public class SurveyDetailsPanelTest
             "  Confidence: 90%", "  Channel Type: Control", "  Vendors: Motorola", "  Peak SNR: 23.4 dB",
             "  Bandwidth: 12.5 kHz", "  First Seen: ", "  Last Seen: ", "  Dwells: 5", "Details", "  WACN: BEE00",
             "Signaling", "  \u2022 NAC 293", "Heuristics", "  \u2022 Symbol rate 4800", "Recordings",
-            "  signals/851.wav"))
+            "  signals/851.wav", "Opcode Inventory", "  Vendor\tOpcode\tName\tCount",
+            "  MOTOROLA (90)\tLC 05\tUnknown\t8", "  MOTOROLA (90)\tLC 17\tMOTOROLA TALKER ALIAS DATA BLOCK\t14"))
         {
             assertTrue(text.contains(expected), "Missing [" + expected + "] in:\n" + text);
         }
+    }
+
+    /**
+     * Test: a signal whose inventory saw no opcodes shows the empty table; a signal without an inventory doesn't
+     */
+    @Test
+    public void emptyInventoryShowsAnEmptyTable() throws Exception
+    {
+        SurveyEntry inventoried = new SurveyEntry();
+        inventoried.setFrequency(851_012_500);
+        inventoried.setOpcodeInventory(true);
+        SurveyEntry plain = new SurveyEntry();
+        plain.setFrequency(851_012_500);
+        CompletableFuture<List<String>> copied = new CompletableFuture<>();
+
+        Platform.runLater(() -> {
+            try
+            {
+                SurveyDetailsPanel panel = new SurveyDetailsPanel(new SurveyReferenceSupport(null, () -> {}), "");
+                panel.show(inventoried);
+                String first = panel.getCopyText();
+                panel.show(plain);
+                copied.complete(List.of(first, panel.getCopyText()));
+            }
+            catch(Throwable t)
+            {
+                copied.completeExceptionally(t);
+            }
+        });
+
+        List<String> texts = copied.get(10, TimeUnit.SECONDS);
+        assertTrue(texts.get(0).contains("Opcode Inventory\n  Vendor\tOpcode\tName\tCount"), texts.get(0));
+        assertTrue(!texts.get(1).contains("Opcode Inventory"), texts.get(1));
     }
 }

@@ -24,6 +24,7 @@ import io.github.dsheirer.module.analyze.AnalysisState;
 import io.github.dsheirer.module.analyze.CandidateGroup;
 import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.HeuristicResult;
+import io.github.dsheirer.module.analyze.OpcodeCount;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -697,5 +698,37 @@ public class SurveyModelTest
         assertEquals("TETRA", entry.getProtocol());
         //The unsaved change went along with the revision: the model is saved whole
         assertEquals("Not saved", entry.getVendors());
+    }
+
+    /**
+     * Test: the opcode inventory and its option are saved with the survey and read back; merged rows add their counts
+     */
+    @Test
+    void opcodeInventoryIsSavedAndMerged() throws Exception
+    {
+        SurveyConfiguration configuration = new SurveyConfiguration();
+        configuration.setSource(SurveyConfiguration.Source.RECORDING);
+        configuration.setOpcodeInventory(true);
+        assertTrue(configuration.isTakingOpcodeInventory());
+        SurveyModel model = SurveyModel.create(mFolder.resolve("inventory"), configuration);
+        OpcodeCount count = new OpcodeCount("CSBK", "MOTOROLA CAP+", 16, 0x3E, OpcodeCount.UNKNOWN, 12);
+        SurveyModel.Tracked tracked = model.addSignal(452_100_000, 12_000, 1000,
+            entry -> entry.setOpcodes(List.of(count)));
+        model.save();
+
+        SurveyModel saved = SurveyModel.open(model.getFolder());
+        assertTrue(saved.getResults().getConfiguration().isOpcodeInventory());
+        assertEquals(List.of(count), saved.getEntry(tracked.id()).getOpcodes());
+
+        SurveyEntry kept = new SurveyEntry();
+        kept.setOpcodes(List.of(count));
+        SurveyEntry other = new SurveyEntry();
+        other.setOpcodes(List.of(count.withCount(3)));
+        SurveyModel.merge(kept, other);
+        assertEquals(15, kept.getOpcodes().get(0).count());
+
+        //A live survey doesn't take an inventory
+        configuration.setSource(SurveyConfiguration.Source.LIVE);
+        assertFalse(configuration.isTakingOpcodeInventory());
     }
 }

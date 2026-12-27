@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.survey;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.ArrayList;
@@ -65,6 +66,7 @@ public class SurveyConfiguration
     private int mMaxVoiceChannels = DEFAULT_MAX_VOICE_CHANNELS;
     private int mMaxDiskMB = DEFAULT_MAX_DISK_MB;
     private boolean mAutoGain = true;
+    private boolean mOpcodeInventory;
 
     public SurveyConfiguration()
     {
@@ -411,6 +413,30 @@ public class SurveyConfiguration
     public void setAutoGain(boolean autoGain)
     {
         mAutoGain = autoGain;
+    }
+
+    /**
+     * Indicates if a recording or folder survey takes an inventory of the vendor-specific opcodes, and the standard
+     * opcodes that the decoder doesn't recognize, in each signal's valid messages.  Defaults to false.
+     */
+    public boolean isOpcodeInventory()
+    {
+        return mOpcodeInventory;
+    }
+
+    public void setOpcodeInventory(boolean opcodeInventory)
+    {
+        mOpcodeInventory = opcodeInventory;
+    }
+
+    /**
+     * Indicates if this survey takes an opcode inventory: it's enabled and the survey replays a recording or a folder
+     * of recordings
+     */
+    @JsonIgnore
+    public boolean isTakingOpcodeInventory()
+    {
+        return mOpcodeInventory && getSource() != Source.LIVE;
     }
 
     /**

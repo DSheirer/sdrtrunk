@@ -322,6 +322,6 @@ public abstract class ProtocolCandidate
         java.util.List<String> details = mDetails.getDetails();
         return new CandidateResult(mName, mGroup, getScore(), mValidMessages, mInvalidMessages,
             details.isEmpty() ? null : String.join(" \u00B7 ", details), mStatus,
-            java.util.Collections.unmodifiableMap(mDetails.getDetailValues()));
+            java.util.Collections.unmodifiableMap(mDetails.getDetailValues()), mDetails.getOpcodes());
     }
 }

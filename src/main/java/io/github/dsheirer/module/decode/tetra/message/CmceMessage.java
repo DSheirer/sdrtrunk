@@ -58,7 +58,7 @@ public abstract class CmceMessage extends TetraLayer3Message
     }
 
     @Override
-    protected String getElementName(int identifier)
+    public String getElementName(int identifier)
     {
         return switch(identifier)
         {

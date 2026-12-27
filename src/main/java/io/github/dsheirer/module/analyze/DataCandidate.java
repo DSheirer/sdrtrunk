@@ -250,7 +250,8 @@ public class DataCandidate extends ProtocolCandidate
     {
         CandidateResult result = super.getResult();
         return mAprs ? new CandidateResult(APRS, result.group(), result.score(), result.validMessages(),
-            result.invalidMessages(), result.details(), result.status()) : result;
+            result.invalidMessages(), result.details(), result.status(), java.util.Map.of(), result.opcodes()) :
+            result;
     }
 
     /**

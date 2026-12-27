@@ -167,8 +167,10 @@ public final class CandidateFactory
         candidates.add(new BasebandCandidate("NXDN Type-D", 20,
             () -> new NXDNDecoder(new DecodeConfigNXDN(TransmissionMode.TYPE_D)),
             CandidateFactory::extractNXDN));
-        candidates.add(new BasebandCandidate("dPMR", 20, () -> new DPMRDecoder(new DecodeConfigDPMR()), null));
-        candidates.add(new BasebandCandidate("YSF", 20, () -> new YSFDecoder(new DecodeConfigYSF()), null));
+        candidates.add(new BasebandCandidate("dPMR", 20, () -> new DPMRDecoder(new DecodeConfigDPMR()),
+            OpcodeInventory::dpmr));
+        candidates.add(new BasebandCandidate("YSF", 20, () -> new YSFDecoder(new DecodeConfigYSF()),
+            OpcodeInventory::ysf));
         candidates.add(new BasebandCandidate("M17", 20, () -> new M17Decoder(new DecodeConfigM17()),
             CandidateFactory::extractM17));
         candidates.add(new BasebandCandidate("TETRA", 20, () -> new TetraDecoder(tetraConfig(TetraMode.TMO)),
@@ -356,6 +358,8 @@ public final class CandidateFactory
      */
     private static void extractDMR(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.dmr(message, details);
+
         if(message instanceof DataMessage dataMessage && dataMessage.getSlotType() != null)
         {
             //Digital color code
@@ -414,6 +418,8 @@ public final class CandidateFactory
      */
     private static void extractP25Phase2(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.p25Phase2(message, details);
+
         if(message instanceof MacMessage mac && mac.isValid())
         {
             details.add(ProtocolDetails.CHANNEL_TYPE, "Traffic");
@@ -430,6 +436,8 @@ public final class CandidateFactory
      */
     private static void extractNXDN(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.nxdn(message, details);
+
         if(message instanceof NXDNMessage nxdn && nxdn.getLICH() != null)
         {
             RFChannel channel = nxdn.getLICH().getRFChannel();
@@ -468,6 +476,8 @@ public final class CandidateFactory
      */
     private static void extractP25Phase1(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.p25Phase1(message, details);
+
         if(message instanceof P25P1Message p25 && p25.getNAC() != null)
         {
             details.add("NAC", p25.getNAC().toString());
@@ -532,6 +542,8 @@ public final class CandidateFactory
      */
     private static void extractLTRNet(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.ltrNet(message, details);
+
         int lcn = 0;
 
         if(message instanceof LtrNetMessage ltrNet && ltrNet.isValid())
@@ -562,6 +574,8 @@ public final class CandidateFactory
      */
     private static void extractMotorolaTypeII(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.motorolaTypeII(message, details);
+
         if(!(message instanceof MotorolaTypeIIMessage moto) || !moto.isValid())
         {
             return;
@@ -587,6 +601,8 @@ public final class CandidateFactory
      */
     private static void extractM17(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.m17(message, details);
+
         if(message instanceof LinkSetup linkSetup && linkSetup.isValid())
         {
             details.add(ProtocolDetails.CHANNEL_TYPE, linkSetup.isVoice() ? "Voice" : "Data");
@@ -601,6 +617,8 @@ public final class CandidateFactory
      */
     private static void extractTetra(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.tetra(message, details);
+
         if(message instanceof MacSync sync && sync.getMleSync() != null)
         {
             details.add(TETRA_MCC, String.valueOf(sync.getMleSync().getMcc()));
@@ -652,6 +670,8 @@ public final class CandidateFactory
      */
     private static void extractMPT1327(IMessage message, ProtocolDetails details)
     {
+        OpcodeInventory.mpt1327(message, details);
+
         if(message instanceof MPT1327Message mpt && mpt.isValid() && mpt.hasSystemID())
         {
             details.add("System", mpt.getSiteID());
