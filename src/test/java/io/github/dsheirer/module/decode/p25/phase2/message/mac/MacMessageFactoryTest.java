@@ -25,6 +25,7 @@ import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRelease;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnknownMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
@@ -149,5 +150,25 @@ public class MacMessageFactoryTest
             assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
         APCO25Talkgroup supergroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
         assertEquals(300, supergroup.getValue());
+    }
+
+    @Test
+    public void unknownPartition3OpcodeConsumesTheRestOfThePdu()
+    {
+        //Opcode 0xE3 (B1/B2 = %11) isn't an outbound message, so its length is unknown.  The MAC release octets that
+        //follow are part of the unknown message and must not be parsed as a second structure.
+        List<MacMessage> messages = decode(new int[]{0xE3});
+        assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
+        assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
+        assertEquals(MacOpcode.PHASE1_EXTENDED_PARTITION_3_UNKNOWN_OPCODE, messages.get(0).getMacStructure().getOpcode());
+    }
+
+    @Test
+    public void unknownPartition1OpcodeConsumesTheRestOfThePdu()
+    {
+        //Opcode 0x7F (B1/B2 = %01) is unlisted - same handling as an unknown partition 3 opcode.
+        List<MacMessage> messages = decode(new int[]{0x7F});
+        assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
+        assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
     }
 }
