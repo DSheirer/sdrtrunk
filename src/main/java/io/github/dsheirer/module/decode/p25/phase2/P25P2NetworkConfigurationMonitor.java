@@ -23,6 +23,7 @@ import io.github.dsheirer.channel.IBandChannelDescriptor;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1NetworkConfigurationMonitor;
+import io.github.dsheirer.module.decode.p25.identifier.channel.APCO25Channel;
 import io.github.dsheirer.module.decode.p25.phase1.message.IFrequencyBand;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastExplicit;
@@ -41,7 +42,9 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.SNDCPDa
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.SecondaryControlChannelBroadcastExplicit;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.SecondaryControlChannelBroadcastImplicit;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.SystemServiceBroadcast;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisHVDChannelAnnouncement;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -73,6 +76,9 @@ public class P25P2NetworkConfigurationMonitor
 
     //SNDCP Data Channel
     private SNDCPDataChannelAnnouncement mSNDCPDataChannelAnnouncement;
+
+    //Announced L3Harris High Volume Data (HVD) channels
+    private List<APCO25Channel> mHVDChannels = List.of();
 
     //Current Site Services
     private SystemServiceBroadcast mSystemServiceBroadcast;
@@ -178,6 +184,12 @@ public class P25P2NetworkConfigurationMonitor
                     mSNDCPDataChannelAnnouncement = s.isAutonomousAccess() ? s : null;
                 }
                 break;
+            case L3HARRIS_81_HVD_CHANNEL_ANNOUNCEMENT:
+                if(mac instanceof L3HarrisHVDChannelAnnouncement hvd)
+                {
+                    mHVDChannels = hvd.getHVDChannels();
+                }
+                break;
             case PHASE1_E9_SECONDARY_CONTROL_CHANNEL_BROADCAST_EXPLICIT:
                 if(mac instanceof SecondaryControlChannelBroadcastExplicit sccbe)
                 {
@@ -228,6 +240,7 @@ public class P25P2NetworkConfigurationMonitor
         mRFSSStatusBroadcastExplicit = null;
         mSecondaryControlChannels.clear();
         mSystemServiceBroadcast = null;
+        mHVDChannels = List.of();
         mNeighborSitesAbbreviated.clear();
         mNeighborSitesExtended.clear();
     }
@@ -288,7 +301,8 @@ public class P25P2NetworkConfigurationMonitor
             summary.field("Supported Services", mSystemServiceBroadcast.getSupportedServices());
         }
 
-        if(primary != null || mSNDCPDataChannelAnnouncement != null || !mSecondaryControlChannels.isEmpty())
+        if(primary != null || mSNDCPDataChannelAnnouncement != null || !mSecondaryControlChannels.isEmpty() ||
+            !mHVDChannels.isEmpty())
         {
             ActivitySummary.Table channels = summary.table("Channel Type", "Channel", "Downlink", "Uplink");
             channelRow(channels, "Primary Control", primary);
@@ -301,6 +315,11 @@ public class P25P2NetworkConfigurationMonitor
             if(mSNDCPDataChannelAnnouncement != null)
             {
                 channelRow(channels, "Data", mSNDCPDataChannelAnnouncement.getChannel());
+            }
+
+            for(APCO25Channel channel: mHVDChannels)
+            {
+                channelRow(channels, "HVD Data (Announced)", channel);
             }
         }
 

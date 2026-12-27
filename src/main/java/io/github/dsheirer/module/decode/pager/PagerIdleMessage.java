@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.pager;
 
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.Message;
+import io.github.dsheirer.module.decode.pager.flex.FlexMode;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.Collections;
 import java.util.List;
@@ -40,6 +41,7 @@ public class PagerIdleMessage extends Message
     private final int mBitRate;
     private final boolean mAfsk;
     private final String mDetails;
+    private final FlexMode mFlexMode;
 
     /**
      * Constructs an instance
@@ -51,11 +53,29 @@ public class PagerIdleMessage extends Message
      */
     public PagerIdleMessage(long timestamp, Protocol protocol, int bitRate, boolean afsk, String details)
     {
+        this(timestamp, protocol, bitRate, afsk, details, null);
+    }
+
+    /** Retain the sync mode so consumers can distinguish both 3200 bps variants on idle frames. */
+    public PagerIdleMessage(long timestamp, FlexMode mode, int cycle, int frame)
+    {
+        this(timestamp, Protocol.FLEX, mode.getBitRate(), false,
+            "MODE:" + mode + " CYCLE:" + cycle + " FRAME:" + frame, mode);
+    }
+
+    private PagerIdleMessage(long timestamp, Protocol protocol, int bitRate, boolean afsk, String details, FlexMode mode)
+    {
         super(timestamp);
+        mFlexMode = mode;
         mProtocol = protocol;
         mBitRate = bitRate;
         mAfsk = afsk;
         mDetails = details;
+    }
+
+    public FlexMode getFlexMode()
+    {
+        return mFlexMode;
     }
 
     @Override

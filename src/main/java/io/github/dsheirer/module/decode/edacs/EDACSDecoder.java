@@ -19,22 +19,39 @@
 
 package io.github.dsheirer.module.decode.edacs;
 
-import io.github.dsheirer.module.decode.edacs.message.ea.EDACSExtendedAddressingMessage;
+import io.github.dsheirer.module.decode.edacs.message.EDACSControlMessage;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 
 /**
- * EDACS Extended Addressing (EA) wideband (9600 baud) control channel decoder.
+ * EDACS control channel decoder, for Standard, Networked and Extended Addressing (EA) systems, wideband (9600 baud) or
+ * narrowband (4800 baud).  Narrowband is decoded with the framing and messages of wideband at half the symbol rate, which
+ * has not been tested on a live system.
  */
 public class EDACSDecoder extends AbstractEDACSDecoder
 {
     private final EDACSMessageFramer mMessageFramer;
 
     /**
-     * Constructs an instance
+     * Constructs an instance for an Extended Addressing wideband control channel
      * @param esk true if the control channel uses EDACS Security Key (ESK)
      */
     public EDACSDecoder(boolean esk)
     {
-        mMessageFramer = new EDACSMessageFramer(esk);
+        this(Addressing.EXTENDED, SignalRate.WIDEBAND, esk);
+    }
+
+    /**
+     * Constructs an instance
+     * @param addressing of the system
+     * @param signalRate of the control channel
+     * @param esk true if the control channel uses EDACS Security Key (ESK)
+     */
+    public EDACSDecoder(Addressing addressing, SignalRate signalRate, boolean esk)
+    {
+        super(signalRate);
+        mMessageFramer = new EDACSMessageFramer(addressing, esk);
+        mMessageFramer.setTimestampSupplier(this::getTimestamp);
     }
 
     @Override
@@ -46,7 +63,7 @@ public class EDACSDecoder extends AbstractEDACSDecoder
     @Override
     protected void processSymbol(float symbol)
     {
-        EDACSExtendedAddressingMessage message = mMessageFramer.process(symbol);
+        EDACSControlMessage message = mMessageFramer.process(symbol);
 
         if(message != null)
         {

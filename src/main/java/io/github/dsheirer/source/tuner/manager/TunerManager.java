@@ -66,7 +66,7 @@ import org.slf4j.LoggerFactory;
  * manager also supports hot-plug detection and black-listing of discovered tuners so that they can be used with other
  * software applications.
  */
-public class TunerManager implements IDiscoveredTunerStatusListener
+public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSourceProvider
 {
     private static final Logger mLog = LoggerFactory.getLogger(TunerManager.class);
     private final Settings mSettings;
@@ -580,6 +580,7 @@ public class TunerManager implements IDiscoveredTunerStatusListener
      * @return a configured source or null if there aren't any tuners that can provide the source.
      * @throws SourceException if there is an issue.
      */
+    @Override
     public Source getSource(SourceConfiguration config, ChannelSpecification channelSpecification,
                             String threadName) throws SourceException
     {
@@ -646,7 +647,8 @@ public class TunerManager implements IDiscoveredTunerStatusListener
             {
                 discoveredTuner = getDiscoveredTuner(preferredTuner);
 
-                if(discoveredTuner != null)
+                //A reserved tuner (e.g. a survey) controls its own frequency and channels
+                if(discoveredTuner != null && discoveredTuner.hasTuner() && !discoveredTuner.getTuner().isReserved())
                 {
                     try
                     {
@@ -679,7 +681,7 @@ public class TunerManager implements IDiscoveredTunerStatusListener
             {
                 discoveredTuner = it.next();
 
-                if(discoveredTuner.hasTuner())
+                if(discoveredTuner.hasTuner() && !discoveredTuner.getTuner().isReserved())
                 {
                     try
                     {

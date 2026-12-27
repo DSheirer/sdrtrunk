@@ -34,6 +34,9 @@ import io.github.dsheirer.util.ThreadPool;
 import java.text.DecimalFormat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
@@ -68,7 +71,11 @@ public class SignalAnalysisLayer extends SpectralDisplayLayer
     private final ChangeListener<SpectralDisplayTheme> mThemeListener = (ob, ov, nv) -> mPanel.setTheme(nv);
     private Supplier<Tuner> mTunerSupplier;
     private RadioReferencePlaylistActions mPlaylistActions;
-    private LiveSignalAnalysis mAnalysis;
+    private boolean mAllowReservedTuner;
+    private BiConsumer<Tuner,Long> mStartListener;
+    //Read on other threads by stopOn()
+    private volatile LiveSignalAnalysis mAnalysis;
+    private volatile Tuner mAnalysisTuner;
     private AnalysisSnapshot mSnapshot;
     private long mFrequency;
     private long mGeneration;
@@ -100,6 +107,74 @@ public class SignalAnalysisLayer extends SpectralDisplayLayer
     public void setTunerSupplier(Supplier<Tuner> tunerSupplier)
     {
         mTunerSupplier = tunerSupplier;
+    }
+
+    /**
+     * Allows analyzing a reserved tuner, for a display of the reservation holder, e.g. the survey's own display.  The
+     * holder must call stopOn() before it retunes the tuner, since a tuner can't move with a channel in use.
+     */
+    public void setAllowReservedTuner(boolean allow)
+    {
+        mAllowReservedTuner = allow;
+    }
+
+    /**
+     * Ends the analysis when it's on the tuner, keeping its results showing, e.g. before the tuner's holder retunes it.
+     * The analysis has released its channel when this returns.  Safe to call from any thread.
+     */
+    public void stopOn(Tuner tuner)
+    {
+        LiveSignalAnalysis analysis = mAnalysis;
+
+        if(analysis != null && tuner != null && mAnalysisTuner == tuner)
+        {
+            analysis.stop();
+        }
+    }
+
+    /**
+     * Sets an action on a completed analysis's result, a button in the panel, e.g. adding the signal to a survey: see
+     * SignalAnalysisPanel.setResultAction()
+     */
+    public void setResultAction(String text, String doneText, Function<AnalysisSnapshot,String> description,
+                                Predicate<AnalysisSnapshot> action)
+    {
+        mPanel.setResultAction(text, doneText, description, action);
+    }
+
+    /**
+     * Center frequency of the analyzed signal: the frequency analyzed plus the offset that the analysis centered the
+     * signal by
+     */
+    public static long getSignalFrequency(AnalysisSnapshot snapshot, long analyzedFrequency)
+    {
+        long channel = snapshot != null && snapshot.channelFrequency() > 0 ? snapshot.channelFrequency() :
+            analyzedFrequency;
+        return Math.round(channel + (snapshot != null ? snapshot.centerOffset() : 0.0));
+    }
+
+    /**
+     * Sets the listener told the tuner and frequency of each analysis as it starts, on the JavaFX application thread
+     */
+    public void setStartListener(BiConsumer<Tuner,Long> listener)
+    {
+        mStartListener = listener;
+    }
+
+    /**
+     * Frequency analyzed by the current or latest analysis
+     */
+    public long getFrequency()
+    {
+        return mFrequency;
+    }
+
+    /**
+     * Tuner of the current analysis, or null
+     */
+    public Tuner getAnalysisTuner()
+    {
+        return mAnalysisTuner;
     }
 
     /**
@@ -150,7 +225,34 @@ public class SignalAnalysisLayer extends SpectralDisplayLayer
 
         MenuItem analyze = new MenuItem("Analyze Signal at " + FREQUENCY_FORMAT.format(frequency / 1E6) + " MHz");
         analyze.setOnAction(e -> analyze(frequency));
+
+        //A reserved tuner's holder (e.g. a survey) controls its channels and retunes it
+        if(tuner.isReserved() && !mAllowReservedTuner)
+        {
+            analyze.setText(analyze.getText() + " (tuner reserved by " + tuner.getReservation() + ")");
+            analyze.setDisable(true);
+        }
+        //The holder's display analyzes only a channel that fits the tuner's usable band, since a channel that
+        //doesn't would retune the tuner away from where its holder tuned it
+        else if(tuner.isReserved() && !fitsUsableBand(tuner, frequency))
+        {
+            analyze.setText(analyze.getText() + " (outside the tuner's usable band)");
+            analyze.setDisable(true);
+        }
+
         return List.of(analyze);
+    }
+
+    /**
+     * Indicates if an analysis channel at the frequency fits within the tuner's usable bandwidth at its current center
+     * frequency, so that obtaining it doesn't retune the tuner
+     */
+    public static boolean fitsUsableBand(Tuner tuner, long frequency)
+    {
+        long center = tuner.getTunerController().getFrequency();
+        long half = tuner.getTunerController().getUsableBandwidth() / 2;
+        long channelHalf = LiveSignalAnalysis.CHANNEL_BANDWIDTH / 2;
+        return frequency - channelHalf >= center - half && frequency + channelHalf <= center + half;
     }
 
     /**
@@ -176,6 +278,13 @@ public class SignalAnalysisLayer extends SpectralDisplayLayer
 
         LiveSignalAnalysis analysis = new LiveSignalAnalysis(tuner, frequency, durationMillis,
             snapshot -> receive(generation, snapshot));
+        mAnalysisTuner = tuner;
+
+        if(mStartListener != null)
+        {
+            mStartListener.accept(tuner, frequency);
+        }
+
         mAnalysis = analysis;
 
         //Obtaining a channel can retune the tuner, so it's off the JavaFX thread
@@ -273,6 +382,7 @@ public class SignalAnalysisLayer extends SpectralDisplayLayer
     {
         LiveSignalAnalysis analysis = mAnalysis;
         mAnalysis = null;
+        mAnalysisTuner = null;
 
         if(analysis != null)
         {

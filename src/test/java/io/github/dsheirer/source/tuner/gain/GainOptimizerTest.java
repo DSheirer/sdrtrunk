@@ -29,6 +29,8 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -316,5 +318,38 @@ public class GainOptimizerTest
         assertKnee(model, Set.of(CHANNEL_A), 10, chosen);
         assertEquals(meter.mMeasuredSteps.size(), new LinkedHashSet<>(meter.mMeasuredSteps).size(),
             "no step measured twice");
+    }
+
+    /**
+     * Test: the spectrum search keeps the lowest ratio of each frequency over its estimates, drops a frequency that
+     * wasn't a narrowband signal in every estimate, and picks the strongest that stays on the air.
+     */
+    @Test
+    void strongestContinuousSignal()
+    {
+        //851.0 is a strong signal that keys up only part of the time, 852.0 a weaker continuous control channel
+        Map<Long,Double> lowest = new HashMap<>(Map.of(851_000_000L, 30.0, 852_000_000L, 15.0, 853_000_000L, 8.0));
+        lowest = GainOptimizer.merge(lowest, Map.of(851_000_000L, 1.0, 852_000_000L, 14.0, 853_000_000L, 9.0));
+        lowest = GainOptimizer.merge(lowest, Map.of(851_000_000L, 25.0, 852_000_000L, 16.0));
+
+        assertEquals(2, lowest.size(), "853.0 missing from the last estimate");
+        assertEquals(1.0, lowest.get(851_000_000L), 1E-9);
+        GainOptimizer.SignalCandidate candidate = GainOptimizer.strongest(lowest);
+        assertEquals(852_000_000L, candidate.frequency());
+        assertEquals(14.0, candidate.ratio(), 1E-9);
+        assertNull(GainOptimizer.strongest(Map.of()));
+    }
+
+    /**
+     * Test: a candidate is narrowband only when the spectrum beside it is at least the narrowband drop lower.
+     */
+    @Test
+    void narrowband()
+    {
+        double signal = 1E-6;
+        assertTrue(GainOptimizer.isNarrowband(signal, signal / 10.0), "10 dB lower beside the signal");
+        assertFalse(GainOptimizer.isNarrowband(signal, signal / 2.0), "3 dB lower: wideband");
+        assertFalse(GainOptimizer.isNarrowband(signal, signal), "flat: wideband");
+        assertTrue(GainOptimizer.isNarrowband(signal, 0.0), "nothing beside the signal");
     }
 }

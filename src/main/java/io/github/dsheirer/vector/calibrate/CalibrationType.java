@@ -32,6 +32,7 @@ public enum CalibrationType
     OSCILLATOR_COMPLEX("Complex Oscillator", 2),
     GAIN_COMPLEX("Complex Gain", 1),
 
+    APRS_SOFT_SYNC_DETECTOR("APRS Soft Sync Detector", 1),
     CHANNEL_DFT("Polyphase Channel DFT", 1),
     DMR_SOFT_SYNC_DETECTOR("DMR Soft Sync Detector", 2),
     FFT_COMPLEX("Complex FFT", 3),
@@ -47,6 +48,7 @@ public enum CalibrationType
     OSCILLATOR_REAL("Real Oscillator", 1),
     P25P1_SOFT_SYNC_DETECTOR("P25 Phase 1 Soft Sync Detector", 2),
     P25P2_SOFT_SYNC_DETECTOR("P25 Phase 2 Soft Sync Detector", 1),
+    TETRAPOL_SOFT_SYNC_DETECTOR("TETRAPOL Soft Sync Detector", 1),
     YSF_SOFT_SYNC_DETECTOR("YSF Soft Sync Detector", 1);
 
     private String mDescription;

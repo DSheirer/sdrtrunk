@@ -254,6 +254,8 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
             "Format: 0 - FFFFFF"));
         mRadioDetails.add(new RadioDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFF),
             "Format: 1 - 1048575"));
+        mRadioDetails.add(new RadioDetail(Protocol.EDACS, IntegerFormat.FORMATTED, new IntegerFormatter(1,0xFFFFF),
+            "Format: 1 - 1048575"));
         mRadioDetails.add(new RadioDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFF),
             "Format: 1 - FFFFF"));
         mRadioDetails.add(new RadioDetail(Protocol.MDC1200, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFF),
@@ -276,10 +278,16 @@ public class RadioIdEditor extends IdentifierEditor<Radio>
                 "Format: 1 - 65,535"));
         mRadioDetails.add(new RadioDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0xFFFF),
                 "Format: 1 - FFFF"));
+        mRadioDetails.add(new RadioDetail(Protocol.OPENSKY, IntegerFormat.DECIMAL, new IntegerFormatter(1,9999999),
+            "Format: 1 - 9999999 (last 7 digits of unit ID)"));
         mRadioDetails.add(new RadioDetail(Protocol.TETRA, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFFF),
             "Format: 1 - 16777215"));
         mRadioDetails.add(new RadioDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
             "Format: 1 - FFFFFF"));
+        mRadioDetails.add(new RadioDetail(Protocol.TETRAPOL, IntegerFormat.DECIMAL, new IntegerFormatter(0,999999999),
+            "Format: 0 - 999999999 (RRRFSSIII)"));
+        mRadioDetails.add(new RadioDetail(Protocol.TETRAPOL, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x3B9AC9FF),
+            "Format: 0 - 3B9AC9FF"));
         mRadioDetails.add(new RadioDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0x7FFFFF),
             "Format: 0 - 8388607"));
         mRadioDetails.add(new RadioDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x7FFFFF),

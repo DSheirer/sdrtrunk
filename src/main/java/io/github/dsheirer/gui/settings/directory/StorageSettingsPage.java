@@ -90,6 +90,9 @@ public class StorageSettingsPage extends SettingsPage
         addFolder(output, "Streaming", mDirectorySettings::getDirectoryStreaming,
             mDirectorySettings::setDirectoryStreaming, mDirectorySettings::resetDirectoryStreaming,
             mDirectorySettings::getDefaultStreamingDirectory);
+        addFolder(output, "Surveys", mDirectorySettings::getDirectorySurveys,
+            mDirectorySettings::setDirectorySurveys, mDirectorySettings::resetDirectorySurveys,
+            mDirectorySettings::getDefaultSurveysDirectory);
 
         SettingsSection usage = addSection("Disk Usage Monitoring");
         usage.addHelp("Maximum size thresholds for the status bar's disk usage monitors.");

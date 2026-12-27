@@ -31,6 +31,8 @@ import io.github.dsheirer.module.decode.ip.mototrbo.tms.TMSPacket;
 import io.github.dsheirer.module.decode.ip.mototrbo.xcmp.XCMPPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPacket;
 import io.github.dsheirer.module.decode.ip.udp.UDPPort;
+import io.github.dsheirer.module.decode.ip.workorder.WorkOrderHeader;
+import io.github.dsheirer.module.decode.ip.workorder.WorkOrderPacketFactory;
 import io.github.dsheirer.module.decode.p25.phase1.message.pdu.packet.sndcp.SNDCPPacketHeader;
 import io.github.dsheirer.module.decode.p25.reference.IPHeaderCompression;
 
@@ -142,6 +144,12 @@ public class PacketMessageFactory
                 break;
             case 4013: //Job Ticket Server
                 break;
+            case WorkOrderPacketFactory.UDP_PORT:
+                if(WorkOrderHeader.isWorkOrder(binaryMessage, offset))
+                {
+                    return WorkOrderPacketFactory.create(binaryMessage, offset);
+                }
+                break;
         }
 
         switch(sourcePort.getValue())
@@ -151,6 +159,12 @@ public class PacketMessageFactory
                 if(MCGPHeader.isCellocatorMessage(binaryMessage, offset))
                 {
                     return MCGPMessageFactory.create(binaryMessage, offset);
+                }
+                break;
+            case WorkOrderPacketFactory.UDP_PORT:
+                if(WorkOrderHeader.isWorkOrder(binaryMessage, offset))
+                {
+                    return WorkOrderPacketFactory.create(binaryMessage, offset);
                 }
                 break;
         }

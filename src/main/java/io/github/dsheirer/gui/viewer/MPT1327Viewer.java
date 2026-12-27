@@ -55,7 +55,7 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.Region;
 
 /**
- * MPT-1327 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings.  A baseband
+ * MPT-1327 viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings.  A baseband
  * recording is FM demodulated and decoded as the application decodes an MPT-1327 channel.  An optional channel map
  * range provides the traffic channel frequencies for channel grants.
  */
@@ -178,7 +178,7 @@ public class MPT1327Viewer extends RecordingViewer
             mSoftDecisionCheckBox = new CheckBox("Soft Decision");
             mSoftDecisionCheckBox.setSelected(true);
             mSoftDecisionCheckBox.setMinWidth(Region.USE_PREF_SIZE);
-            mSoftDecisionCheckBox.setTooltip(new Tooltip("Baseband (.wav, .iq) recordings: decode with the soft " +
+            mSoftDecisionCheckBox.setTooltip(new Tooltip("Baseband (.wav, raw I/Q) recordings: decode with the soft " +
                 "decision AFSK decoder (default), or clear to decode with the legacy hard decision AFSK decoder for " +
                 "comparison.  Not used for a .bits recording."));
         }
@@ -195,7 +195,7 @@ public class MPT1327Viewer extends RecordingViewer
             mBandwidthComboBox.setValue(DecodeConfigFMDemodulator.DEFAULT_BANDWIDTH);
             mBandwidthComboBox.setMinWidth(Region.USE_PREF_SIZE);
             mBandwidthComboBox.setTooltip(new Tooltip("FM demodulator channel bandwidth for a channel baseband " +
-                "(.wav, .iq) recording.  Not used for a .bits recording."));
+                "(.wav, raw I/Q) recording.  Not used for a .bits recording."));
         }
 
         return mBandwidthComboBox;

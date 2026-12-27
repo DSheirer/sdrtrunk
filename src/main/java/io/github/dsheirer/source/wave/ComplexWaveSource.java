@@ -20,19 +20,18 @@ package io.github.dsheirer.source.wave;
 
 import io.github.dsheirer.buffer.FloatNativeBuffer;
 import io.github.dsheirer.buffer.INativeBuffer;
-import io.github.dsheirer.sample.ConversionUtils;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.SampleType;
 import io.github.dsheirer.source.IControllableFileSource;
 import io.github.dsheirer.source.IFrameLocationListener;
 import io.github.dsheirer.source.Source;
 import io.github.dsheirer.source.SourceEvent;
+import io.github.dsheirer.util.Dispatcher;
 import io.github.dsheirer.util.ThreadPool;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.math3.util.FastMath;
@@ -51,13 +50,20 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     private IFrameLocationListener mFrameLocationListener;
     private int mBufferSampleCount = 65536; //Complex samples per buffer
     private int mBytesPerFrame;
-    private long mFrameCounter = 0; //Bytes read - long to support recordings larger than 2 GB
+    private IQSampleFormat mSampleFormat;
+    private volatile long mFrameCounter = 0; //Bytes read - long to support recordings larger than 2 GB
     private long mFrequency = 0;
     private Listener<INativeBuffer> mListener;
     private AudioInputStream mInputStream;
     private File mFile;
     private boolean mAutoReplay;
+    private boolean mLoop = true;
+    private Runnable mEndListener;
     private ScheduledFuture<?> mReplayController;
+    private ReplayGate mReplayGate;
+    private long mReplayStartTimestamp;
+    private Thread mFastReplayThread;
+    private volatile boolean mFastReplayRunning;
 
     /**
      * Constructs an instance with optional auto-replay at near real time.
@@ -154,7 +160,11 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
             }
         }
 
-        if(mAutoReplay)
+        if(mAutoReplay && mReplayGate != null)
+        {
+            startFastReplay();
+        }
+        else if(mAutoReplay)
         {
             double sampleRate = getSampleRate();
 
@@ -175,6 +185,7 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
                 mReplayController.cancel(true);
             }
 
+            stopFastReplay();
             close();
         }
         catch(IOException e)
@@ -198,6 +209,24 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
         }
 
         return 0;
+    }
+
+    /**
+     * Playback position: milliseconds of the recording read since its start, or since the latest replay's start for a
+     * looping replay, or -1 when it isn't open
+     */
+    public long getPositionMillis()
+    {
+        double sampleRate = getSampleRate();
+        int bytesPerFrame = mBytesPerFrame;
+
+        if(sampleRate <= 0 || bytesPerFrame <= 0)
+        {
+            return -1;
+        }
+
+        //The counter counts bytes
+        return Math.round(Math.max(0, mFrameCounter) / (double)bytesPerFrame * 1000.0 / sampleRate);
     }
 
     /**
@@ -241,13 +270,15 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
             AudioFormat format = mInputStream.getFormat();
 
             mBytesPerFrame = format.getFrameSize();
+            mSampleFormat = IQSampleFormat.fromAudioFormat(format);
 
-            if(format.getChannels() != 2 || format.getSampleSizeInBits() != 16)
+            if(mSampleFormat == null)
             {
-                throw new IOException("Unsupported Wave Format - EXPECTED: 2 " +
-                        "channels 16-bit samples FOUND: " +
-                        mInputStream.getFormat().getChannels() + " channels " +
-                        mInputStream.getFormat().getSampleSizeInBits() + "-bit samples");
+                AudioInputStream stream = mInputStream;
+                mInputStream = null;
+                stream.close();
+                throw new IOException("Unsupported Wave Format - EXPECTED: 2 channels 8-bit, 16-bit or 32-bit " +
+                    "float samples FOUND: " + format);
             }
 
             /* Broadcast that we're at frame location 0 */
@@ -269,32 +300,153 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
      */
     public void next(int frames, boolean broadcast) throws IOException
     {
-        if(mInputStream != null)
+        read(frames, broadcast, System.currentTimeMillis());
+    }
+
+    /**
+     * Reads the number of frames and optionally sends the buffer to the listener
+     * @param frames to read
+     * @param broadcast to send the buffer to the listener
+     * @param timestamp of the buffer's first sample, in milliseconds since the epoch
+     * @return bytes read, or -1 at the end of the file
+     */
+    private int read(int frames, boolean broadcast, long timestamp) throws IOException
+    {
+        AudioInputStream inputStream = mInputStream;
+
+        if(inputStream == null)
         {
-            byte[] buffer = new byte[mBytesPerFrame * frames];
+            return -1;
+        }
 
-        	/* Fill the buffer with samples from the file */
-            int samplesRead = mInputStream.read(buffer);
+        byte[] buffer = new byte[mBytesPerFrame * frames];
 
-            mFrameCounter += samplesRead;
+        /* Fill the buffer with samples from the file */
+        int samplesRead = inputStream.read(buffer);
 
-            broadcast(mFrameCounter);
+        mFrameCounter += samplesRead;
 
-            if(broadcast && mListener != null)
+        broadcast(mFrameCounter);
+
+        if(broadcast && mListener != null)
+        {
+            if(samplesRead < 0)
             {
-                if(samplesRead < 0)
+                throw new IOException("End of file reached");
+            }
+
+            float[] samples = IQSampleDecoder.decode(mSampleFormat, buffer, samplesRead);
+            mListener.receive(new FloatNativeBuffer(samples, timestamp,
+                    inputStream.getFormat().getSampleRate() / 1000.0f));
+        }
+
+        return samplesRead;
+    }
+
+    /**
+     * Starts the replay thread that plays the recording once as fast as the gate and the consumers allow
+     */
+    private void startFastReplay()
+    {
+        if(mFastReplayThread != null || mInputStream == null)
+        {
+            return;
+        }
+
+        mFastReplayRunning = true;
+        mFastReplayThread = new Thread(this::fastReplay, "sdrtrunk recording replay");
+        mFastReplayThread.setDaemon(true);
+        mFastReplayThread.start();
+    }
+
+    /**
+     * Stops the replay thread and waits briefly for it to end
+     */
+    private void stopFastReplay()
+    {
+        Thread thread = mFastReplayThread;
+        mFastReplayThread = null;
+
+        if(thread != null)
+        {
+            mFastReplayRunning = false;
+            thread.interrupt();
+
+            if(thread != Thread.currentThread())
+            {
+                try
                 {
-                    throw new IOException("End of file reached");
+                    thread.join(2000);
+                }
+                catch(InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    /**
+     * Replays the recording once as fast as possible on the replay thread.  The thread is a lossless producer, so the
+     * processing chain waits for its slowest consumer instead of dropping samples, and the gate paces the reads.
+     * Buffers carry the recording's own time, from the start timestamp and the samples read.
+     */
+    private void fastReplay()
+    {
+        Dispatcher.setLosslessThread(true);
+        double sampleRate = getSampleRate();
+        long start = mReplayStartTimestamp > 0 ? mReplayStartTimestamp : System.currentTimeMillis();
+        long sent = 0;
+        boolean ended = false;
+
+        try
+        {
+            long permitted = mReplayGate.permit(0);
+
+            while(mFastReplayRunning)
+            {
+                int frames = (int)Math.min(mBufferSampleCount, permitted - sent);
+                long timestamp = start + Math.round(sent * 1000.0 / sampleRate);
+                int bytes = read(frames, true, timestamp);
+
+                if(bytes <= 0)
+                {
+                    ended = true;
+                    break;
                 }
 
-                if(samplesRead < buffer.length)
-                {
-                    buffer = Arrays.copyOf(buffer, samplesRead);
-                }
+                sent += bytes / mBytesPerFrame;
 
-                float[] samples = ConversionUtils.convertFromSigned16BitSamples(buffer);
-                mListener.receive(new FloatNativeBuffer(samples, System.currentTimeMillis(),
-                        mInputStream.getFormat().getSampleRate() / 1000.0f));
+                if(sent >= permitted)
+                {
+                    permitted = mReplayGate.permit(sent);
+                }
+            }
+        }
+        catch(InterruptedException e)
+        {
+            //Stopped
+        }
+        catch(IOException e)
+        {
+            //The end of the file, or the stream was closed by a stop
+            ended = mFastReplayRunning;
+        }
+        catch(Throwable t)
+        {
+            mLog.error("Error replaying recording " + mFile, t);
+            ended = mFastReplayRunning;
+        }
+
+        if(ended && mFastReplayRunning)
+        {
+            mLog.debug("End of Recording [" + mFile + "]");
+            Runnable listener = mEndListener;
+            mEndListener = null;
+
+            if(listener != null)
+            {
+                listener.run();
             }
         }
     }
@@ -345,18 +497,38 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     }
 
     /**
+     * Sets the paced replay to play the recording once rather than loop, and to tell the listener at its end
+     * @param endListener told once when the replay reaches the end of the recording, or null
+     */
+    public void setPlayOnce(Runnable endListener)
+    {
+        mLoop = false;
+        mEndListener = endListener;
+    }
+
+    /**
+     * Sets the replay to play the recording once as fast as the gate and the consumers allow, rather than in real
+     * time, and to tell the listener at its end.  Call before start.
+     * @param endListener told once when the replay reaches the end of the recording, or null
+     * @param gate that paces the replay
+     * @param startTimestamp of the recording's first sample, in milliseconds since the epoch, or 0 to use the time
+     * that the replay starts
+     */
+    public void setFastPlayOnce(Runnable endListener, ReplayGate gate, long startTimestamp)
+    {
+        setPlayOnce(endListener);
+        mReplayGate = gate;
+        mReplayStartTimestamp = startTimestamp;
+    }
+
+    /**
      * Indicates if the file is a supported audio file type
      */
     public static boolean supports(File file)
     {
         try(AudioInputStream ais = getAudioInputStream(file))
         {
-            AudioFormat format = ais.getFormat();
-
-            if(format.getChannels() == 2 && format.getSampleSizeInBits() == 16)
-            {
-                return true;
-            }
+            return IQSampleFormat.fromAudioFormat(ais.getFormat()) != null;
         }
         catch(Exception e)
         {
@@ -367,31 +539,30 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     }
 
     /**
-     * Creates an audio input stream for the file.  Wave files are opened via the Java audio system.  SDRSharp raw
-     * I/Q (.iq) recordings are opened as headerless signed 16-bit little-endian stereo PCM, using the sample rate
-     * parsed from the file name.
+     * Creates an audio input stream for the file.  Wave files are opened via the Java audio system.  Raw I/Q
+     * recordings (.iq, .cs16, .cu8, .cs8, .cf32) are opened as headerless 2-channel streams in the recording's own
+     * sample format (see IQSampleFormat.getAudioFormat()), using the sample rate parsed from the file name.  Use
+     * IQSampleFormat.fromAudioFormat() and IQSampleDecoder to convert the stream's bytes to float samples.
      * @param file to open
      * @return audio input stream
-     * @throws IOException if the file can't be opened or (.iq) the file name can't be parsed
+     * @throws IOException if the file can't be opened or (raw I/Q) the file name can't be parsed
      * @throws UnsupportedAudioFileException if the file is not a supported audio file
      */
     public static AudioInputStream getAudioInputStream(File file) throws IOException, UnsupportedAudioFileException
     {
-        if(SDRSharpIQRecording.hasIQExtension(file))
+        if(IQRecording.hasIQExtension(file))
         {
-            SDRSharpIQRecording recording = SDRSharpIQRecording.parse(file);
+            IQRecording recording = IQRecording.parse(file);
 
             if(recording == null)
             {
-                throw new IOException("Unable to parse sample rate from SDRSharp I/Q recording file name: " +
+                throw new IOException("Unable to parse sample rate from raw I/Q recording file name: " +
                     file.getName());
             }
 
-            float sampleRate = (float)recording.getSampleRate();
-            AudioFormat format = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, sampleRate,
-                SDRSharpIQRecording.BITS_PER_SAMPLE, SDRSharpIQRecording.CHANNELS, SDRSharpIQRecording.BYTES_PER_FRAME,
-                sampleRate, false);
-            long frameLength = file.length() / SDRSharpIQRecording.BYTES_PER_FRAME;
+            IQSampleFormat sampleFormat = recording.getSampleFormat();
+            AudioFormat format = sampleFormat.getAudioFormat((float)recording.getSampleRate());
+            long frameLength = file.length() / sampleFormat.getBytesPerFrame();
             return new AudioInputStream(new BufferedInputStream(new FileInputStream(file)), format, frameLength);
         }
 
@@ -422,8 +593,28 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
             }
             catch(IOException ioe)
             {
-                mLog.debug("End of Recording - looping [" + ioe.getLocalizedMessage() + "]");
-                reset();
+                if(mLoop)
+                {
+                    mLog.debug("End of Recording - looping [" + ioe.getLocalizedMessage() + "]");
+                    reset();
+                }
+                else
+                {
+                    mLog.debug("End of Recording [" + ioe.getLocalizedMessage() + "]");
+
+                    if(mReplayController != null)
+                    {
+                        mReplayController.cancel(false);
+                    }
+
+                    Runnable listener = mEndListener;
+                    mEndListener = null;
+
+                    if(listener != null)
+                    {
+                        listener.run();
+                    }
+                }
             }
         }
     }

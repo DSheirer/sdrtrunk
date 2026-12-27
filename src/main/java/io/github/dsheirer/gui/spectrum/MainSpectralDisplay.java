@@ -29,6 +29,7 @@ import io.github.dsheirer.controller.NamingThreadFactory;
 import io.github.dsheirer.util.ThreadPool;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
@@ -61,6 +62,10 @@ public class MainSpectralDisplay extends StackPane
     private Tuner mTuner;
     private Runnable mHideRequestHandler;
     private boolean mDisposed;
+    //Survey takeover: while survey mode is on and the display is shown, the survey display covers the tuner display
+    private Supplier<? extends DftSpectralDisplay> mSurveyDisplayFactory;
+    private DftSpectralDisplay mSurveyDisplay;
+    private boolean mSurveyMode;
 
     /**
      * Constructs an instance.  JavaFX thread only.
@@ -105,6 +110,105 @@ public class MainSpectralDisplay extends StackPane
         {
             display.hideHandlerProperty().set(handler);
         }
+
+        if(mSurveyDisplay != null)
+        {
+            mSurveyDisplay.hideHandlerProperty().set(handler);
+        }
+    }
+
+    /**
+     * Sets the factory of the survey display, which survey mode shows in place of the tuner display.  JavaFX thread.
+     * @param factory that creates a survey display on the JavaFX application thread
+     */
+    public void setSurveyDisplayFactory(Supplier<? extends DftSpectralDisplay> factory)
+    {
+        mSurveyDisplayFactory = factory;
+        updateSurveyDisplay();
+    }
+
+    /**
+     * Turns survey mode on or off.  In survey mode, e.g. while the Survey tab is selected, the survey display covers
+     * the tuner display, and the tuner display pauses its processing.  The tuner display keeps its tuner, zoom and
+     * settings, so turning survey mode off shows it again as it was.  JavaFX thread only.
+     */
+    public void setSurveyMode(boolean surveyMode)
+    {
+        if(mSurveyMode != surveyMode)
+        {
+            mSurveyMode = surveyMode;
+            updateSurveyDisplay();
+        }
+    }
+
+    /**
+     * Indicates if survey mode is on
+     */
+    public boolean isSurveyMode()
+    {
+        return mSurveyMode;
+    }
+
+    /**
+     * Shows the survey display over the tuner display in survey mode while the display is shown, and removes it
+     * otherwise.  The survey display is disposed when it's removed, so it uses no processing or memory outside
+     * survey mode.  JavaFX thread only.
+     */
+    private void updateSurveyDisplay()
+    {
+        boolean show = mSurveyMode && mDisplayVisible.get() && !mDisposed && mSurveyDisplayFactory != null;
+        TunerSpectralDisplay display;
+
+        synchronized(this)
+        {
+            display = mDisplay;
+        }
+
+        if(show && mSurveyDisplay == null)
+        {
+            DftSpectralDisplay surveyDisplay = mSurveyDisplayFactory.get();
+
+            if(surveyDisplay == null)
+            {
+                return;
+            }
+
+            mSurveyDisplay = surveyDisplay;
+            surveyDisplay.hideHandlerProperty().set(mHideRequestHandler);
+            getChildren().add(surveyDisplay);
+
+            if(display != null)
+            {
+                display.setVisible(false);
+                mExecutor.submit(() -> display.setPaused(true));
+            }
+        }
+        else if(!show && mSurveyDisplay != null)
+        {
+            DftSpectralDisplay surveyDisplay = mSurveyDisplay;
+            mSurveyDisplay = null;
+            getChildren().remove(surveyDisplay);
+            //Disconnecting from the tuner can block, so dispose on the display thread
+            mExecutor.submit(() -> disposeSurveyDisplay(surveyDisplay));
+
+            if(display != null)
+            {
+                display.setVisible(true);
+                mExecutor.submit(() -> display.setPaused(false));
+            }
+        }
+    }
+
+    private static void disposeSurveyDisplay(DftSpectralDisplay display)
+    {
+        try
+        {
+            display.dispose();
+        }
+        catch(Exception e)
+        {
+            mLog.error("Error disposing the survey spectral display", e);
+        }
     }
 
     /**
@@ -123,9 +227,12 @@ public class MainSpectralDisplay extends StackPane
         if(visible)
         {
             createDisplay();
+            updateSurveyDisplay();
         }
         else
         {
+            //Removes and disposes the survey display, which resumes the tuner display before it's disposed
+            updateSurveyDisplay();
             TunerSpectralDisplay display;
 
             synchronized(this)
@@ -312,15 +419,24 @@ public class MainSpectralDisplay extends StackPane
     {
         TunerSpectralDisplay display;
 
+        DftSpectralDisplay surveyDisplay;
+
         synchronized(this)
         {
             mDisposed = true;
             display = mDisplay;
             mDisplay = null;
             mTuner = null;
+            surveyDisplay = mSurveyDisplay;
+            mSurveyDisplay = null;
         }
 
         mExecutor.shutdownNow();
+
+        if(surveyDisplay != null)
+        {
+            disposeSurveyDisplay(surveyDisplay);
+        }
 
         if(display != null)
         {

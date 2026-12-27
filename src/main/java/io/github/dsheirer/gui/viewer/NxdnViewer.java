@@ -56,7 +56,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 
 /**
- * NXDN viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, .iq) recordings
+ * NXDN viewer panel for demodulated bitstream (.bits) and channel baseband (.wav, raw I/Q) recordings
  */
 public class NxdnViewer extends RecordingViewer
 {

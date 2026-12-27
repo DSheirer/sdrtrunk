@@ -26,10 +26,11 @@ import java.nio.file.StandardOpenOption;
 import org.apache.commons.lang3.Validate;
 
 /**
- * Writer for SDRSharp compatible raw I/Q (.iq) recordings: headerless, interleaved, signed 16-bit little-endian
- * I/Q samples.  Recording metadata (start time, tuner, frequency and sample rate) is carried in the file name.
+ * Writer for headerless raw I/Q recordings (.iq, .cs16, .cu8, .cs8, .cf32): writes the interleaved I/Q sample bytes
+ * as provided, already encoded in the recording's sample format (see IQSampleEncoder).  Recording metadata (start
+ * time, tuner, frequency and sample rate) is carried in the file name.
  *
- * @see io.github.dsheirer.source.wave.SDRSharpIQRecording
+ * @see io.github.dsheirer.source.wave.IQRecording
  */
 public class IQWriter implements IBasebandRecordingWriter
 {

@@ -201,10 +201,7 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         }
         catch(Throwable t)
         {
-            mState = AnalysisState.ERROR;
-            mMessage = "Analysis error: " + t.getMessage();
-            stopCandidates();
-            publish();
+            fail(t);
             return;
         }
 
@@ -375,11 +372,36 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
 
         if(mState == AnalysisState.ACQUIRING)
         {
-            mMessage = "Stopped before a signal was found";
+            //A short recording can end before the search times out. A signal filling the channel
+            //can still be identified at the tuned frequency, just as on timeout during live analysis.
+            if(getElapsedMillis() >= MIN_ACQUIRE_MILLIS)
+            {
+                try
+                {
+                    startAnalysis(mCenterer.measure());
+                }
+                catch(Throwable t)
+                {
+                    fail(t);
+                    return;
+                }
+            }
+            else
+            {
+                mMessage = "Stopped before a signal was found";
+            }
         }
 
         stopCandidates();
         mState = AnalysisState.COMPLETE;
+        publish();
+    }
+
+    private void fail(Throwable t)
+    {
+        mState = AnalysisState.ERROR;
+        mMessage = "Analysis error: " + t.getMessage();
+        stopCandidates();
         publish();
     }
 
@@ -418,31 +440,60 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
      */
     private List<CandidateResult> scoreAgainstEachOther()
     {
+        //Modem evidence counts time windows, not decoded messages. Compare like counts and give
+        //a confirmed protocol (e.g. MPT-1327 on 1200 baud FFSK) priority over its waveform.
         int mostValid = 0;
+        int mostWindows = 0;
+        boolean phaseOne = false;
+        boolean phaseTwo = false;
 
         for(ProtocolCandidate candidate: mCandidates)
         {
             if(candidate.getGroup() == CandidateGroup.PROTOCOL)
             {
-                mostValid = Math.max(mostValid, candidate.getResult().validMessages());
+                int count = candidate.getResult().validMessages();
+                if(candidate.getScore() >= 0.8)
+                {
+                    phaseOne |= MixedP25.isPhaseOne(candidate.getName());
+                    phaseTwo |= MixedP25.PHASE_TWO.equals(candidate.getName());
+                }
+
+                if(candidate instanceof AFSKCandidate)
+                {
+                    mostWindows = Math.max(mostWindows, count);
+                }
+                else
+                {
+                    mostValid = Math.max(mostValid, count);
+                }
             }
         }
 
         List<CandidateResult> results = new ArrayList<>();
         CandidateResult bestBaseband = null;
+        double protocolScore = 0;
 
         for(ProtocolCandidate candidate: mCandidates)
         {
             CandidateResult result = candidate.getResult();
 
-            if(candidate.getGroup() == CandidateGroup.PROTOCOL && mostValid > 0)
-            {
-                double share = (double)result.validMessages() / mostValid;
+            int maximum = candidate instanceof AFSKCandidate ? mostWindows : mostValid;
 
-                if(share < RELATIVE_SHARE)
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL && maximum > 0)
+            {
+                double share = (double)result.validMessages() / maximum;
+
+                //The two phases share a frequency but can occupy very different fractions of the observation.
+                if(share < RELATIVE_SHARE && !(phaseOne && phaseTwo && result.score() >= 0.8 &&
+                    MixedP25.isSinglePhase(result.name())))
                 {
                     result = withScore(result, result.score() * share / RELATIVE_SHARE, result.details());
                 }
+            }
+
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL && !(candidate instanceof AFSKCandidate))
+            {
+                protocolScore = Math.max(protocolScore, result.score());
             }
 
             if(candidate.isBaseband() && (bestBaseband == null || result.score() > bestBaseband.score()))
@@ -455,11 +506,17 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
 
         preferModulation(results);
 
-        if(bestBaseband != null && bestBaseband.score() >= DIGITAL_RULE_OUT_SCORE)
+        if(protocolScore >= DIGITAL_RULE_OUT_SCORE)
         {
             for(int x = 0; x < results.size(); x++)
             {
-                if(!mCandidates.get(x).isBaseband() && results.get(x).score() > 0)
+                if(mCandidates.get(x) instanceof AFSKCandidate && results.get(x).score() > 0)
+                {
+                    CandidateResult result = results.get(x);
+                    results.set(x, withScore(result, result.score() * (1.0 - protocolScore), result.details()));
+                }
+                else if(bestBaseband != null && bestBaseband.score() >= DIGITAL_RULE_OUT_SCORE &&
+                    !mCandidates.get(x).isBaseband() && results.get(x).score() > 0)
                 {
                     CandidateResult result = results.get(x);
                     results.set(x, withScore(result, result.score() * (1.0 - bestBaseband.score()),
@@ -545,7 +602,7 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
     private static CandidateResult withScore(CandidateResult result, double score, String details)
     {
         return new CandidateResult(result.name(), result.group(), score, result.validMessages(),
-            result.invalidMessages(), details, result.status());
+            result.invalidMessages(), details, result.status(), result.detailValues(), result.opcodes());
     }
 
     /**
@@ -572,13 +629,19 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         //Highest score first, keeping the factory order for equal scores
         results.sort(Comparator.comparingDouble(CandidateResult::score).reversed());
 
+        CandidateResult protocol = MixedP25.best(results);
         List<HeuristicResult> heuristics = mHeuristics != null ? mHeuristics.getResults(
-            new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband)) : Collections.emptyList();
+            new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband, protocol)) : Collections.emptyList();
         SignalCenterer.Measurement measurement = mState == AnalysisState.ACQUIRING ? mCenterer.measure() :
             mMeasurement;
+        String message = mMessage;
+        if(mState != AnalysisState.ERROR && protocol != null && protocol.score() >= 0.8)
+        {
+            message = null;
+        }
         return new AnalysisSnapshot(mState, getElapsedMillis(), mCenterOffset,
             measurement.signalFound() ? measurement.bandwidth() : 0.0,
             measurement.signalFound() ? measurement.snr() : Double.NaN, List.copyOf(results),
-            List.copyOf(heuristics), mMessage, getChannelFrequency());
+            List.copyOf(heuristics), message, getChannelFrequency());
     }
 }

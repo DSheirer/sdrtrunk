@@ -22,7 +22,6 @@ package io.github.dsheirer.gui.viewer;
 import io.github.dsheirer.buffer.FloatNativeBuffer;
 import io.github.dsheirer.module.decode.Decoder;
 import io.github.dsheirer.record.binary.BinaryReader;
-import io.github.dsheirer.sample.ConversionUtils;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.buffer.IByteBufferProvider;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -30,7 +29,9 @@ import io.github.dsheirer.sample.complex.IComplexSamplesListener;
 import io.github.dsheirer.source.ISourceEventListener;
 import io.github.dsheirer.source.SourceEvent;
 import io.github.dsheirer.source.wave.ComplexWaveSource;
-import io.github.dsheirer.source.wave.SDRSharpIQRecording;
+import io.github.dsheirer.source.wave.IQRecording;
+import io.github.dsheirer.source.wave.IQSampleDecoder;
+import io.github.dsheirer.source.wave.IQSampleFormat;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -53,7 +54,7 @@ import javax.sound.sampled.UnsupportedAudioFileException;
 
 /**
  * Reads a demodulated bitstream for the message recording viewers, either from a demodulated bitstream (.bits)
- * recording, or by demodulating a channel baseband I/Q recording (.wav or SDRSharp .iq) with the protocol's decoder.
+ * recording, or by demodulating a channel baseband I/Q recording (.wav or raw I/Q) with the protocol's decoder.
  *
  * A baseband recording is streamed through the decoder in the same way as a channel in the application, and the
  * decoder's demodulated bitstream buffers (the same buffers that the application writes to a .bits recording) are
@@ -88,9 +89,9 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
     private static final Pattern FILE_TIMESTAMP_PATTERN = Pattern.compile("(?<!\\d)(\\d{8})[_-](\\d{6})(Z?)(?!\\d)");
     private static final DateTimeFormatter FILE_TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
-    private static final String[] BASEBAND_EXTENSIONS = {"*.wav", "*.iq"};
+    private static final String[] BASEBAND_EXTENSIONS = concat(new String[]{"*.wav"}, IQRecording.getExtensionGlobs());
     private static final String[] BITS_EXTENSIONS = {"*.bits"};
-    private static final String[] RECORDING_EXTENSIONS = {"*.bits", "*.wav", "*.iq"};
+    private static final String[] RECORDING_EXTENSIONS = concat(BITS_EXTENSIONS, BASEBAND_EXTENSIONS);
 
     private volatile boolean mCancelled = false;
 
@@ -102,18 +103,29 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
     public static void addExtensionFilters(FileChooser fileChooser)
     {
         FileChooser.ExtensionFilter recordings = new FileChooser.ExtensionFilter(
-            "Bitstream or Channel Baseband Recording (*.bits, *.wav, *.iq)", RECORDING_EXTENSIONS);
+            "Bitstream or Channel Baseband Recording (*.bits, *.wav, *.iq, *.cs16, *.cu8, *.cs8, *.cf32)",
+            RECORDING_EXTENSIONS);
         FileChooser.ExtensionFilter bits = new FileChooser.ExtensionFilter(
             "Demodulated Bitstream Recording (*.bits)", BITS_EXTENSIONS);
         FileChooser.ExtensionFilter baseband = new FileChooser.ExtensionFilter(
-            "Channel Baseband I/Q Recording (*.wav, *.iq)", BASEBAND_EXTENSIONS);
+            "Channel Baseband I/Q Recording (*.wav, *.iq, *.cs16, *.cu8, *.cs8, *.cf32)", BASEBAND_EXTENSIONS);
         FileChooser.ExtensionFilter all = new FileChooser.ExtensionFilter("All Files *.*", "*.*");
         fileChooser.getExtensionFilters().addAll(recordings, bits, baseband, all);
         fileChooser.setSelectedExtensionFilter(recordings);
     }
 
     /**
-     * Indicates if the file is a channel baseband I/Q recording (.wav or .iq), otherwise the file is treated as a
+     * Joins the arrays
+     */
+    private static String[] concat(String[] first, String[] second)
+    {
+        String[] joined = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, joined, first.length, second.length);
+        return joined;
+    }
+
+    /**
+     * Indicates if the file is a channel baseband I/Q recording (.wav or raw I/Q), otherwise the file is treated as a
      * demodulated bitstream (.bits) recording.
      * @param file to test
      * @return true if baseband
@@ -126,12 +138,12 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
         }
 
         String name = file.getName().toLowerCase();
-        return name.endsWith(".wav") || SDRSharpIQRecording.hasIQExtension(file);
+        return name.endsWith(".wav") || IQRecording.hasIQExtension(file);
     }
 
     /**
      * Channel frequency from the recording file name, either an application .bits or .wav recording with a date and
-     * time stamp followed by the frequency, or an SDRSharp (.iq) recording.
+     * time stamp followed by the frequency, or an raw I/Q recording.
      * @param file to parse
      * @return frequency or zero if the frequency can't be parsed from the file name.
      */
@@ -142,9 +154,9 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
             return 0;
         }
 
-        if(SDRSharpIQRecording.hasIQExtension(file))
+        if(IQRecording.hasIQExtension(file))
         {
-            SDRSharpIQRecording recording = SDRSharpIQRecording.parse(file);
+            IQRecording recording = IQRecording.parse(file);
 
             if(recording != null)
             {
@@ -199,7 +211,7 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
     }
 
     /**
-     * Opens a reader for the recording file.  A baseband recording (.wav or .iq) is demodulated with a decoder from
+     * Opens a reader for the recording file.  A baseband recording (.wav or raw I/Q) is demodulated with a decoder from
      * the supplier, and any other file is read as a demodulated bitstream (.bits) recording.
      * @param file to read
      * @param decoderSupplier to create the protocol decoder that demodulates a baseband recording.  The decoder must
@@ -308,7 +320,7 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
     }
 
     /**
-     * Demodulates a channel baseband I/Q recording (.wav or .iq) with the protocol decoder, providing the decoder's
+     * Demodulates a channel baseband I/Q recording (.wav or raw I/Q) with the protocol decoder, providing the decoder's
      * demodulated bitstream buffers as they're produced.
      */
     private static class BasebandReader extends RecordingReader
@@ -319,6 +331,7 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
         private final Listener<ComplexSamples> mSamplesListener;
         private final float mSampleRate;
         private final int mFrameSize;
+        private final IQSampleFormat mSampleFormat;
         private final long mLength;
         private final long mStartTimestamp;
         private final byte[] mReadBuffer;
@@ -346,12 +359,14 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
 
             AudioFormat format = mInputStream.getFormat();
 
-            if(format.getChannels() != 2 || format.getSampleSizeInBits() != 16)
+            mSampleFormat = IQSampleFormat.fromAudioFormat(format);
+
+            if(mSampleFormat == null)
             {
                 mInputStream.close();
-                throw new IOException("Unsupported baseband recording format - expected 2 channel (I/Q) 16-bit " +
-                    "samples but found " + format.getChannels() + " channel " + format.getSampleSizeInBits() +
-                    "-bit samples");
+                throw new IOException("Unsupported baseband recording format - expected 2 channel (I/Q) 8-bit, " +
+                    "16-bit or 32-bit float samples but found " + format.getChannels() + " channel " +
+                    format.getSampleSizeInBits() + "-bit " + format.getEncoding() + " samples");
             }
 
             mFrameSize = format.getFrameSize();
@@ -463,8 +478,7 @@ public abstract class RecordingReader implements Iterator<ByteBuffer>, AutoClose
                 long timestamp = mStartTimestamp + (long)((mBytesRead / mFrameSize) * 1000.0 / mSampleRate);
                 mBytesRead += bytesRead;
 
-                byte[] bytes = bytesRead < mReadBuffer.length ? Arrays.copyOf(mReadBuffer, bytesRead) : mReadBuffer;
-                float[] samples = ConversionUtils.convertFromSigned16BitSamples(bytes);
+                float[] samples = IQSampleDecoder.decode(mSampleFormat, mReadBuffer, bytesRead);
                 Iterator<ComplexSamples> iterator = new FloatNativeBuffer(samples, timestamp,
                     mSampleRate / 1000.0f).iterator();
 

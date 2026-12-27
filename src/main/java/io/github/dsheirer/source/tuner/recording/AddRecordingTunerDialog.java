@@ -24,8 +24,11 @@ import io.github.dsheirer.properties.SystemProperties;
 import io.github.dsheirer.source.tuner.configuration.TunerConfigurationManager;
 import io.github.dsheirer.source.tuner.manager.DiscoveredRecordingTuner;
 import io.github.dsheirer.source.tuner.ui.DiscoveredTunerModel;
-import io.github.dsheirer.source.wave.SDRSharpIQRecording;
+import io.github.dsheirer.source.wave.IQRecording;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javafx.geometry.Insets;
@@ -55,6 +58,10 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
     private static final String LAST_FILE_BROWSE_LOCATION_KEY = "AddRecordingTunerDialog.lastBrowseLocation";
     private static final ButtonType ADD = new ButtonType("Add", ButtonBar.ButtonData.OK_DONE);
     private static final Pattern TUNER_RECORDING_PATTERN = Pattern.compile(".*_(\\d*)_baseband_\\d{8}_\\d{6}\\.wav");
+    /**
+     * Channel baseband that a survey captured
+     */
+    private static final Pattern RF_RECORDING_PATTERN = Pattern.compile("RF_(\\d+)_\\d{8}_\\d{6}(?:_\\d+)?\\.wav");
     private final Settings mSettings;
     private final DiscoveredTunerModel mDiscoveredTunerModel;
     private final TunerConfigurationManager mTunerConfigurationManager;
@@ -83,7 +90,7 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
 
         initOwner(owner);
         setTitle("Add Recording Tuner");
-        setHeaderText("Replay a baseband recording (.wav or SDR# .iq) as a tuner");
+        setHeaderText("Replay a baseband recording (.wav or raw I/Q .iq, .cs16, .cu8, .cs8, .cf32) as a tuner");
 
         Button selectFileButton = new Button("Select ...");
         selectFileButton.setOnAction(e -> selectFile());
@@ -130,11 +137,14 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
             fileChooser.setInitialDirectory(browseDirectory);
         }
 
-        FileChooser.ExtensionFilter basebandFilter = new FileChooser.ExtensionFilter("Baseband Recordings (*.wav, *.iq)",
-                "*.wav", "*." + SDRSharpIQRecording.FILE_EXTENSION);
+        List<String> basebandGlobs = new ArrayList<>();
+        basebandGlobs.add("*.wav");
+        basebandGlobs.addAll(Arrays.asList(IQRecording.getExtensionGlobs()));
+        FileChooser.ExtensionFilter basebandFilter = new FileChooser.ExtensionFilter(
+                "Baseband Recordings (*.wav, *.iq, *.cs16, *.cu8, *.cs8, *.cf32)", basebandGlobs);
         fileChooser.getExtensionFilters().addAll(basebandFilter,
                 new FileChooser.ExtensionFilter("Wave Recordings (*.wav)", "*.wav"),
-                new FileChooser.ExtensionFilter("SDRSharp I/Q Recordings (*.iq)", "*." + SDRSharpIQRecording.FILE_EXTENSION));
+                new FileChooser.ExtensionFilter("Raw I/Q Recordings (*.iq, *.cs16, *.cu8, *.cs8, *.cf32)", IQRecording.getExtensionGlobs()));
         fileChooser.setSelectedExtensionFilter(basebandFilter);
 
         File selected = fileChooser.showOpenDialog(getDialogPane().getScene().getWindow());
@@ -151,15 +161,15 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
 
         mSelectedRecording = selected;
 
-        if(SDRSharpIQRecording.hasIQExtension(selected))
+        if(IQRecording.hasIQExtension(selected))
         {
-            SDRSharpIQRecording iqRecording = SDRSharpIQRecording.parse(selected);
+            IQRecording iqRecording = IQRecording.parse(selected);
 
             if(iqRecording == null)
             {
                 Alert alert = new Alert(Alert.AlertType.ERROR, "Unable to determine the sample rate and center " +
                         "frequency from the I/Q recording file name.\n\nExpected format: " +
-                        "yyyyMMdd-HHmmss_label_TUNER_123456789Hz_10MSps.iq");
+                        "yyyyMMdd-HHmmss_label_TUNER_123456789Hz_10MSps.iq (or .cs16, .cu8, .cs8, .cf32)");
                 alert.initOwner(getDialogPane().getScene().getWindow());
                 alert.setTitle("Unsupported I/Q Recording");
                 alert.setHeaderText(null);
@@ -179,6 +189,11 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
         else if(mFrequencyField.getText() == null || mFrequencyField.getText().isEmpty())
         {
             Matcher m = TUNER_RECORDING_PATTERN.matcher(selected.getName());
+
+            if(!m.matches())
+            {
+                m = RF_RECORDING_PATTERN.matcher(selected.getName());
+            }
 
             if(m.matches() && !m.group(1).isEmpty())
             {

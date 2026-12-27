@@ -21,10 +21,13 @@ package io.github.dsheirer.settings.identifier.talkgroup;
 
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSStandardTalkgroup;
 import io.github.dsheirer.settings.identifier.IntegerFormat;
 
 /**
- * Talkgroup and radio ID formatter for EDACS Extended Addressing: 16-bit talkgroups and 20-bit radio IDs.
+ * Talkgroup and radio ID formatter for EDACS.  The widths are for Extended Addressing: 16-bit talkgroups and 20-bit radio
+ * IDs.  The formatted value of a Standard or Networked talkgroup is its agency-fleet-subfleet (AFS).  A value without its
+ * identifier, as in an alias, does not say which addressing it is for, so its formatted value is decimal.
  */
 public class EDACSTalkgroupFormatter extends AbstractIntegerFormatter
 {
@@ -38,6 +41,11 @@ public class EDACSTalkgroupFormatter extends AbstractIntegerFormatter
      */
     public static String format(TalkgroupIdentifier identifier, IntegerFormat format, boolean fixedWidth)
     {
+        if(format == IntegerFormat.FORMATTED && identifier instanceof EDACSStandardTalkgroup standard)
+        {
+            return standard.getAfs();
+        }
+
         return format(identifier.getValue(), format, fixedWidth, TALKGROUP_DECIMAL_WIDTH, TALKGROUP_HEXADECIMAL_WIDTH);
     }
 

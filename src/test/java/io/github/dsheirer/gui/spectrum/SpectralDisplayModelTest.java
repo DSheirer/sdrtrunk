@@ -59,10 +59,13 @@ public class SpectralDisplayModelTest
         {
             model.setZoom(zoom, 852_000_000, 0.25);
 
+            //The frequency is rounded to the hertz, which is a larger share of a pixel at the deeper zoom levels
+            double tolerance = Math.max(0.01, 0.5 / model.getDisplayBandwidth() * width + 1E-6);
+
             for(double x = 0; x <= width; x += 37.5)
             {
                 long frequency = model.getFrequency(x, width);
-                assertEquals(x, model.getX(frequency, width), 0.01, "zoom " + zoom);
+                assertEquals(x, model.getX(frequency, width), tolerance, "zoom " + zoom);
             }
         }
     }

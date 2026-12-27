@@ -49,13 +49,13 @@ public class LiveSignalAnalysis
     /**
      * Channel request: at least 50 kHz, with no channel filter, so the tuner applies a wide filter
      */
-    private static final ChannelSpecification CHANNEL_SPECIFICATION = new ChannelSpecification(50000.0, 25000,
+    public static final ChannelSpecification CHANNEL_SPECIFICATION = new ChannelSpecification(50000.0, 25000,
         15000.0, 22500.0);
-    private static final int CHANNEL_BANDWIDTH = 25000;
+    public static final int CHANNEL_BANDWIDTH = 25000;
     /**
      * Share of the channel sample rate that the analyzer searches for the signal
      */
-    private static final double USABLE_BANDWIDTH_SHARE = 0.8;
+    public static final double USABLE_BANDWIDTH_SHARE = 0.8;
 
     private final Tuner mTuner;
     private final long mFrequency;

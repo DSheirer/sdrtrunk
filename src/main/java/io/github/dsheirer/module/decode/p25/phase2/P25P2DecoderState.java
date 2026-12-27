@@ -119,6 +119,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToU
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitVoiceChannelGrantUpdateExtendedLCCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitVoiceChannelGrantUpdateExtendedVCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisGroupRegroupExplicitEncryptionCommand;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisHVDChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerGpsLocation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaAcknowledgeResponse;
@@ -651,8 +652,11 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             case MOTOROLA_A8_ACKNOWLEDGE_RESPONSE:
                 processAcknowledge(message, mac);
                 break;
-            case L3HARRIS_81_UNKNOWN_OPCODE_129:
-                //Unknown
+            case L3HARRIS_81_HVD_CHANNEL_ANNOUNCEMENT:
+                if(mChannel.isStandardChannel() && mac instanceof L3HarrisHVDChannelAnnouncement hvd && hvd.hasChannel())
+                {
+                    mTrafficChannelManager.processHVDChannelAnnouncement(hvd.getChannel(), message.getTimestamp());
+                }
                 break;
             case PHASE1_88_UNKNOWN_LCCH_OPCODE:
                 //Unknown

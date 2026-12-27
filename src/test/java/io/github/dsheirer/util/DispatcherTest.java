@@ -18,6 +18,7 @@
  */
 package io.github.dsheirer.util;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -187,5 +189,174 @@ public class DispatcherTest
         dispatcher.stop();
 
         assertEquals(List.of(0, 1, 2, 3, 5, 5, 5), received);
+    }
+
+    /**
+     * Sends the elements from a new lossless producer thread
+     * @return the producer thread, started
+     */
+    private static Thread produceLossless(Dispatcher<Integer> dispatcher, int count, List<Boolean> accepted)
+    {
+        Thread producer = new Thread(() -> {
+            Dispatcher.setLosslessThread(true);
+
+            for(int x = 0; x < count; x++)
+            {
+                accepted.add(dispatcher.offer(x));
+            }
+        });
+        producer.start();
+        return producer;
+    }
+
+    /**
+     * Listener that receives the elements slowly
+     */
+    private static void receiveSlowly(Dispatcher<Integer> dispatcher, List<Integer> received)
+    {
+        dispatcher.setListener(element -> {
+            received.add(element);
+
+            try
+            {
+                Thread.sleep(1);
+            }
+            catch(InterruptedException ie)
+            {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private static List<Integer> range(int count)
+    {
+        List<Integer> values = new ArrayList<>();
+
+        for(int x = 0; x < count; x++)
+        {
+            values.add(x);
+        }
+
+        return values;
+    }
+
+    /**
+     * Test: a lossless producer waits for room in a full bounded queue instead of dropping elements.
+     */
+    @Test
+    void losslessProducerWaitsForRoom() throws Exception
+    {
+        Dispatcher<Integer> dispatcher = new Dispatcher<>("test", 1, MAXIMUM_QUEUE_SIZE);
+        List<Integer> received = new CopyOnWriteArrayList<>();
+        receiveSlowly(dispatcher, received);
+        dispatcher.start();
+        List<Boolean> accepted = new CopyOnWriteArrayList<>();
+        Thread producer = produceLossless(dispatcher, 200, accepted);
+        producer.join(10000);
+        awaitSize(received, 200);
+        dispatcher.stop();
+
+        assertFalse(accepted.contains(Boolean.FALSE), "A lossless producer's element was dropped");
+        assertEquals(range(200), received);
+    }
+
+    /**
+     * Test: a lossless producer waits for a weighted queue, which it fills to a share of the maximum weight.
+     */
+    @Test
+    void losslessProducerWaitsForWeightedRoom() throws Exception
+    {
+        Dispatcher<Integer> dispatcher = new Dispatcher<>("test", 1, value -> 1L, 40);
+        List<Integer> received = new CopyOnWriteArrayList<>();
+        receiveSlowly(dispatcher, received);
+        dispatcher.start();
+        List<Boolean> accepted = new CopyOnWriteArrayList<>();
+        Thread producer = produceLossless(dispatcher, 200, accepted);
+        producer.join(10000);
+        awaitSize(received, 200);
+        dispatcher.stop();
+
+        assertFalse(accepted.contains(Boolean.FALSE), "A lossless producer's element was dropped");
+        assertEquals(range(200), received);
+    }
+
+    /**
+     * Test: a dispatcher fed by a lossless producer passes the backpressure on to the dispatcher downstream, so that
+     * the slowest consumer of the chain paces the producer.
+     */
+    @Test
+    void losslessBackpressurePropagatesDownstream() throws Exception
+    {
+        Dispatcher<Integer> upstream = new Dispatcher<>("test upstream", 1, MAXIMUM_QUEUE_SIZE);
+        Dispatcher<Integer> downstream = new Dispatcher<>("test downstream", 1, MAXIMUM_QUEUE_SIZE);
+        List<Integer> received = new CopyOnWriteArrayList<>();
+        List<Boolean> forwarded = new CopyOnWriteArrayList<>();
+        upstream.setListener(element -> forwarded.add(downstream.offer(element)));
+        receiveSlowly(downstream, received);
+        downstream.start();
+        upstream.start();
+        List<Boolean> accepted = new CopyOnWriteArrayList<>();
+        Thread producer = produceLossless(upstream, 200, accepted);
+        producer.join(10000);
+        awaitSize(received, 200);
+        upstream.stop();
+        downstream.stop();
+
+        assertFalse(accepted.contains(Boolean.FALSE), "A lossless producer's element was dropped");
+        assertFalse(forwarded.contains(Boolean.FALSE), "The downstream dispatcher dropped an element");
+        assertEquals(range(200), received);
+    }
+
+    /**
+     * Test: a lossless producer waiting for room gives up when the dispatcher stops.
+     */
+    @Test
+    void losslessProducerStopsWaitingWhenStopped() throws Exception
+    {
+        Dispatcher<Integer> dispatcher = new Dispatcher<>("test", 1, MAXIMUM_QUEUE_SIZE);
+        CountDownLatch blocked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        dispatcher.setListener(element -> {
+            blocked.countDown();
+
+            try
+            {
+                release.await();
+            }
+            catch(InterruptedException ie)
+            {
+                Thread.currentThread().interrupt();
+            }
+        });
+        dispatcher.start();
+        List<Boolean> accepted = new CopyOnWriteArrayList<>();
+        //The consumer takes the queued elements at once and blocks on the first: more than twice the queue size fills
+        //the queue again
+        Thread producer = produceLossless(dispatcher, MAXIMUM_QUEUE_SIZE * 3, accepted);
+        assertTrue(blocked.await(5, TimeUnit.SECONDS), "Listener did not receive the first element");
+        Thread.sleep(100);
+        assertTrue(producer.isAlive(), "The lossless producer should wait for room");
+        dispatcher.stop();
+        producer.join(5000);
+        release.countDown();
+
+        assertFalse(producer.isAlive(), "The lossless producer should stop waiting when the dispatcher stops");
+        assertEquals(Boolean.FALSE, accepted.get(accepted.size() - 1));
+    }
+
+    /**
+     * Test: an ordinary producer still drops elements while a lossless producer's queue is full.
+     */
+    @Test
+    void ordinaryProducerIsNotLossless() throws Exception
+    {
+        assertFalse(Dispatcher.isLosslessThread());
+        Dispatcher<Integer> dispatcher = new Dispatcher<>("test", 1, MAXIMUM_QUEUE_SIZE);
+        List<Integer> received = dispatchWhileBlocked(dispatcher, MAXIMUM_QUEUE_SIZE + 10);
+        awaitSize(received, MAXIMUM_QUEUE_SIZE + 1);
+        Thread.sleep(50);
+        dispatcher.stop();
+
+        assertEquals(MAXIMUM_QUEUE_SIZE + 1, received.size());
     }
 }

@@ -32,6 +32,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.ToLongFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,11 +42,32 @@ import org.slf4j.LoggerFactory;
  * registered listener on this consumer/dispatcher thread.  Internally uses a single-thread thread pool to effect a
  * timer-based interval for processing to avoid excessive context switching inherent in a blocking queue.  Sizes the
  * thread pool to a single thread to ensure Garbage Collector can efficiently clean objects created on the thread.
+ *
+ * A bounded dispatcher drops elements when its queue is full, except for a producer on a lossless thread (see
+ * setLosslessThread), e.g. a recording replayed as fast as possible: that producer waits for room instead.  A
+ * dispatcher that receives an element from a lossless producer makes its own thread lossless until it restarts, so
+ * the whole processing chain fed by the lossless producer runs at the speed of its slowest consumer and loses nothing.
  */
 public class Dispatcher<E> implements Listener<E>
 {
     private final static Logger mLog = LoggerFactory.getLogger(Dispatcher.class);
     private static final long OVERFLOW_LOG_INTERVAL_MILLISECONDS = 10000;
+    /**
+     * Longest wait of a lossless producer for room in the queue, before it drops the element anyway, e.g. when the
+     * consumer thread is stuck
+     */
+    private static final long LOSSLESS_WAIT_LIMIT_MILLISECONDS = 30000;
+    private static final long LOSSLESS_WAIT_NANOSECONDS = 500_000;
+    /**
+     * Elements that a lossless producer queues before it waits, when the queue allows more.  A lossless producer keeps
+     * the queues full, so they are kept short enough to keep the consumer busy without filling memory.
+     */
+    private static final int LOSSLESS_QUEUE_LIMIT = 10;
+    /**
+     * Share of a weighted queue's maximum weight that a lossless producer fills before it waits
+     */
+    private static final int LOSSLESS_WEIGHT_DIVISOR = 4;
+    private static final ThreadLocal<Boolean> LOSSLESS = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private final BlockingQueue<E> mQueue;
     private Listener<E> mListener;
     private final AtomicBoolean mRunning = new AtomicBoolean();
@@ -59,6 +81,7 @@ public class Dispatcher<E> implements Listener<E>
     private final ToLongFunction<E> mWeigher;
     private volatile long mMaximumQueuedWeight = Long.MAX_VALUE;
     private final AtomicLong mQueuedWeight = new AtomicLong();
+    private volatile boolean mLossless;
 
     /**
      * Constructs an instance of a Dispatcher with integrated heartbeat support.
@@ -212,26 +235,22 @@ public class Dispatcher<E> implements Listener<E>
             return false;
         }
 
-        boolean queued;
+        boolean lossless = LOSSLESS.get();
+        boolean queued = enqueue(e, lossless);
 
-        if(mWeigher != null)
+        if(!queued && lossless)
         {
-            long weight = mWeigher.applyAsLong(e);
-            long queuedWeight = mQueuedWeight.addAndGet(weight);
+            queued = enqueueLossless(e);
 
-            if(queuedWeight > mMaximumQueuedWeight && queuedWeight > weight)
+            //Stopped while waiting: the element isn't wanted
+            if(!queued && !mRunning.get())
             {
-                mQueuedWeight.addAndGet(-weight);
-                queued = false;
-            }
-            else
-            {
-                queued = mQueue.offer(e);
+                return false;
             }
         }
-        else
+        else if(lossless && !mLossless)
         {
-            queued = mQueue.offer(e);
+            mLossless = true;
         }
 
         if(!queued)
@@ -246,6 +265,96 @@ public class Dispatcher<E> implements Listener<E>
                 mLastOverflowLogTimestamp = now;
                 mDroppedCount = 0;
             }
+        }
+
+        return queued;
+    }
+
+    /**
+     * Makes the calling thread a lossless producer, or an ordinary one: a lossless producer waits for room in a full
+     * dispatcher queue instead of dropping the element, and the dispatchers that it feeds become lossless producers
+     * for the dispatchers downstream.
+     * @param lossless true for a lossless producer
+     */
+    public static void setLosslessThread(boolean lossless)
+    {
+        LOSSLESS.set(lossless);
+    }
+
+    /**
+     * Indicates if the calling thread is a lossless producer
+     */
+    public static boolean isLosslessThread()
+    {
+        return LOSSLESS.get();
+    }
+
+    /**
+     * Waits for room in the queue for a lossless producer's element, while this dispatcher runs, up to the wait limit
+     * @return true if the element was queued
+     */
+    private boolean enqueueLossless(E e)
+    {
+        mLossless = true;
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOSSLESS_WAIT_LIMIT_MILLISECONDS);
+
+        while(mRunning.get() && System.nanoTime() < deadline)
+        {
+            LockSupport.parkNanos(LOSSLESS_WAIT_NANOSECONDS);
+
+            if(Thread.currentThread().isInterrupted())
+            {
+                return false;
+            }
+
+            if(enqueue(e, true))
+            {
+                return true;
+            }
+        }
+
+        if(mRunning.get())
+        {
+            mLog.warn("Dispatcher [" + mThreadName + "] lossless producer waited " + LOSSLESS_WAIT_LIMIT_MILLISECONDS +
+                " ms for room in the queue - dropping the element");
+        }
+
+        return false;
+    }
+
+    /**
+     * Adds the element to the queue when there's room
+     * @param lossless producer, for which the queue holds fewer elements
+     * @return true if queued
+     */
+    private boolean enqueue(E e, boolean lossless)
+    {
+        boolean queued;
+
+        if(lossless && mWeigher == null && mQueue.size() >= LOSSLESS_QUEUE_LIMIT)
+        {
+            return false;
+        }
+
+        if(mWeigher != null)
+        {
+            long weight = mWeigher.applyAsLong(e);
+            long queuedWeight = mQueuedWeight.addAndGet(weight);
+            long maximum = lossless ? Math.max(1, mMaximumQueuedWeight / LOSSLESS_WEIGHT_DIVISOR) : mMaximumQueuedWeight;
+
+            if(queuedWeight > maximum && queuedWeight > weight)
+            {
+                mQueuedWeight.addAndGet(-weight);
+                queued = false;
+            }
+            else
+            {
+                queued = mQueue.offer(e);
+            }
+        }
+        else
+        {
+            queued = mQueue.offer(e);
         }
 
         return queued;
@@ -273,6 +382,7 @@ public class Dispatcher<E> implements Listener<E>
 
             mQueue.clear();
             mQueuedWeight.set(0);
+            mLossless = false;
             mExecutorService = Executors.newSingleThreadScheduledExecutor(new NamingThreadFactory(mThreadName));
 
             Runnable r = (mHeartbeatManager != null ? new ProcessorWithHeartbeat() : new Processor());
@@ -363,6 +473,12 @@ public class Dispatcher<E> implements Listener<E>
      */
     private void process()
     {
+        //Pass a lossless producer's backpressure on to the dispatchers downstream
+        if(mLossless && !LOSSLESS.get())
+        {
+            LOSSLESS.set(Boolean.TRUE);
+        }
+
         List<E> elements = new ArrayList<>();
 
         mQueue.drainTo(elements);
