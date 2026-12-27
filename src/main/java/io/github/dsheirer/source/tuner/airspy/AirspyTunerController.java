@@ -173,14 +173,9 @@ public class AirspyTunerController extends TunerController
                 mSampleRates.add(DEFAULT_SAMPLE_RATE);
             }
 
-            //Real samples are at twice the complex sample rate.  libairspy still takes the complex sample rate (it
-            //looks the rate up in the device's complex rate table), so the rates above stay as they are.
-            if(mRealSampleOutput)
-            {
-                mDevice.setSampleType(SampleType.INT16_REAL);
-            }
-
             setFrequency(FREQUENCY_DEFAULT);
+            //setSampleRate() sets the rate while the sample type is FLOAT32_IQ, then switches to INT16_REAL for
+            //real-sample output, so the device is left in the correct type with the rate resolved correctly.
             setSampleRate(mSampleRates.get(0));
         }
         catch(AirspyException | SourceException | LinkageError e)
@@ -497,7 +492,22 @@ public class AirspyTunerController extends TunerController
 
                 try
                 {
-                    execute(device -> device.setSampleRate(rate.getRate()));
+                    execute(device ->
+                    {
+                        //jAirspy resolves a requested rate against the table for the device's current sample type,
+                        //and (unlike libairspy) reports real-sample rates at twice the complex rate.  Set the rate
+                        //while the type is FLOAT32_IQ so the complex-rate table is used and the requested rate
+                        //selects the right firmware rate, then switch to INT16_REAL for real-sample output.
+                        //Setting the rate in real mode would resolve the complex rate to the wrong (half-rate)
+                        //entry, so channels would land on the wrong frequencies and nothing would decode.
+                        device.setSampleType(SampleType.FLOAT32_IQ);
+                        device.setSampleRate(rate.getRate());
+
+                        if(mRealSampleOutput)
+                        {
+                            device.setSampleType(SampleType.INT16_REAL);
+                        }
+                    });
                     mSampleRate = rate.getRate();
                     mFrequencyController.setSampleRate(mSampleRate);
 
