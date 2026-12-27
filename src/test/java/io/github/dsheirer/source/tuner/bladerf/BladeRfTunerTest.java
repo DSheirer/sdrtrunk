@@ -28,6 +28,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.dsheirer.bladerf.GainMode;
 import io.github.dsheirer.bladerf.RxFir;
+import io.github.dsheirer.bladerf.SampleFormat;
 import io.github.dsheirer.bladerf.Version;
 import io.github.dsheirer.buffer.SignedByteNativeBuffer;
 import io.github.dsheirer.dsp.filter.channelizer.ComplexPolyphaseChannelizerM2;
@@ -128,6 +129,36 @@ class BladeRfTunerTest
         assertTrue(BladeRfTunerController.isOversampleSupported(new Version(0, 15, 0, "0.15.0")));
         assertTrue(BladeRfTunerController.isOversampleSupported(new Version(0, 16, 3, "0.16.3")));
         assertTrue(BladeRfTunerController.isOversampleSupported(new Version(1, 0, 0, "1.0.0")));
+    }
+
+    @Test
+    void formatGpioIsSetForTheStreamFormat()
+    {
+        long other = 0x57;
+        long stale = other | BladeRfTunerController.GPIO_8BIT_MODE | BladeRfTunerController.GPIO_TIMESTAMP |
+                BladeRfTunerController.GPIO_PACKET | BladeRfTunerController.GPIO_HIGHLY_PACKED_MODE;
+
+        assertEquals(other, BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC16_Q11, true));
+        assertEquals(other | BladeRfTunerController.GPIO_8BIT_MODE,
+                BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC8_Q7, true));
+        assertEquals(other | BladeRfTunerController.GPIO_8BIT_MODE,
+                BladeRfTunerController.getFormatGpio(other, SampleFormat.SC8_Q7, true));
+        assertEquals(other | BladeRfTunerController.GPIO_HIGHLY_PACKED_MODE,
+                BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC16_Q11_PACKED, true));
+        assertEquals(other | BladeRfTunerController.GPIO_TIMESTAMP,
+                BladeRfTunerController.getFormatGpio(other, SampleFormat.SC16_Q11_META, true));
+    }
+
+    @Test
+    void formatGpioOnlyChangesTheTimestampAndPacketBitsOfTheBladeRf1()
+    {
+        long other = 0x57 | BladeRfTunerController.GPIO_8BIT_MODE | BladeRfTunerController.GPIO_HIGHLY_PACKED_MODE;
+        long stale = other | BladeRfTunerController.GPIO_TIMESTAMP | BladeRfTunerController.GPIO_TIMESTAMP_DIV2 |
+                BladeRfTunerController.GPIO_PACKET;
+
+        assertEquals(other, BladeRfTunerController.getFormatGpio(stale, SampleFormat.SC16_Q11, false));
+        assertEquals(other | BladeRfTunerController.GPIO_TIMESTAMP | BladeRfTunerController.GPIO_TIMESTAMP_DIV2,
+                BladeRfTunerController.getFormatGpio(other, SampleFormat.SC16_Q11_META, false));
     }
 
     @Test
