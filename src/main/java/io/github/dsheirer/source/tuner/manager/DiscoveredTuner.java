@@ -221,6 +221,18 @@ public abstract class DiscoveredTuner implements ITunerErrorListener
     }
 
     /**
+     * Sets the center frequency in the tuner configuration, if there is one, after the tuner was tuned to it.
+     * @param frequency in Hertz
+     */
+    public void setConfiguredFrequency(long frequency)
+    {
+        if(hasTunerConfiguration())
+        {
+            getTunerConfiguration().setFrequency(frequency);
+        }
+    }
+
+    /**
      * Indicates if this discovered tuner has a tuner configuration
      */
     public boolean hasTunerConfiguration()
