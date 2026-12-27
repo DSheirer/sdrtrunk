@@ -33,6 +33,7 @@ public class HydraSdrTunerConfiguration extends TunerConfiguration
     private boolean mMixerAGC = false;
     private boolean mLNAAGC = false;
     private boolean mBiasT = false;
+    private boolean mPacking = false;
 
     /**
      * Default constructor for JAXB
@@ -140,5 +141,19 @@ public class HydraSdrTunerConfiguration extends TunerConfiguration
     public void setBiasT(boolean enabled)
     {
         mBiasT = enabled;
+    }
+
+    /**
+     * Sample packing: 12-bit samples are packed for USB transfer, which uses a quarter less USB bandwidth.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "packing")
+    public boolean isPacking()
+    {
+        return mPacking;
+    }
+
+    public void setPacking(boolean enabled)
+    {
+        mPacking = enabled;
     }
 }
