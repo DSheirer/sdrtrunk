@@ -28,6 +28,7 @@ import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.module.decode.moto.DecodeConfigMotorolaTypeII;
 import io.github.dsheirer.module.decode.moto.type.AnalogDeemphasis;
+import io.github.dsheirer.module.decode.moto.type.NoiseReduction;
 import io.github.dsheirer.module.decode.moto.type.BandplanType;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
@@ -86,6 +87,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
     private Spinner<Integer> mTrafficChannelPoolSizeSpinner;
     private Spinner<Integer> mSiteSpinner;
     private ComboBox<AnalogDeemphasis> mAnalogDeemphasisComboBox;
+    private ComboBox<NoiseReduction> mNoiseReductionComboBox;
 
     /**
      * Constructs an instance
@@ -169,6 +171,16 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
 
             GridPane.setConstraints(getSiteSpinner(), 3, row);
             gridPane.getChildren().add(getSiteSpinner());
+
+            row++;
+
+            Label noiseReductionLabel = new Label("Noise Reduction");
+            GridPane.setHalignment(noiseReductionLabel, HPos.RIGHT);
+            GridPane.setConstraints(noiseReductionLabel, 0, row);
+            gridPane.getChildren().add(noiseReductionLabel);
+
+            GridPane.setConstraints(getNoiseReductionComboBox(), 1, row);
+            gridPane.getChildren().add(getNoiseReductionComboBox());
 
             row++;
 
@@ -435,6 +447,23 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         return mAnalogDeemphasisComboBox;
     }
 
+    private ComboBox<NoiseReduction> getNoiseReductionComboBox()
+    {
+        if(mNoiseReductionComboBox == null)
+        {
+            mNoiseReductionComboBox = new ComboBox<>();
+            mNoiseReductionComboBox.getItems().addAll(NoiseReduction.values());
+            mNoiseReductionComboBox.getSelectionModel().select(DecodeConfigMotorolaTypeII.NOISE_REDUCTION_DEFAULT);
+            mNoiseReductionComboBox.setTooltip(new Tooltip("Turns down the steady background sound of analog " +
+                "voice.  The background is learned from the first few calls after the channel starts.  Takes " +
+                "effect on the next call."));
+            mNoiseReductionComboBox.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        }
+
+        return mNoiseReductionComboBox;
+    }
+
     private void updateObtFieldsVisibility()
     {
         boolean obtSelected = mBandplanComboBox != null &&
@@ -484,6 +513,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         getSiteSpinner().setDisable(config == null);
         getBandplanComboBox().setDisable(config == null);
         getAnalogDeemphasisComboBox().setDisable(config == null);
+        getNoiseReductionComboBox().setDisable(config == null);
 
         if(config instanceof DecodeConfigMotorolaTypeII decodeConfig)
         {
@@ -494,6 +524,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
             getTrafficChannelPoolSizeSpinner().getValueFactory().setValue(decodeConfig.getTrafficChannelPoolSize());
             getAnalogDeemphasisComboBox().getSelectionModel().select(decodeConfig.getAnalogDeemphasis());
             getSiteSpinner().getValueFactory().setValue(decodeConfig.getSite());
+            getNoiseReductionComboBox().getSelectionModel().select(decodeConfig.getNoiseReduction());
         }
         else
         {
@@ -505,6 +536,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
                 .setValue(DecodeConfigMotorolaTypeII.TRAFFIC_CHANNEL_POOL_SIZE_DEFAULT);
             getAnalogDeemphasisComboBox().getSelectionModel().select(DecodeConfigMotorolaTypeII.ANALOG_DEEMPHASIS_DEFAULT);
             getSiteSpinner().getValueFactory().setValue(DecodeConfigMotorolaTypeII.SITE_ANY);
+            getNoiseReductionComboBox().getSelectionModel().select(DecodeConfigMotorolaTypeII.NOISE_REDUCTION_DEFAULT);
         }
 
         updateObtFieldsVisibility();
@@ -537,6 +569,7 @@ public class MotorolaTypeIIConfigurationEditor extends ChannelConfigurationEdito
         config.setTrafficChannelPoolSize(getTrafficChannelPoolSizeSpinner().getValue());
         config.setAnalogDeemphasis(getAnalogDeemphasisComboBox().getSelectionModel().getSelectedItem());
         config.setSite(getSiteSpinner().getValue());
+        config.setNoiseReduction(getNoiseReductionComboBox().getSelectionModel().getSelectedItem());
 
         getItem().setDecodeConfiguration(config);
     }
