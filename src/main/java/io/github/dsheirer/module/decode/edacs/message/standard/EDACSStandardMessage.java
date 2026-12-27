@@ -97,6 +97,30 @@ public abstract class EDACSStandardMessage extends EDACSControlMessage
     }
 
     /**
+     * Message type A field value of this message, with the ESK mask removed
+     */
+    public int getMessageTypeA()
+    {
+        return getMessage().getInt(MESSAGE_TYPE_A);
+    }
+
+    /**
+     * Message type B field value of this message, which is only a message type when message type A is 7
+     */
+    public int getMessageTypeB()
+    {
+        return getMessage().getInt(MESSAGE_TYPE_B);
+    }
+
+    /**
+     * Message type D field value of this message, which is only a message type when message types A and B are 7
+     */
+    public int getMessageTypeD()
+    {
+        return getMessage().getInt(MESSAGE_TYPE_D);
+    }
+
+    /**
      * Creates the identifiers of the message.  A radio with the value 0 is not a radio and is left out.
      */
     protected List<Identifier> createIdentifiers()

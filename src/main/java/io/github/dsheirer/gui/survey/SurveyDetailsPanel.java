@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.survey;
 
+import io.github.dsheirer.module.analyze.OpcodeCount;
 import io.github.dsheirer.module.survey.SurveyEntry;
 import io.github.dsheirer.module.survey.SurveyRecording;
 import java.time.Instant;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
@@ -55,6 +57,10 @@ public class SurveyDetailsPanel extends VBox
     private static final double PANEL_WIDTH = 340;
     private static final double MIN_WIDTH = 220;
     private static final double NAME_WIDTH = 105;
+    /**
+     * Property of a grid that is a table: the copied text separates its cells with tabs
+     */
+    private static final String TABLE = "survey.details.table";
     private final SurveyReferenceSupport mReference;
     private final VBox mContent = new VBox(10);
     private final Label mTitle = new Label();
@@ -242,6 +248,73 @@ public class SurveyDetailsPanel extends VBox
 
             section("Recordings", recordings);
         }
+
+        //An inventory that saw no opcodes shows an empty table
+        if(entry.isOpcodeInventory() || !entry.getOpcodes().isEmpty())
+        {
+            section("Opcode Inventory", opcodes(entry.getOpcodes()));
+        }
+    }
+
+    /**
+     * Table of the opcode inventory: vendor, message and opcode, the decoder's name for the opcode, and the count
+     */
+    private static GridPane opcodes(List<OpcodeCount> opcodes)
+    {
+        GridPane grid = new GridPane();
+        grid.getProperties().put(TABLE, Boolean.TRUE);
+        grid.setHgap(8);
+        grid.setVgap(2);
+        grid.setStyle("-fx-font-size: 0.9em;");
+        //The vendor and count keep their width and the name wraps
+        ColumnConstraints vendor = new ColumnConstraints();
+        vendor.setMinWidth(Region.USE_PREF_SIZE);
+        ColumnConstraints opcode = new ColumnConstraints();
+        ColumnConstraints name = new ColumnConstraints();
+        name.setHgrow(Priority.ALWAYS);
+        name.setFillWidth(true);
+        ColumnConstraints count = new ColumnConstraints();
+        count.setMinWidth(Region.USE_PREF_SIZE);
+        count.setHalignment(HPos.RIGHT);
+        grid.getColumnConstraints().addAll(vendor, opcode, name, count);
+
+        List<Label> header = List.of(new Label("Vendor"), new Label("Opcode"), new Label("Name"),
+            new Label("Count"));
+
+        for(Label label: header)
+        {
+            label.setMinWidth(Region.USE_PREF_SIZE);
+            label.setStyle("-fx-font-weight: bold;");
+            label.setOpacity(0.7);
+        }
+
+        grid.addRow(0, header.toArray(new Node[0]));
+
+        for(OpcodeCount opcodeCount: opcodes)
+        {
+            Label vendorLabel = new Label(opcodeCount.getVendorLabel());
+            vendorLabel.setMinWidth(Region.USE_PREF_SIZE);
+            Label opcodeLabel = wrapping(opcodeCount.getOpcodeLabel());
+            //Underscores to spaces, so that the decoder's long names wrap
+            Label nameLabel = wrapping(opcodeCount.name() != null ? opcodeCount.name().replace('_', ' ') : "");
+
+            if(OpcodeCount.UNKNOWN.equals(opcodeCount.name()))
+            {
+                nameLabel.setOpacity(0.7);
+            }
+
+            Label countLabel = new Label(String.valueOf(opcodeCount.count()));
+            countLabel.setMinWidth(Region.USE_PREF_SIZE);
+
+            for(Label label: List.of(vendorLabel, opcodeLabel, nameLabel, countLabel))
+            {
+                GridPane.setValignment(label, VPos.TOP);
+            }
+
+            grid.addRow(grid.getRowCount(), vendorLabel, opcodeLabel, nameLabel, countLabel);
+        }
+
+        return grid;
     }
 
     /**
@@ -304,9 +377,11 @@ public class SurveyDetailsPanel extends VBox
                 }
             }
 
+            String separator = grid.getProperties().containsKey(TABLE) ? "\t" : ": ";
+
             for(List<String> cells: rows.values())
             {
-                sb.append(indent).append(String.join(": ", cells)).append("\n");
+                sb.append(indent).append(String.join(separator, cells)).append("\n");
             }
         }
         else if(node instanceof Labeled labeled)

@@ -63,6 +63,14 @@ public abstract class LtrNetMessage extends Message
     /**
      * Underlying binary message
      */
+    /**
+     * Channel field value of this message
+     */
+    public int getChannel()
+    {
+        return getChannel(getMessage());
+    }
+
     protected CorrectedBinaryMessage getMessage()
     {
         return mMessage;

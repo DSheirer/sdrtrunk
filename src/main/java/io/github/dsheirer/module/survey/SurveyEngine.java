@@ -1990,7 +1990,7 @@ public class SurveyEngine
             if(snapshot != null && snapshot.state() == AnalysisState.COMPLETE && SurveyFingerprint.hasSignal(snapshot) &&
                isWithinSearch(e, snapshot))
             {
-                SurveyFingerprint.apply(e, snapshot, time);
+                SurveyFingerprint.apply(e, snapshot, time, mConfiguration.isTakingOpcodeInventory());
             }
             else
             {

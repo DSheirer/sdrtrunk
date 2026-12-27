@@ -117,6 +117,14 @@ public class LinkSetup extends M17Message
     /**
      * Content of a stream transmission
      */
+    /**
+     * Data type field value, as transmitted
+     */
+    public int getDataTypeValue()
+    {
+        return getMessage().getInt(DATA_TYPE, DATA_TYPE + 1);
+    }
+
     public DataType getDataType()
     {
         return DataType.fromValue(getMessage().getInt(DATA_TYPE, DATA_TYPE + 1));

@@ -74,6 +74,7 @@ public class ProtocolDetails
 
     private final Map<String,Map<String,Integer>> mValues = new LinkedHashMap<>();
     private final Map<String,String> mDecisive = new LinkedHashMap<>();
+    private final Map<String,OpcodeCount> mOpcodes = new LinkedHashMap<>();
     private final BiConsumer<IMessage,ProtocolDetails> mExtractor;
 
     /**
@@ -141,12 +142,38 @@ public class ProtocolDetails
     }
 
     /**
+     * Counts a valid message with a vendor-specific opcode, or a standard opcode that the decoder doesn't recognize,
+     * for the opcode inventory
+     * @param message kind that carries the opcode, e.g. "TSBK OSP"
+     * @param vendor of the opcode, or OpcodeCount.STANDARD
+     * @param vendorId transmitted vendor ID, or -1 when the protocol doesn't have one
+     * @param opcode transmitted opcode value
+     * @param name of the opcode in the decoder, or OpcodeCount.UNKNOWN
+     */
+    public void addOpcode(String message, String vendor, int vendorId, int opcode, String name)
+    {
+        OpcodeCount count = new OpcodeCount(message, vendor, vendorId, opcode, name, 1);
+        mOpcodes.merge(count.key(), count, (a, b) -> a.withCount(a.count() + 1));
+    }
+
+    /**
+     * Opcode inventory: the counts of the vendor-specific and unrecognized opcodes, largest count first
+     */
+    public List<OpcodeCount> getOpcodes()
+    {
+        List<OpcodeCount> opcodes = new ArrayList<>(mOpcodes.values());
+        opcodes.sort(OpcodeCount.ORDER);
+        return opcodes;
+    }
+
+    /**
      * Clears the collected details
      */
     public void clear()
     {
         mValues.clear();
         mDecisive.clear();
+        mOpcodes.clear();
     }
 
     /**

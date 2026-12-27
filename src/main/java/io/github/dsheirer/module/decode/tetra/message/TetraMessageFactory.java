@@ -151,6 +151,7 @@ import io.github.dsheirer.module.decode.tetra.message.sndcp.SnUnitData;
  * created by the LlcMessageFactory, SDS content by the SdsMessageFactory and DMO messages by the DmMessageFactory.
  *
  * Methods return null for reserved PDU types and for PDUs that are too short to contain their mandatory elements.
+ * createLayer3() returns a TetraUnknownPdu for a reserved or unknown layer 3 PDU that isn't encrypted.
  */
 public class TetraMessageFactory
 {
@@ -261,7 +262,7 @@ public class TetraMessageFactory
         int discriminator = tlSdu.getInt(0, 2);
         CorrectedBinaryMessage pdu = tlSdu.getSubMessage(3, tlSdu.size());
 
-        return switch(discriminator)
+        TetraMessage message = switch(discriminator)
         {
             case PROTOCOL_MM -> uplink ? createUplinkMm(pdu, context) : createDownlinkMm(pdu, context);
             case PROTOCOL_CMCE -> uplink ? createUplinkCmce(pdu, context) : createDownlinkCmce(pdu, context);
@@ -269,6 +270,75 @@ public class TetraMessageFactory
             case PROTOCOL_MLE -> uplink ? createUplinkMle(pdu, context) : createDownlinkMle(pdu, context);
             default -> null;
         };
+
+        //An encrypted PDU's type is ciphertext
+        return message != null || context.isEncrypted() ? message : createUnknown(pdu, context, discriminator, uplink);
+    }
+
+    /**
+     * Creates the unknown PDU for a layer 3 PDU that no create method recognized: one with a reserved protocol
+     * discriminator, PDU type or PDU subtype.  A PDU that is too short to have its type or its mandatory elements isn't
+     * an unknown PDU.
+     * @return unknown PDU or null
+     */
+    static TetraUnknownPdu createUnknown(CorrectedBinaryMessage pdu, TetraContext context, int discriminator,
+                                         boolean uplink)
+    {
+        int type = -1;
+        int subtype = -1;
+
+        switch(discriminator)
+        {
+            case PROTOCOL_MM:
+                if(pdu.size() < 4)
+                {
+                    return null;
+                }
+                type = pdu.getInt(0, 3);
+                //Type 12 downlink and 3 uplink have a subtype, and every subtype is a PDU
+                if(type == (uplink ? 3 : 12))
+                {
+                    return null;
+                }
+                break;
+            case PROTOCOL_CMCE:
+                if(pdu.size() < 7)
+                {
+                    return null;
+                }
+                type = pdu.getInt(0, 4);
+                break;
+            case PROTOCOL_SNDCP:
+                if(pdu.size() < 8)
+                {
+                    return null;
+                }
+                type = pdu.getInt(0, 3);
+                if(type == 12 || type == 13)
+                {
+                    subtype = pdu.getInt(4, 7);
+                }
+                break;
+            case PROTOCOL_MLE:
+                if(pdu.size() < 3)
+                {
+                    return null;
+                }
+                type = pdu.getInt(0, 2);
+                if(!uplink && type == 7)
+                {
+                    if(pdu.size() < 7)
+                    {
+                        return null;
+                    }
+                    subtype = pdu.getInt(3, 6);
+                }
+                break;
+            default:
+                break;
+        }
+
+        return new TetraUnknownPdu(pdu, context, discriminator, uplink, type, subtype);
     }
 
     public static MleMessage createDownlinkMle(CorrectedBinaryMessage message, TetraContext context)

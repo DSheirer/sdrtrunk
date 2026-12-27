@@ -100,7 +100,7 @@ public final class MixedP25
                     .collect(Collectors.joining(" · "));
                 return new CandidateResult(NAME, CandidateGroup.PROTOCOL, Math.min(one.score(), two.score()),
                     one.validMessages() + two.validMessages(), one.invalidMessages() + two.invalidMessages(),
-                    text, null, Collections.unmodifiableMap(details));
+                    text, null, Collections.unmodifiableMap(details), OpcodeCount.merge(one.opcodes(), two.opcodes()));
             }
         }
         return best;

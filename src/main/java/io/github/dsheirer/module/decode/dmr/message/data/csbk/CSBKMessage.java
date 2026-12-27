@@ -143,7 +143,7 @@ public abstract class CSBKMessage extends DataMessage
     /**
      * Opcode numeric value
      */
-    protected int getOpcodeValue()
+    public int getOpcodeValue()
     {
         return getMessage().getInt(OPCODE);
     }
@@ -169,7 +169,7 @@ public abstract class CSBKMessage extends DataMessage
     /**
      * Numerical value for the vendor
      */
-    protected int getVendorID()
+    public int getVendorID()
     {
         return getMessage().getInt(VENDOR);
     }

@@ -178,7 +178,8 @@ public class DPMRMessageFactory
                     new RandomAccessRequest(message, timestamp, true, channelCode);
             case MessageFrame.MT_UDT_HEADER -> new UDTHeader(message, timestamp, true, channelCode);
             case MessageFrame.MT_APPENDED_DATA -> new AppendedData(message, timestamp, true, channelCode, 0);
-            default -> new UnknownMessage(message, timestamp, true, "RESERVED MESSAGE TYPE:" + messageType);
+            default -> new UnknownMessage(message, timestamp, true, "RESERVED MESSAGE TYPE:" + messageType,
+                UnknownMessage.MESSAGE_TYPE, messageType);
         };
 
         //Communications start headers announce the payload of the superframes that follow
@@ -283,6 +284,7 @@ public class DPMRMessageFactory
             case BroadcastMessage.TYPE_AMBIENCE_LISTENING -> new AmbienceListening(message, timestamp, true,
                 channelCode);
             default -> new UnknownMessage(message, timestamp, true, "RESERVED BROADCAST TYPE:" +
+                BroadcastMessage.getBroadcastType(message), UnknownMessage.BROADCAST_TYPE,
                 BroadcastMessage.getBroadcastType(message));
         };
     }

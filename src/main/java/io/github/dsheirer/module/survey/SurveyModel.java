@@ -600,6 +600,8 @@ public class SurveyModel
 
         kept.getRecordings().addAll(other.getRecordings());
         kept.getRecordings().sort(java.util.Comparator.comparingLong(SurveyRecording::start));
+        kept.setOpcodes(io.github.dsheirer.module.analyze.OpcodeCount.merge(kept.getOpcodes(), other.getOpcodes()));
+        kept.setOpcodeInventory(kept.isOpcodeInventory() || other.isOpcodeInventory());
     }
 
     /**

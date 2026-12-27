@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.analyze;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -32,17 +33,34 @@ import java.util.Map;
  * @param details of the system, e.g. "Color Code 1, Site 2", or null
  * @param status of a candidate that couldn't run, e.g. an unsupported sample rate, or null
  * @param detailValues of the system by label, e.g. "Site" to "1-2", in display order: the values behind the details
+ * @param opcodes inventory of the vendor-specific and unrecognized opcodes in the valid messages, largest count first
  */
 public record CandidateResult(String name, CandidateGroup group, double score, int validMessages,
-                              int invalidMessages, String details, String status, Map<String,String> detailValues)
+                              int invalidMessages, String details, String status, Map<String,String> detailValues,
+                              List<OpcodeCount> opcodes)
 {
+    public CandidateResult
+    {
+        detailValues = detailValues != null ? detailValues : Map.of();
+        opcodes = opcodes != null ? List.copyOf(opcodes) : List.of();
+    }
+
+    /**
+     * Constructs an instance without an opcode inventory
+     */
+    public CandidateResult(String name, CandidateGroup group, double score, int validMessages, int invalidMessages,
+                           String details, String status, Map<String,String> detailValues)
+    {
+        this(name, group, score, validMessages, invalidMessages, details, status, detailValues, List.of());
+    }
+
     /**
      * Constructs an instance without detail values
      */
     public CandidateResult(String name, CandidateGroup group, double score, int validMessages, int invalidMessages,
                            String details, String status)
     {
-        this(name, group, score, validMessages, invalidMessages, details, status, Map.of());
+        this(name, group, score, validMessages, invalidMessages, details, status, Map.of(), List.of());
     }
 
     /**

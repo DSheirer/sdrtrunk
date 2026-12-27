@@ -30,6 +30,7 @@ import io.github.dsheirer.module.analyze.CandidateGroup;
 import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
 import io.github.dsheirer.module.analyze.HeuristicResult;
+import io.github.dsheirer.module.analyze.OpcodeCount;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -376,5 +377,42 @@ public class SurveyFingerprintTest
             1000);
         assertEquals(SurveyEntry.Status.IDENTIFIED, ais.getStatus());
         assertEquals(25_000.0, ais.getBandwidth());
+    }
+
+    /**
+     * Test: with the inventory on, each analysis adds its opcode counts to the signal's; off, nothing is kept; a
+     * re-evaluation replaces them
+     */
+    @Test
+    void opcodeInventoryAddsUpAnalyses()
+    {
+        OpcodeCount tsbk = new OpcodeCount("TSBK OSP", "MOTOROLA", 0x90, 0x05, OpcodeCount.UNKNOWN, 4);
+        CandidateResult p25 = new CandidateResult("P25 Phase 1 C4FM", CandidateGroup.PROTOCOL, 1.0, 200, 0, null,
+            null, Map.of("Channel Type", "Control"), List.of(tsbk));
+
+        SurveyEntry off = new SurveyEntry();
+        SurveyFingerprint.apply(off, snapshot(12000, 20, p25), 1);
+        assertTrue(off.getOpcodes().isEmpty());
+        assertFalse(off.isOpcodeInventory());
+
+        //An inventory that saw no opcodes is still marked as taken
+        SurveyEntry none = new SurveyEntry();
+        SurveyFingerprint.apply(none, snapshot(12000, 20, new CandidateResult("DMR", CandidateGroup.PROTOCOL, 1.0, 200,
+            0, null, null, Map.of())), 1, true);
+        assertTrue(none.isOpcodeInventory());
+        assertTrue(none.getOpcodes().isEmpty());
+
+        SurveyEntry entry = new SurveyEntry();
+        SurveyFingerprint.apply(entry, snapshot(12000, 20, p25), 1, true);
+        SurveyFingerprint.apply(entry, snapshot(12000, 20, p25), 2, true);
+        assertEquals(1, entry.getOpcodes().size());
+        assertEquals(8, entry.getOpcodes().get(0).count());
+
+        SurveyFingerprint.reapply(entry, snapshot(12000, 20, p25), 3, true);
+        assertEquals(4, entry.getOpcodes().get(0).count());
+
+        //Without an identified protocol: nothing added
+        SurveyFingerprint.apply(entry, snapshot(12000, 20), 4, true);
+        assertEquals(4, entry.getOpcodes().get(0).count());
     }
 }

@@ -305,6 +305,14 @@ public class MPT1327Message extends Message
     }
 
     /**
+     * Message type number from block 1, as transmitted
+     */
+    public int getMessageTypeNumber()
+    {
+        return mMessage.getInt(B1_MESSAGE_TYPE);
+    }
+
+    /**
      * MPT1327 Site identifier
      */
     public String getSiteID()

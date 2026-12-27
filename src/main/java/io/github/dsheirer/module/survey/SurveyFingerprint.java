@@ -33,6 +33,7 @@ import io.github.dsheirer.module.analyze.IdenCandidate;
 import io.github.dsheirer.module.analyze.OpenSkyCandidate;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.HeuristicResult;
+import io.github.dsheirer.module.analyze.OpcodeCount;
 import io.github.dsheirer.module.analyze.ProtocolDetails;
 import io.github.dsheirer.module.analyze.TetrapolCandidate;
 import java.util.ArrayList;
@@ -126,9 +127,35 @@ public final class SurveyFingerprint
      */
     public static void apply(SurveyEntry entry, AnalysisSnapshot snapshot, long time)
     {
+        apply(entry, snapshot, time, false);
+    }
+
+    /**
+     * Applies a completed analysis that found the signal, as apply() does, and adds the opcode counts of the
+     * analysis to the signal's opcode inventory
+     * @param inventory true to add the counts of the identified protocol's vendor-specific and unrecognized opcodes
+     */
+    public static void apply(SurveyEntry entry, AnalysisSnapshot snapshot, long time, boolean inventory)
+    {
         applyAnalysis(entry, snapshot, time);
         //Also when an earlier identification is kept: the analysis measured the signal's width again
         applyChannelBandwidth(entry);
+
+        if(inventory)
+        {
+            entry.setOpcodeInventory(true);
+            entry.setOpcodes(OpcodeCount.merge(entry.getOpcodes(), getOpcodes(snapshot)));
+        }
+    }
+
+    /**
+     * Opcode counts of the protocol that the analysis identified, or an empty list.  Each analysis decodes its own
+     * samples, so the counts of successive analyses of a signal add up.
+     */
+    static List<OpcodeCount> getOpcodes(AnalysisSnapshot snapshot)
+    {
+        CandidateResult best = snapshot != null ? snapshot.getBestProtocol() : null;
+        return best != null && best.score() >= POSSIBLE_SCORE ? best.opcodes() : List.of();
     }
 
     /**
@@ -138,6 +165,22 @@ public final class SurveyFingerprint
      */
     public static void reapply(SurveyEntry entry, AnalysisSnapshot snapshot, long time)
     {
+        reapply(entry, snapshot, time, false);
+    }
+
+    /**
+     * Applies a re-evaluation as reapply() does.  The re-evaluation's opcode counts replace the signal's opcode
+     * inventory, since it decodes samples that earlier analyses may have decoded too.
+     * @param inventory true to replace the inventory with the re-evaluation's counts
+     */
+    public static void reapply(SurveyEntry entry, AnalysisSnapshot snapshot, long time, boolean inventory)
+    {
+        if(inventory)
+        {
+            entry.setOpcodeInventory(true);
+            entry.setOpcodes(getOpcodes(snapshot));
+        }
+
         entry.setProtocol(null);
         entry.setConfidence(0.0);
         entry.setStatus(SurveyEntry.Status.ANALYZING);

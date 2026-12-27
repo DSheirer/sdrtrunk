@@ -557,7 +557,8 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
         boolean revised = model.reviseEntry(before.getId(), e -> {
             if(found)
             {
-                SurveyFingerprint.reapply(e, snapshot, result.start() + result.durationMillis());
+                SurveyFingerprint.reapply(e, snapshot, result.start() + result.durationMillis(),
+                    model.getResults().getConfiguration().isTakingOpcodeInventory());
             }
 
             List<SurveyRecording> recordings = new ArrayList<>(e.getRecordings());
@@ -883,7 +884,8 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
         try
         {
             SurveyModel.Tracked tracked = model.addSignal(frequency, bandwidth, time, entry -> {
-                SurveyFingerprint.reapply(entry, snapshot, analyzed);
+                SurveyFingerprint.reapply(entry, snapshot, analyzed,
+                    model.getResults().getConfiguration().isTakingOpcodeInventory());
                 entry.getDetails().putIfAbsent(ADDED_DETAIL, "From signal analysis");
             });
 

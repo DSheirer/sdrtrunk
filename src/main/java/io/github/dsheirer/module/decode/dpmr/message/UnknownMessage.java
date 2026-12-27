@@ -29,7 +29,19 @@ import java.util.List;
  */
 public class UnknownMessage extends DPMRMessage
 {
+    /**
+     * Kind of the reserved value of a message with a reserved message type
+     */
+    public static final String MESSAGE_TYPE = "Message Type";
+
+    /**
+     * Kind of the reserved value of a broadcast with a reserved broadcast type
+     */
+    public static final String BROADCAST_TYPE = "Broadcast Type";
+
     private final String mDescription;
+    private final String mKind;
+    private final int mValue;
 
     /**
      * Constructs an instance
@@ -40,8 +52,37 @@ public class UnknownMessage extends DPMRMessage
      */
     public UnknownMessage(CorrectedBinaryMessage message, long timestamp, boolean valid, String description)
     {
+        this(message, timestamp, valid, description, null, -1);
+    }
+
+    /**
+     * Constructs an instance for a message with a reserved type value
+     * @param kind of the reserved value, e.g. MESSAGE_TYPE, or null
+     * @param value that is reserved, or -1
+     */
+    public UnknownMessage(CorrectedBinaryMessage message, long timestamp, boolean valid, String description,
+                          String kind, int value)
+    {
         super(message, timestamp, valid);
         mDescription = description;
+        mKind = kind;
+        mValue = value;
+    }
+
+    /**
+     * Kind of the reserved value that makes this message unknown, e.g. MESSAGE_TYPE, or null when it isn't one
+     */
+    public String getKind()
+    {
+        return mKind;
+    }
+
+    /**
+     * Reserved value that makes this message unknown, or -1
+     */
+    public int getValue()
+    {
+        return mValue;
     }
 
     @Override
