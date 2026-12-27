@@ -501,11 +501,21 @@ public class AirspyTunerController extends TunerController
                         //Setting the rate in real mode would resolve the complex rate to the wrong (half-rate)
                         //entry, so channels would land on the wrong frequencies and nothing would decode.
                         device.setSampleType(SampleType.FLOAT32_IQ);
-                        device.setSampleRate(rate.getRate());
 
-                        if(mRealSampleOutput)
+                        try
                         {
-                            device.setSampleType(SampleType.INT16_REAL);
+                            device.setSampleRate(rate.getRate());
+                        }
+                        finally
+                        {
+                            //Leave a real-output tuner in INT16_REAL even if the rate change failed: receive()
+                            //reads the device's sample type to choose how to interpret each buffer, so a rate
+                            //change that threw after the switch to FLOAT32_IQ would otherwise have it read the
+                            //INT16_REAL buffers as float IQ (or vice versa) until the next successful change.
+                            if(mRealSampleOutput)
+                            {
+                                device.setSampleType(SampleType.INT16_REAL);
+                            }
                         }
                     });
                     mSampleRate = rate.getRate();
