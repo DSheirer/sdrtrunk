@@ -58,6 +58,7 @@ public class SurveyEntry
     private List<SurveyRecording> mRecordings = new ArrayList<>();
     private List<OpcodeCount> mOpcodes = new ArrayList<>();
     private boolean mOpcodeInventory;
+    private List<SurveyEvidence> mEvidence = new ArrayList<>();
 
     public SurveyEntry()
     {
@@ -92,6 +93,7 @@ public class SurveyEntry
         mRecordings = new ArrayList<>(other.mRecordings);
         mOpcodes = new ArrayList<>(other.mOpcodes);
         mOpcodeInventory = other.mOpcodeInventory;
+        other.mEvidence.forEach(evidence -> mEvidence.add(new SurveyEvidence(evidence)));
     }
 
     /**
@@ -420,6 +422,19 @@ public class SurveyEntry
     public void setOpcodeInventory(boolean opcodeInventory)
     {
         mOpcodeInventory = opcodeInventory;
+    }
+
+    /**
+     * Evidence for protocols from the analyses that didn't identify the signal
+     */
+    public List<SurveyEvidence> getEvidence()
+    {
+        return mEvidence;
+    }
+
+    public void setEvidence(List<SurveyEvidence> evidence)
+    {
+        mEvidence = evidence != null ? new ArrayList<>(evidence) : new ArrayList<>();
     }
 
     @JsonIgnore

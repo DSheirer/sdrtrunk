@@ -39,6 +39,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -50,6 +51,7 @@ import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -61,14 +63,17 @@ import org.slf4j.LoggerFactory;
  *
  * The engine parks the tuner on a window of the survey's frequency ranges and keeps listening there.  The band
  * activity detector measures the window's activity, and every half second the engine looks at the signals on the air
- * right now: a new signal, e.g. a traffic channel keying up, gets an entry at once.  Each signal that isn't identified
- * yet has its channel baseband captured to disk while it's on the air, so every transmission counts however short, and
+ * since its last look: a new signal, e.g. a traffic channel keying up, gets an entry at once.  Each signal that isn't identified
+ * yet has its channel baseband captured to disk while it's on the air, from the start of the transmission that the
+ * survey noticed, which it keeps in memory for the moment that takes.  Every transmission counts however short, and
  * each chunk of captured signal is analyzed from its file.  When the disk limit leaves no room for a chunk, signals are
  * analyzed live instead.  On leaving a window, the captured baseband of each signal is kept or deleted as the
  * configuration says.  Each dwell adds the measured activity to the entries.
  *
- * A survey of one window never retunes.  With several windows, the engine leaves a window only when it has accounted
- * for every signal there (identified, or analyzed as often as the survey allows), no new signal has appeared for a
+ * A survey of one window never retunes.  With several windows, the engine visits every window for a few seconds first,
+ * and then returns to those with the most to gain, see {@link SurveySchedule}.  The analyses of a window's captures go
+ * on after the tuner leaves it.  When the configuration turns that off, the engine leaves a window only when it has
+ * accounted for every signal there (identified, or analyzed as often as the survey allows), no new signal has appeared for a
  * dwell, and nothing is being analyzed, or when the window's maximum time is up.
  */
 public class SurveyEngine
@@ -109,6 +114,10 @@ public class SurveyEngine
      */
     private static final long ON_AIR_MILLIS = 300;
     private static final int MAXIMUM_ANALYSES = 3;
+    /**
+     * Analyses of a signal that has evidence of a protocol, but not enough to identify it
+     */
+    private static final int MAXIMUM_PROMISING_ANALYSES = 6;
     private static final int MAXIMUM_MISSED_ANALYSES = 5;
     private static final long TUNER_RETRY_MILLIS = 30_000;
     /**
@@ -124,13 +133,33 @@ public class SurveyEngine
      */
     private static final long MINIMUM_CHUNK_MILLIS = 250;
     /**
-     * A shorter chunk isn't analyzed: the analyzer needs time to find the signal
+     * A shorter chunk isn't analyzed: the analyzer needs time to find the signal.  Half a second of a digital signal
+     * is identified more often than not.
      */
-    private static final long MINIMUM_ANALYSIS_MILLIS = 2000;
+    private static final long MINIMUM_ANALYSIS_MILLIS = 500;
+    /**
+     * The analysis of a shorter chunk counts only when it identifies the signal: a signal that isn't identified from a
+     * moment of it still gets its analyses of longer chunks
+     */
+    private static final long FULL_ANALYSIS_MILLIS = 2000;
+    /**
+     * Kept from before the start of a transmission: the activity is measured in 100 ms periods
+     */
+    private static final long PRE_TRIGGER_MARGIN_MILLIS = 250;
     /**
      * Longest wait, on leaving a window, for the analyses of its captured chunks
      */
     private static final long ANALYSIS_WAIT_MILLIS = 60_000;
+    /**
+     * Chunk analyses for each analysis thread that may wait or run while the survey visits other windows.  With more,
+     * the survey captures nothing new.  Bounds the captured baseband that waits on disk, and the wait at the end of the
+     * survey.
+     */
+    private static final int BACKLOG_PER_THREAD = 8;
+    /**
+     * A signal last seen this recently is worth staying for
+     */
+    private static final long ACTIVE_MILLIS = 3000;
     private static final DateTimeFormatter SCHEDULE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         .withZone(ZoneId.systemDefault());
 
@@ -140,6 +169,9 @@ public class SurveyEngine
     private final List<Listener<SurveyEngine>> mCompletionListeners = new ArrayList<>();
     private final Listener<INativeBuffer> mBufferListener = this::receive;
     private volatile BandActivityDetector mDetector;
+    private volatile SurveyWideband mWideband;
+    //Last moments of the tuner's samples, for the start of the transmissions captured
+    private volatile SurveyPreTrigger mPreTrigger;
     private volatile boolean mStopped;
     //Run before the survey tunes to another window, to release channels that can't move with the tuner
     private volatile Runnable mBeforeRetune;
@@ -153,6 +185,15 @@ public class SurveyEngine
      */
     private final Set<String> mUnsettled = new HashSet<>();
     private ExecutorService mAnalysisExecutor;
+    private final boolean mAdaptive = Boolean.getBoolean("sdrtrunk.survey.adaptive");
+    private volatile long mLastDeliveryDelay;
+    private int mChunkCapacity;
+    //Window that the tuner is parked on, or null
+    private Window mWindow;
+    //Visit of the survey's schedule, or null when the survey stays on each window until it's accounted for
+    private SurveySchedule.Visit mVisit;
+    //Signals found and chunks analyzed, to tell if a visit was worth it
+    private int mProgress;
     private final SurveyDiskBudget mDiskBudget;
     private boolean mDiskLimitReported;
     private final SurveyVoice.Context mVoiceContext;
@@ -456,13 +497,17 @@ public class SurveyEngine
             reserved = true;
             int threads = Math.max(1, mConfiguration.getMaxConcurrentAnalyses());
             AtomicInteger threadNumber = new AtomicInteger();
-            mAnalysisExecutor = Executors.newFixedThreadPool(threads, runnable -> {
+            ThreadFactory factory = runnable -> {
                 Thread thread = new Thread(runnable, "sdrtrunk survey analysis " + threadNumber.incrementAndGet());
                 thread.setDaemon(true);
                 //The tuner and its channels come first
                 thread.setPriority(Thread.MIN_PRIORITY);
                 return thread;
-            });
+            };
+            //Reserve space for every current capture to finish even if the previous batch is queued.
+            mChunkCapacity = 2 * getCaptureLimit();
+            mAnalysisExecutor = mAdaptive ? new SurveyAnalysisPool(threads, mChunkCapacity, factory) :
+                Executors.newFixedThreadPool(threads, factory);
             long wallStart = System.currentTimeMillis();
 
             if(mPacer != null)
@@ -531,8 +576,15 @@ public class SurveyEngine
             }
 
             int pass = 0;
+            SurveySchedule schedule = null;
 
-            if(windows.size() == 1)
+            if(windows.size() > 1 && mConfiguration.isMultiPass())
+            {
+                schedule = new SurveySchedule(windows.size(), mConfiguration.getDwellSeconds() * 1000L,
+                    mConfiguration.getMaxWindowMinutes() * 60_000L);
+                visitWindows(windows, schedule, end);
+            }
+            else if(windows.size() == 1)
             {
                 Window window = windows.getFirst();
                 surveyWindow(window, "Window " + describe(window), end, false);
@@ -560,6 +612,11 @@ public class SurveyEngine
             {
                 endState = SurveyResults.State.COMPLETE;
                 endMessage = pass > 1 ? "Complete after " + pass + " passes" : "Complete";
+
+                if(schedule != null && schedule.getCovered() < windows.size())
+                {
+                    endMessage = "Complete - time for " + schedule.getCovered() + " of " + windows.size() + " windows";
+                }
             }
         }
         catch(SurveyException e)
@@ -626,6 +683,116 @@ public class SurveyEngine
             {
                 listener.receive(this);
             }
+        }
+    }
+
+    /**
+     * Visits the windows as the schedule says, until the survey ends
+     */
+    private void visitWindows(List<Window> windows, SurveySchedule schedule, long end) throws Exception
+    {
+        while(!mStopped && !isExpired(end))
+        {
+            collectChunkAnalyses();
+            List<List<SurveyEntry>> unresolved = new ArrayList<>();
+
+            for(Window window: windows)
+            {
+                unresolved.add(getUnresolved(window));
+            }
+
+            SurveySchedule.Visit visit = schedule.next(unresolved);
+            Window window = windows.get(visit.window());
+            int progress = mProgress;
+            mVisit = visit;
+
+            try
+            {
+                surveyWindow(window, visit.kind() + ", window " + (visit.window() + 1) + " of " + windows.size() + ": " +
+                    describe(window), end, true);
+            }
+            finally
+            {
+                mVisit = null;
+            }
+
+            schedule.visited(visit, mProgress > progress);
+        }
+    }
+
+    /**
+     * Signals of the window that the survey wants to capture (again), except those being analyzed
+     */
+    private List<SurveyEntry> getUnresolved(Window window)
+    {
+        List<SurveyEntry> unresolved = new ArrayList<>();
+
+        for(SurveyEntry entry: mModel.getEntries(window.low(), window.high()))
+        {
+            if(entry.getStatus() != SurveyEntry.Status.ANALYZING && !isAccounted(entry) &&
+               isReachable(entry.getFrequency(), window))
+            {
+                unresolved.add(entry);
+            }
+        }
+
+        return unresolved;
+    }
+
+    /**
+     * Indicates if a visit of the schedule is over: its time is up, or it had its shortest time and there's no signal
+     * to stay for.  A refinement visit also stays for signals that are off the air.
+     * @param window visited
+     * @param millis that the visit lasted
+     */
+    private boolean isVisitOver(Window window, long millis)
+    {
+        if(millis >= mVisit.maximumMillis())
+        {
+            return true;
+        }
+
+        if(mVisit.kind() == SurveySchedule.Kind.DISCOVERY || millis < mVisit.minimumMillis() ||
+           (mVoice != null && mVoice.getChannelCount() > 0))
+        {
+            return false;
+        }
+
+        synchronized(mAnalyses)
+        {
+            if(!mAnalyses.isEmpty())
+            {
+                return false;
+            }
+        }
+
+        long active = now() - ACTIVE_MILLIS;
+
+        for(SurveyEntry entry: getUnresolved(window))
+        {
+            if(mVisit.kind() == SurveySchedule.Kind.REFINEMENT || entry.getLastSeen() >= active)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Indicates if so many chunk analyses wait, while the survey visits its windows, that more captures would only wait
+     * longer
+     */
+    private boolean isBacklogged()
+    {
+        if(mVisit == null)
+        {
+            return false;
+        }
+
+        synchronized(mChunkAnalyses)
+        {
+            return mChunkAnalyses.size() >= BACKLOG_PER_THREAD * Math.max(1, mConfiguration.getMaxConcurrentAnalyses());
         }
     }
 
@@ -852,19 +1019,31 @@ public class SurveyEngine
             {
                 mLog.warn("Survey unable to tune to " + window.center() + ": " + e.getMessage());
                 setStatus(position + " - unable to tune");
+                Thread.sleep(POLL_MILLIS);
                 return;
             }
 
             Thread.sleep(SETTLE_MILLIS);
         }
 
+        if(!mRecording)
+        {
+            //Otherwise a channel at the edge of the window, or beside the tuner's center, moves the tuner to fit it in,
+            //and every frequency detected after that is wrong
+            controller.setFrequencyHeld(true);
+        }
+
+        mWindow = window;
         long dwellMillis = mConfiguration.getDwellSeconds() * 1000L;
         long windowStart = System.currentTimeMillis();
         long lastNewSignal = windowStart;
         long cycleStart = windowStart;
         int dwells = 0;
         BandActivityDetector detector = createDetector(controller);
+        mWideband = new SurveyWideband(controller.getSampleRate(), controller.getFrequency());
+        mPreTrigger = new SurveyPreTrigger(controller.getSampleRate(), controller.getFrequency());
         mDetector = detector;
+        long lastElapsed = 0;
         boolean drained = false;
 
         try
@@ -888,10 +1067,12 @@ public class SurveyEngine
 
                 List<BandActivityDetector.DetectedSignal> signals = new ArrayList<>();
                 long elapsed;
+                long samplePosition;
 
                 synchronized(detector)
                 {
                     elapsed = detector.getElapsedMillis();
+                    samplePosition = mPreTrigger.getPosition();
 
                     for(BandActivityDetector.DetectedSignal signal: detector.getSignals())
                     {
@@ -902,6 +1083,9 @@ public class SurveyEngine
                     }
                 }
 
+                //A transmission that began and ended since the last look counts too
+                long recentMillis = Math.max(ON_AIR_MILLIS, elapsed - lastElapsed);
+                lastElapsed = elapsed;
                 int onAirCount = 0;
 
                 //Signals beside the identified signals in each detection, which the detection didn't split apart, with
@@ -913,7 +1097,7 @@ public class SurveyEngine
                 {
                     for(BandActivityDetector.DetectedSignal signal: signals)
                     {
-                        if(signal.quietMillis() <= ON_AIR_MILLIS)
+                        if(signal.quietMillis() <= recentMillis)
                         {
                             List<long[]> known = getKnownSignals(signal);
                             List<BandActivityDetector.DetectedSignal> beside;
@@ -934,32 +1118,36 @@ public class SurveyEngine
 
                 if(!finishing)
                 {
+                    Set<Integer> recent = new LinkedHashSet<>();
                     Set<Integer> onAir = new LinkedHashSet<>();
+                    Map<Integer,Long> onsets = new HashMap<>();
 
                     for(BandActivityDetector.DetectedSignal signal: signals)
                     {
-                        if(!draining && signal.quietMillis() <= ON_AIR_MILLIS)
+                        if(!draining && signal.quietMillis() <= recentMillis)
                         {
                             SurveyModel.Tracked tracked = mModel.track(signal, now());
-                            onAir.add(tracked.id());
+                            noteActivity(tracked.id(), signal, elapsed, samplePosition, recent, onAir, onsets);
 
                             if(tracked.created())
                             {
                                 lastNewSignal = System.currentTimeMillis();
+                                mProgress++;
                             }
                         }
                     }
 
                     for(int x = 0; x < residuals.size(); x++)
                     {
-                        if(residuals.get(x).quietMillis() <= ON_AIR_MILLIS)
+                        if(residuals.get(x).quietMillis() <= recentMillis)
                         {
                             SurveyModel.Tracked tracked = mModel.track(residuals.get(x), now(), searchBandwidths.get(x));
-                            onAir.add(tracked.id());
+                            noteActivity(tracked.id(), residuals.get(x), elapsed, samplePosition, recent, onAir, onsets);
 
                             if(tracked.created())
                             {
                                 lastNewSignal = System.currentTimeMillis();
+                                mProgress++;
                             }
                         }
                     }
@@ -967,12 +1155,34 @@ public class SurveyEngine
                     onAirCount = onAir.size();
                     collectAnalyses();
                     collectChunkAnalyses();
-                    updateCaptures(onAir);
-                    startAnalyses(onAir);
+                    updateCaptures(recent, onsets);
+
+                    //A live analysis takes longer than a discovery visit
+                    if(!isBacklogged() && (mVisit == null || mVisit.kind() != SurveySchedule.Kind.DISCOVERY))
+                    {
+                        startAnalyses(onAir);
+                    }
+
+                    if(mAnalysisExecutor instanceof SurveyAnalysisPool pool)
+                    {
+                        int live;
+
+                        synchronized(mAnalyses)
+                        {
+                            live = mAnalyses.size();
+                        }
+
+                        boolean delayed = mLastDeliveryDelay != 0 &&
+                            System.nanoTime() - mLastDeliveryDelay < TimeUnit.SECONDS.toNanos(2);
+                        pool.adjust(live, delayed, mDiskBudget.isFull(0));
+                    }
+
                     updateVoice(window);
                 }
 
-                if(elapsed >= dwellMillis || finishing)
+                boolean leaving = mVisit != null && isVisitOver(window, System.currentTimeMillis() - windowStart);
+
+                if(elapsed >= dwellMillis || finishing || leaving)
                 {
                     if(elapsed > 0)
                     {
@@ -986,13 +1196,14 @@ public class SurveyEngine
                     long usage = mDiskBudget.measure();
                     mModel.updateSurvey(results -> results.setDiskUsageBytes(usage));
 
-                    if(finishing)
+                    if(finishing || leaving)
                     {
                         return;
                     }
 
                     detector = createDetector(controller);
                     mDetector = detector;
+                    lastElapsed = 0;
                     cycleStart = System.currentTimeMillis();
                 }
                 else if(elapsed == 0 && System.currentTimeMillis() - cycleStart > dwellMillis * 2 + 5000)
@@ -1011,7 +1222,7 @@ public class SurveyEngine
                 boolean timeUp = mConfiguration.getMaxWindowMinutes() > 0 &&
                     now - windowStart >= mConfiguration.getMaxWindowMinutes() * 60_000L;
 
-                if(mayLeave && dwells > 0 && (timeUp ||
+                if(mVisit == null && mayLeave && dwells > 0 && (timeUp ||
                     (now - lastNewSignal >= dwellMillis && isAccounted(window))))
                 {
                     return;
@@ -1023,8 +1234,68 @@ public class SurveyEngine
         finally
         {
             mDetector = null;
+            mWideband = null;
+            mPreTrigger = null;
             stopAnalyses();
-            finishCaptures();
+
+            if(mVisit != null)
+            {
+                leaveCaptures();
+            }
+            else
+            {
+                finishCaptures();
+            }
+
+            mWindow = null;
+            controller.setFrequencyHeld(false);
+        }
+    }
+
+    /**
+     * Indicates if the tuner can deliver the frequency's channel while it's tuned to the window: the whole channel is
+     * within the tuner's usable bandwidth, and clear of its center where that isn't usable.  Always true for a
+     * recording.
+     */
+    private boolean isReachable(long frequency, Window window)
+    {
+        if(mRecording || window == null)
+        {
+            return true;
+        }
+
+        TunerController controller = mTuner.getTunerController();
+        long distance = Math.abs(frequency - window.center());
+        long half = LiveSignalAnalysis.CHANNEL_BANDWIDTH / 2;
+        return distance + half <= controller.getUsableHalfBandwidth() && (!controller.hasMiddleUnusableBandwidth() ||
+            distance - half > controller.getMiddleUnusableHalfBandwidth());
+    }
+
+    /**
+     * Notes a signal active since the last look
+     * @param id of the signal's entry
+     * @param signal detected
+     * @param elapsed time of the detector
+     * @param position in the kept tuner samples at the look
+     * @param recent signals active since the last look, to add to
+     * @param onAir signals still on the air, to add to
+     * @param onsets positions of the starts of the transmissions, to add to
+     */
+    private void noteActivity(int id, BandActivityDetector.DetectedSignal signal, long elapsed, long position,
+                              Set<Integer> recent, Set<Integer> onAir, Map<Integer,Long> onsets)
+    {
+        recent.add(id);
+
+        if(signal.quietMillis() <= ON_AIR_MILLIS)
+        {
+            onAir.add(id);
+        }
+
+        //A signal that was on when the detector started has no start to go back to
+        if(signal.onsetMillis() < elapsed)
+        {
+            double sampleRate = mTuner.getTunerController().getSampleRate();
+            onsets.put(id, position - Math.round(signal.onsetMillis() * sampleRate / 1000.0));
         }
     }
 
@@ -1172,7 +1443,7 @@ public class SurveyEngine
 
         for(SurveyEntry entry: mModel.getEntries(window.low(), window.high()))
         {
-            if(!isAccounted(entry))
+            if(!isAccounted(entry) && isReachable(entry.getFrequency(), window))
             {
                 return false;
             }
@@ -1288,9 +1559,13 @@ public class SurveyEngine
     /**
      * Updates the captures: tells them which signals are on the air, takes their finished chunks, finishes those no
      * longer wanted or all of them at the disk limit, and starts captures of the signals on the air that want one
+     * @param onAir signals active since the last look
+     * @param onsets positions in the kept tuner samples where the signals' transmissions start, for those that have one
      */
-    private void updateCaptures(Set<Integer> onAir)
+    private void updateCaptures(Set<Integer> onAir, Map<Integer,Long> onsets)
     {
+        //The samples' own time, without the offset to a recording's time
+        long time = now() - mTimeOffset;
         Map<Integer,SurveyChannelCapture> finished = new LinkedHashMap<>();
         Map<Integer,SurveyChannelCapture> running;
 
@@ -1304,7 +1579,7 @@ public class SurveyEngine
         for(Map.Entry<Integer,SurveyChannelCapture> entry: running.entrySet())
         {
             SurveyChannelCapture capture = entry.getValue();
-            capture.setOnAir(onAir.contains(entry.getKey()));
+            capture.setOnAir(onAir.contains(entry.getKey()), time);
 
             for(SurveyChannelCapture.Chunk chunk: capture.takeChunks())
             {
@@ -1361,11 +1636,17 @@ public class SurveyEngine
 
             synchronized(mCaptures)
             {
-                if(entry != null && !mCaptures.containsKey(id) && wantsCapture(entry, mConfiguration))
+                if(entry != null && !mCaptures.containsKey(id) && wantsCapture(entry, mConfiguration) &&
+                   isReachable(entry.getFrequency(), mWindow))
                 {
                     waiting.add(entry);
                 }
             }
+        }
+
+        if(isBacklogged())
+        {
+            return;
         }
 
         waiting.sort(CAPTURE_ORDER);
@@ -1380,6 +1661,18 @@ public class SurveyEngine
                     return;
                 }
 
+                if(mAdaptive)
+                {
+                    synchronized(mChunkAnalyses)
+                    {
+                        //Defer admission before opening a file. Existing captures can drain without blocking.
+                        if(mChunkAnalyses.size() + mCaptures.size() >= mChunkCapacity)
+                        {
+                            return;
+                        }
+                    }
+                }
+
                 if(mDiskBudget.getRoomFor(getChunkBytes()) <= mCaptures.size())
                 {
                     reportDiskLimit();
@@ -1389,10 +1682,19 @@ public class SurveyEngine
                 SurveyChannelCapture capture = new SurveyChannelCapture(mTuner, entry.getFrequency(),
                     mModel.getFolder(), mTimeOffset, chunkMillis);
 
-                if(capture.start())
+                Long onset = onsets.get(entry.getId());
+                //Null when the transmission started longer ago than the samples are kept
+                SurveyPreTrigger.Segment preTrigger = onset != null ? mPreTrigger.open(onset, PRE_TRIGGER_MARGIN_MILLIS) :
+                    null;
+                capture.setOnAir(true, time);
+
+                if(capture.start(mWideband, preTrigger))
                 {
-                    capture.setOnAir(true);
                     mCaptures.put(entry.getId(), capture);
+                }
+                else if(preTrigger != null)
+                {
+                    preTrigger.discard();
                 }
             }
         }
@@ -1573,21 +1875,18 @@ public class SurveyEngine
      */
     private void finishCaptures()
     {
-        Map<Integer,SurveyChannelCapture> captures;
-
-        synchronized(mCaptures)
-        {
-            captures = new LinkedHashMap<>(mCaptures);
-            mCaptures.clear();
-        }
-
-        finishCaptures(captures);
-
+        stopCaptures();
         long deadline = System.currentTimeMillis() + ANALYSIS_WAIT_MILLIS;
 
         while(!mStopped && System.currentTimeMillis() < deadline)
         {
             collectChunkAnalyses();
+
+            //Live work has stopped. Keep adjusting while the final queued recordings drain.
+            if(mAnalysisExecutor instanceof SurveyAnalysisPool pool)
+            {
+                pool.adjust(0, false, false);
+            }
 
             synchronized(mChunkAnalyses)
             {
@@ -1610,6 +1909,31 @@ public class SurveyEngine
 
         cancelChunkAnalyses();
         settleBaseband();
+    }
+
+    /**
+     * Ends a visit's captures: stops them, and keeps or deletes the captured baseband of the signals that aren't being
+     * analyzed.  The analyses go on while the tuner is on other windows.  The captures' channels are released, so
+     * nothing of them moves with the tuner.
+     */
+    private void leaveCaptures()
+    {
+        stopCaptures();
+        collectChunkAnalyses();
+        settleBaseband();
+    }
+
+    private void stopCaptures()
+    {
+        Map<Integer,SurveyChannelCapture> captures;
+
+        synchronized(mCaptures)
+        {
+            captures = new LinkedHashMap<>(mCaptures);
+            mCaptures.clear();
+        }
+
+        finishCaptures(captures);
     }
 
     /**
@@ -1664,13 +1988,38 @@ public class SurveyEngine
             long frequency = capture.getFrequency();
             double searchBandwidth = entry.getSearchBandwidth();
             WidebandSurvey.Result wideband = capture.getWideband();
+            String previous = previousProtocol(entry, frequency, chunk.start());
             Future<AnalysisSnapshot> future = mAnalysisExecutor.submit(() -> SurveyChunkAnalysis.analyze(chunk.file(),
                 frequency, searchBandwidth, chunk.start(), wideband,
-                () -> mStopped || Thread.currentThread().isInterrupted()));
-            mChunkAnalyses.put(target, new ChunkAnalysis(future, frequency, now()));
+                () -> mStopped || Thread.currentThread().isInterrupted(), previous));
+            //A signal that a short chunk or a discovery visit doesn't identify still gets all its analyses
+            boolean provisional = chunk.durationMillis() < FULL_ANALYSIS_MILLIS ||
+                (mVisit != null && mVisit.kind() == SurveySchedule.Kind.DISCOVERY);
+            mChunkAnalyses.put(target, new ChunkAnalysis(future, frequency, now(), provisional, relative,
+                chunk.start(), chunk.durationMillis()));
+            mProgress++;
         }
 
         mModel.updateEntry(target, e -> e.setStatus(SurveyEntry.Status.ANALYZING));
+    }
+
+    /**
+     * Use the existing entry as a short-lived hint. Earlier or overlapping chunks and corrected
+     * frequencies must establish their own evidence. No counts or metadata enter the new decoder.
+     */
+    static String previousProtocol(SurveyEntry entry, long frequency, long start)
+    {
+        long age = start - entry.getLastAnalyzed();
+
+        if(entry.getFrequency() == frequency && entry.getLastAnalyzed() > 0 && age > 0 &&
+            age <= TimeUnit.MINUTES.toMillis(2) && entry.getMissedAnalyses() == 0 &&
+            entry.getConfidence() >= SurveyFingerprint.POSSIBLE_SCORE &&
+            entry.getBandwidth() <= 25000)
+        {
+            return entry.getProtocol();
+        }
+
+        return null;
     }
 
     /**
@@ -1717,7 +2066,8 @@ public class SurveyEngine
                     e.getMessage());
             }
 
-            applyAnalysis(entry.getKey(), entry.getValue().frequency(), snapshot, time);
+            applyAnalysis(entry.getKey(), entry.getValue().frequency(), snapshot, time, entry.getValue().start(),
+                entry.getValue().durationMillis(), entry.getValue().provisional());
         }
 
         mModel.consolidate(Long.MIN_VALUE, Long.MAX_VALUE);
@@ -1741,6 +2091,11 @@ public class SurveyEngine
             entry.getValue().future().cancel(true);
             mModel.updateEntry(entry.getKey(), SurveyFingerprint::restoreStatus);
         }
+
+        if(mAnalysisExecutor instanceof SurveyAnalysisPool pool)
+        {
+            pool.purge();
+        }
     }
 
     /**
@@ -1762,11 +2117,38 @@ public class SurveyEngine
             mUnsettled.clear();
         }
 
+        Set<String> analyzing = new HashSet<>();
+
+        synchronized(mChunkAnalyses)
+        {
+            for(ChunkAnalysis analysis: mChunkAnalyses.values())
+            {
+                analyzing.add(analysis.path());
+            }
+        }
+
         long limit = mConfiguration.getBasebandSeconds() * 1000L;
         Set<String> seen = new HashSet<>();
 
         for(SurveyEntry entry: mModel.getEntries(Long.MIN_VALUE, Long.MAX_VALUE))
         {
+            //The analysis reads its chunk, and decides whether the entry's baseband is kept
+            if(entry.getRecordings().stream().anyMatch(recording -> analyzing.contains(recording.path())))
+            {
+                for(SurveyRecording recording: entry.getRecordings())
+                {
+                    if(unsettled.remove(recording.path()))
+                    {
+                        synchronized(mUnsettled)
+                        {
+                            mUnsettled.add(recording.path());
+                        }
+                    }
+                }
+
+                continue;
+            }
+
             boolean keep = isKept(entry, mConfiguration);
             long kept = 0;
             List<SurveyRecording> candidates = new ArrayList<>();
@@ -1855,6 +2237,7 @@ public class SurveyEngine
      */
     private void receive(INativeBuffer buffer)
     {
+        SurveyPreTrigger preTrigger = mPreTrigger;
         BandActivityDetector detector = mDetector;
 
         if(detector == null)
@@ -1862,13 +2245,41 @@ public class SurveyEngine
             return;
         }
 
+        if(mAdaptive && !mRecording && buffer.getTimestamp() > 0 &&
+            System.currentTimeMillis() - buffer.getTimestamp() > 100)
+        {
+            mLastDeliveryDelay = System.nanoTime();
+        }
+
         synchronized(detector)
         {
+            if(preTrigger != null)
+            {
+                preTrigger.receive(buffer);
+            }
+
+            SurveyWideband wideband = mWideband;
+
+            if(wideband != null && detector == mDetector)
+            {
+                wideband.beginBuffer();
+            }
+            else
+            {
+                wideband = null;
+            }
+
             Iterator<ComplexSamples> iterator = buffer.iterator();
 
             while(iterator.hasNext())
             {
-                detector.receive(iterator.next());
+                ComplexSamples samples = iterator.next();
+                detector.receive(samples);
+
+                if(wideband != null)
+                {
+                    wideband.receive(samples);
+                }
             }
         }
     }
@@ -1898,7 +2309,7 @@ public class SurveyEngine
             }
 
             //Signals that can't be captured, e.g. at the disk limit, are analyzed live
-            if(entry != null && needsAnalysis(entry) && !captured)
+            if(entry != null && needsAnalysis(entry) && !captured && isReachable(entry.getFrequency(), mWindow))
             {
                 pending.add(entry);
             }
@@ -1970,7 +2381,8 @@ public class SurveyEngine
         {
             entry.getValue().analysis().stop();
             applyAnalysis(entry.getKey(), entry.getValue().analysis().getFrequency(),
-                entry.getValue().result().get(), time);
+                entry.getValue().result().get(), time, entry.getValue().started() + mTimeOffset,
+                wall - entry.getValue().started(), false);
         }
 
         //An analysis gives the signal's channel frequency, which may show it's the same signal as another row
@@ -1982,15 +2394,29 @@ public class SurveyEngine
 
     /**
      * Applies an analysis result to its entry, or to the entry at its frequency when the entry was merged into another
-     * row during the analysis
+     * row during the analysis.  An analysis that doesn't identify the signal by itself does when it adds enough to the
+     * evidence of the analyses before it.
+     * @param start time of the first sample analyzed
+     * @param durationMillis of the samples analyzed
+     * @param provisional true when the analysis only counts if it identifies the signal.  Its evidence counts anyway.
      */
-    private void applyAnalysis(int id, long frequency, AnalysisSnapshot snapshot, long time)
+    private void applyAnalysis(int id, long frequency, AnalysisSnapshot snapshot, long time, long start,
+                               long durationMillis, boolean provisional)
     {
         java.util.function.Consumer<SurveyEntry> change = e -> {
-            if(snapshot != null && snapshot.state() == AnalysisState.COMPLETE && SurveyFingerprint.hasSignal(snapshot) &&
-               isWithinSearch(e, snapshot))
+            boolean usable = snapshot != null && snapshot.state() == AnalysisState.COMPLETE &&
+                isWithinSearch(e, snapshot);
+            AnalysisSnapshot combined = usable ? SurveyEvidence.accumulate(e, snapshot, start, durationMillis) : null;
+
+            if(provisional && (combined == null || !SurveyChunkAnalysis.isIdentified(combined)))
             {
-                SurveyFingerprint.apply(e, snapshot, time, mConfiguration.isTakingOpcodeInventory());
+                SurveyFingerprint.restoreStatus(e);
+                return;
+            }
+
+            if(combined != null && SurveyFingerprint.hasSignal(combined))
+            {
+                SurveyFingerprint.apply(e, combined, time, mConfiguration.isTakingOpcodeInventory());
             }
             else
             {
@@ -2033,7 +2459,8 @@ public class SurveyEngine
             case IDENTIFIED -> MixedP25.isSinglePhase(entry.getProtocol()) &&
                 ("Traffic".equals(entry.getChannelType()) || "Voice".equals(entry.getChannelType())) &&
                 entry.getAnalyses() < MAXIMUM_ANALYSES && entry.getMissedAnalyses() < MAXIMUM_MISSED_ANALYSES;
-            case DETECTED, POSSIBLE, UNIDENTIFIED -> entry.getAnalyses() < MAXIMUM_ANALYSES &&
+            case DETECTED, POSSIBLE, UNIDENTIFIED -> entry.getAnalyses() <
+                (SurveyEvidence.isPromising(entry) ? MAXIMUM_PROMISING_ANALYSES : MAXIMUM_ANALYSES) &&
                 entry.getMissedAnalyses() < MAXIMUM_MISSED_ANALYSES;
             default -> false;
         };
@@ -2064,8 +2491,13 @@ public class SurveyEngine
      * @param future of the analysis
      * @param frequency of the signal in Hertz
      * @param started survey time of the analysis' start, in milliseconds since the epoch
+     * @param provisional true when the result only counts if it identifies the signal
+     * @param path of the chunk in the survey folder
+     * @param start time of the chunk's first sample
+     * @param durationMillis of the chunk
      */
-    private record ChunkAnalysis(Future<AnalysisSnapshot> future, long frequency, long started)
+    private record ChunkAnalysis(Future<AnalysisSnapshot> future, long frequency, long started, boolean provisional,
+                                 String path, long start, long durationMillis)
     {
     }
 
@@ -2078,7 +2510,8 @@ public class SurveyEngine
 
     /**
      * Plans the tuner windows that cover the ranges.  A range that fits the usable bandwidth has one window at its
-     * center.  A wider range has overlapping windows, spread evenly across it.
+     * center.  A wider range has overlapping windows, spread evenly across it.  The windows leave half a channel at the
+     * edges of the tuner's bandwidth, so that the channels at the edges of the range are whole.
      *
      * @param ranges to cover
      * @param usableBandwidth of the tuner in Hertz
@@ -2096,7 +2529,10 @@ public class SurveyEngine
             return windows;
         }
 
-        long half = usableBandwidth / 2;
+        //A tuner with less bandwidth than a few channels has no room for a margin
+        long usable = usableBandwidth > 4 * LiveSignalAnalysis.CHANNEL_BANDWIDTH ?
+            usableBandwidth - LiveSignalAnalysis.CHANNEL_BANDWIDTH : usableBandwidth;
+        long half = usable / 2;
 
         for(SurveyConfiguration.FrequencyRange range: ranges)
         {
@@ -2110,16 +2546,16 @@ public class SurveyEngine
 
             long width = high - low;
 
-            if(width <= usableBandwidth)
+            if(width <= usable)
             {
                 long center = low + width / 2;
                 windows.add(new Window(center, low, high));
                 continue;
             }
 
-            long step = usableBandwidth - WINDOW_OVERLAP_HZ;
-            int count = (int)Math.ceil((double)(width - usableBandwidth) / step) + 1;
-            double spacing = (double)(width - usableBandwidth) / (count - 1);
+            long step = usable - WINDOW_OVERLAP_HZ;
+            int count = (int)Math.ceil((double)(width - usable) / step) + 1;
+            double spacing = (double)(width - usable) / (count - 1);
 
             for(int x = 0; x < count; x++)
             {

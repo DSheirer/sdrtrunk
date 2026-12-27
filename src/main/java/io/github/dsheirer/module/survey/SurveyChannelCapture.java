@@ -54,8 +54,9 @@ import org.slf4j.LoggerFactory;
  *
  * Only on-air samples are written, and the transmissions follow each other in a chunk file until the chunk holds the
  * chunk length of signal.  The last second before the signal is reported on the air is kept in memory and written
- * first, so that the detection delay doesn't cut the start of each transmission.  A tuner snapshot around the signal
- * is measured when the capture starts, for the analysis of signals wider than the channel.
+ * first, so that the detection delay doesn't cut the start of each transmission.  The transmission that started the
+ * capture began before the capture's channel did: its start comes from the tuner samples that the survey keeps, see
+ * {@link SurveyPreTrigger}.  A tuner snapshot around the signal is measured when the capture starts, for the analysis of signals wider than the channel.
  */
 public class SurveyChannelCapture
 {
@@ -86,6 +87,11 @@ public class SurveyChannelCapture
     private double mSampleRate;
     private int mLeadInSamples;
     private volatile boolean mOnAir;
+    //Time of the last look that found the signal active: samples up to it are written, and later samples wait for the
+    //next look.  By the samples' time, since the channel can be behind the survey, e.g. in a fast replay.
+    private volatile long mActiveUntil;
+    //Start of the transmission that started the capture, until it's joined to the channel's samples
+    private volatile SurveyPreTrigger.Segment mPreTrigger;
     private boolean mEnded;
     private WaveWriter mWriter;
     private Path mFile;
@@ -93,6 +99,8 @@ public class SurveyChannelCapture
     private long mChunkSamples;
     private long mPendingBytes;
     private WidebandSurvey mWideband;
+    private WidebandSurvey mShared;
+    private long mWidebandOffset;
     private WidebandSurvey.Result mWidebandResult;
     private Listener<INativeBuffer> mWidebandListener;
 
@@ -149,6 +157,22 @@ public class SurveyChannelCapture
      */
     public boolean start()
     {
+        return start(null);
+    }
+
+    boolean start(SurveyWideband shared)
+    {
+        return start(shared, null);
+    }
+
+    /**
+     * Obtains the channel and starts capturing
+     * @param shared wideband measurement, or null to measure for this capture
+     * @param preTrigger tuner samples from the start of the signal's transmission, or null
+     * @return true if capturing
+     */
+    boolean start(SurveyWideband shared, SurveyPreTrigger.Segment preTrigger)
+    {
         TunerChannelSource source;
 
         try
@@ -173,19 +197,36 @@ public class SurveyChannelCapture
         {
             mSource = source;
             mSampleRate = source.getSampleRate();
+            mPreTrigger = preTrigger;
         }
 
-        startWideband();
+        if(shared == null)
+        {
+            startWideband();
+        }
+        else
+        {
+            mShared = shared.request();
+            mWidebandOffset = mFrequency - shared.center();
+        }
+
         source.setListener(this::receive);
         source.start();
         return true;
     }
 
     /**
-     * Tells the capture whether the signal is on the air
+     * Tells the capture whether the signal was on the air since the survey's last look
+     * @param onAir true when it was active
+     * @param time of the look, by the clock of the samples' timestamps
      */
-    public void setOnAir(boolean onAir)
+    public void setOnAir(boolean onAir, long time)
     {
+        if(onAir)
+        {
+            mActiveUntil = time;
+        }
+
         mOnAir = onAir;
     }
 
@@ -212,6 +253,12 @@ public class SurveyChannelCapture
      */
     public synchronized WidebandSurvey.Result getWideband()
     {
+        if(mShared != null && mShared.isComplete())
+        {
+            mWidebandResult = mShared.measure(mWidebandOffset);
+            mShared = null;
+        }
+
         return mWidebandResult;
     }
 
@@ -220,6 +267,18 @@ public class SurveyChannelCapture
      */
     private void receive(ComplexSamples samples)
     {
+        SurveyPreTrigger.Segment preTrigger = mPreTrigger;
+
+        if(preTrigger != null)
+        {
+            samples = join(preTrigger, samples);
+
+            if(samples == null)
+            {
+                return;
+            }
+        }
+
         synchronized(this)
         {
             if(mEnded)
@@ -227,27 +286,29 @@ public class SurveyChannelCapture
                 return;
             }
 
-            if(!mOnAir)
+            mLeadIn.addLast(samples);
+            mLeadInSamples += samples.i().length;
+            writeLeadIn(false);
+
+            //While the signal is off the air, keep the last moments before it's reported on the air
+            while(!mOnAir && mLeadIn.size() > 1 && mLeadInSamples - mLeadIn.peekFirst().i().length >=
+                mSampleRate * LEAD_IN_MILLIS / 1000.0)
             {
-                //Keep the last moments before the signal is reported on the air
-                mLeadIn.addLast(samples);
-                mLeadInSamples += samples.i().length;
-
-                while(mLeadIn.size() > 1 && mLeadInSamples - mLeadIn.peekFirst().i().length >=
-                    mSampleRate * LEAD_IN_MILLIS / 1000.0)
-                {
-                    mLeadInSamples -= mLeadIn.removeFirst().i().length;
-                }
-
-                return;
+                mLeadInSamples -= mLeadIn.removeFirst().i().length;
             }
+        }
+    }
 
-            while(!mLeadIn.isEmpty())
-            {
-                write(mLeadIn.removeFirst());
-            }
-
-            mLeadInSamples = 0;
+    /**
+     * Writes the waiting samples up to the last look that found the signal active.  Called while synchronized.
+     * @param all true to write every waiting sample
+     */
+    private void writeLeadIn(boolean all)
+    {
+        while(!mEnded && !mLeadIn.isEmpty() && (all || getTime(mLeadIn.peekFirst()) <= mActiveUntil))
+        {
+            ComplexSamples samples = mLeadIn.removeFirst();
+            mLeadInSamples -= samples.i().length;
             write(samples);
 
             if(mChunkSamples >= mSampleRate * mChunkMillis / 1000.0)
@@ -255,6 +316,80 @@ public class SurveyChannelCapture
                 closeChunk();
             }
         }
+    }
+
+    private static long getTime(ComplexSamples samples)
+    {
+        return samples.timestamp() > 0 ? samples.timestamp() : System.currentTimeMillis();
+    }
+
+    /**
+     * Collects the channel's first samples, until there are enough to join them to the start of the transmission.
+     * Channel thread.
+     * @return the samples from the start of the transmission on, or the samples collected when they can't be joined, or
+     * null until enough samples are collected
+     */
+    private ComplexSamples join(SurveyPreTrigger.Segment preTrigger, ComplexSamples samples)
+    {
+        ComplexSamples first;
+
+        synchronized(this)
+        {
+            if(mEnded)
+            {
+                return null;
+            }
+
+            mLeadIn.addLast(samples);
+            mLeadInSamples += samples.i().length;
+
+            if(mLeadInSamples < mSampleRate * SurveyPreTrigger.JOIN_MILLIS / 1000.0)
+            {
+                return null;
+            }
+
+            first = merge(mLeadIn, mLeadInSamples);
+            mLeadIn.clear();
+            mLeadInSamples = 0;
+        }
+
+        ComplexSamples joined = null;
+
+        try
+        {
+            //Not while synchronized: it takes a moment, and the survey looks at the capture meanwhile
+            joined = preTrigger.join(mFrequency, first, mSampleRate);
+        }
+        catch(Exception e)
+        {
+            mLog.error("Error extracting the start of the signal at " + mFrequency, e);
+        }
+
+        mPreTrigger = null;
+
+        if(joined == null)
+        {
+            mLog.debug("The start of the signal at " + mFrequency + " doesn't match its channel - left out");
+            return first;
+        }
+
+        return joined;
+    }
+
+    private static ComplexSamples merge(Deque<ComplexSamples> buffers, int length)
+    {
+        float[] i = new float[length];
+        float[] q = new float[length];
+        int position = 0;
+
+        for(ComplexSamples samples: buffers)
+        {
+            System.arraycopy(samples.i(), 0, i, position, samples.i().length);
+            System.arraycopy(samples.q(), 0, q, position, samples.q().length);
+            position += samples.i().length;
+        }
+
+        return new ComplexSamples(i, q, buffers.peekFirst().timestamp());
     }
 
     /**
@@ -267,8 +402,7 @@ public class SurveyChannelCapture
             if(mWriter == null)
             {
                 //The samples' time: a recording replayed as fast as possible is ahead of the clock
-                mChunkStart = (samples.timestamp() > 0 ? samples.timestamp() : System.currentTimeMillis()) +
-                    mTimeOffset;
+                mChunkStart = getTime(samples) + mTimeOffset;
                 mFile = getChunkFile(mSurveyFolder.resolve(FOLDER), mFrequency, mChunkStart);
                 mWriter = new WaveWriter(new AudioFormat((float)mSampleRate, 16, 2, true, false), mFile);
                 mChunkSamples = 0;
@@ -371,12 +505,25 @@ public class SurveyChannelCapture
                 return;
             }
 
+            //Samples already received, up to the last look, or all of them when the signal is still on the air
+            if(mPreTrigger == null)
+            {
+                writeLeadIn(mOnAir);
+            }
+
             mEnded = true;
             source = mSource;
             mSource = null;
         }
 
         stopWideband();
+        SurveyPreTrigger.Segment preTrigger = mPreTrigger;
+
+        if(preTrigger != null)
+        {
+            mPreTrigger = null;
+            preTrigger.discard();
+        }
 
         if(source != null)
         {

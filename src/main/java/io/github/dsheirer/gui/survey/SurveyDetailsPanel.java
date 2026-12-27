@@ -21,12 +21,15 @@ package io.github.dsheirer.gui.survey;
 
 import io.github.dsheirer.module.analyze.OpcodeCount;
 import io.github.dsheirer.module.survey.SurveyEntry;
+import io.github.dsheirer.module.survey.SurveyEvidence;
 import io.github.dsheirer.module.survey.SurveyRecording;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.geometry.VPos;
@@ -201,6 +204,15 @@ public class SurveyDetailsPanel extends VBox
         add(signal, "Analyses", entry.getAnalyses() + (entry.getMissedAnalyses() > 0 ? " (off during " +
             entry.getMissedAnalyses() + ")" : ""));
         add(signal, "Last Analyzed", time(entry.getLastAnalyzed()));
+
+        //What the analyses found so far of a signal that they couldn't identify
+        if(entry.getStatus() != SurveyEntry.Status.IDENTIFIED && !entry.getEvidence().isEmpty())
+        {
+            add(signal, "Partial Evidence", entry.getEvidence().stream()
+                .sorted(Comparator.comparingDouble(SurveyEvidence::getScore).reversed()).map(SurveyEvidence::toString)
+                .collect(Collectors.joining(", ")));
+        }
+
         section("Signal", signal);
 
         Node referenceGraphic = mReference.createGraphic(entry);
