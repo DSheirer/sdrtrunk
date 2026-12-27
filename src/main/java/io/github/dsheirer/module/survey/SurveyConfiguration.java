@@ -67,6 +67,7 @@ public class SurveyConfiguration
     private int mMaxDiskMB = DEFAULT_MAX_DISK_MB;
     private boolean mAutoGain = true;
     private boolean mOpcodeInventory;
+    private boolean mMultiPass = true;
 
     public SurveyConfiguration()
     {
@@ -413,6 +414,21 @@ public class SurveyConfiguration
     public void setAutoGain(boolean autoGain)
     {
         mAutoGain = autoGain;
+    }
+
+    /**
+     * Indicates if a live survey of several windows first visits every window for a few seconds, and then returns to the
+     * windows with the most to gain.  Otherwise it stays on each window until its signals are accounted for.  Defaults
+     * to true.
+     */
+    public boolean isMultiPass()
+    {
+        return mMultiPass;
+    }
+
+    public void setMultiPass(boolean multiPass)
+    {
+        mMultiPass = multiPass;
     }
 
     /**

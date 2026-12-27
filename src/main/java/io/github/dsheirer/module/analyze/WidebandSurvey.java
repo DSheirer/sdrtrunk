@@ -58,7 +58,9 @@ public class WidebandSurvey
     private final float[] mFrameQ;
     private final double[] mSpectrum;
     private int mFramePointer;
-    private int mFrames;
+    private volatile int mFrames;
+    private double[] mSmoothed;
+    private double mFloor;
 
     /**
      * Constructs an instance
@@ -155,6 +157,12 @@ public class WidebandSurvey
      */
     public Result measure()
     {
+        return measure(mTargetOffset);
+    }
+
+    /** Measure another offset from the same completed spectrum. */
+    public synchronized Result measure(double targetOffset)
+    {
         if(!isComplete())
         {
             return null;
@@ -165,16 +173,22 @@ public class WidebandSurvey
 
         //Leave out the band edges, where the tuner's filter rolls off
         int edge = size / 20;
-        double[] db = new double[size];
-
-        for(int x = 0; x < size; x++)
+        if(mSmoothed == null)
         {
-            db[x] = 10.0 * Math.log10(Math.max(mSpectrum[x] / mFrames, 1E-30));
+            double[] db = new double[size];
+
+            for(int x = 0; x < size; x++)
+            {
+                db[x] = 10.0 * Math.log10(Math.max(mSpectrum[x] / mFrames, 1E-30));
+            }
+
+            mSmoothed = smooth(db, Math.max(1, (int)Math.round(SMOOTHING_HZ / binHz / 2)));
+            mFloor = floor(mSmoothed, edge, size - edge);
         }
 
-        double[] smoothed = smooth(db, Math.max(1, (int)Math.round(SMOOTHING_HZ / binHz / 2)));
-        double floor = floor(smoothed, edge, size - edge);
-        int target = (int)Math.round(mTargetOffset / binHz) + size / 2;
+        double[] smoothed = mSmoothed;
+        double floor = mFloor;
+        int target = (int)Math.round(targetOffset / binHz) + size / 2;
 
         if(target < edge || target >= size - edge || smoothed[target] < floor + SIGNAL_DB)
         {

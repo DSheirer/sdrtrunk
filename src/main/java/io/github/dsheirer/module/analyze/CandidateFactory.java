@@ -136,6 +136,9 @@ public final class CandidateFactory
     public static final String TETRA_COLOUR_CODE = "Colour Code";
     public static final String TETRA_MAIN_CARRIER = "Main Carrier";
 
+    static final String DMR = "DMR";
+    static final String DMR_COLOR_CODE = "DCC";
+
     private CandidateFactory()
     {
     }
@@ -156,7 +159,7 @@ public final class CandidateFactory
             .setVariant("P25 Phase 1", HeuristicResult.Heuristic.PSK));
         candidates.add(new P25PSKCandidate("P25 Phase 2", 6000, 40, P25P2SoftSyncDetector.SYNC_PATTERN,
             () -> new P25P2DecoderHDQPSK(new DecodeConfigP25Phase2()), CandidateFactory::extractP25Phase2));
-        candidates.add(new BasebandCandidate("DMR", 20, () -> new DMRDecoder(new DecodeConfigDMR(), false),
+        candidates.add(new BasebandCandidate(DMR, 20, () -> new DMRDecoder(new DecodeConfigDMR(), false),
             CandidateFactory::extractDMR));
         candidates.add(new BasebandCandidate("NXDN48", 20,
             () -> new NXDNDecoder(new DecodeConfigNXDN(TransmissionMode.M4800)),
@@ -363,7 +366,7 @@ public final class CandidateFactory
         if(message instanceof DataMessage dataMessage && dataMessage.getSlotType() != null)
         {
             //Digital color code
-            details.add("DCC", "DCC:" + dataMessage.getSlotType().getColorCode());
+            details.add(DMR_COLOR_CODE, "DCC:" + dataMessage.getSlotType().getColorCode());
         }
 
         io.github.dsheirer.module.decode.dmr.message.type.Vendor vendor = null;

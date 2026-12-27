@@ -39,6 +39,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -85,6 +86,10 @@ public class SurveyLayer extends SpectralDisplayLayer
     private static final double LEGEND_MARGIN = 6;
     //Marker of a signal whose channel is extracted: brighter than the unidentified status color
     private static final Color EXTRACTING_COLOR = Color.web("#FF3B30");
+    //Outline of the signal listened to: brighter than the identified status color
+    static final Color LISTENING_COLOR = Color.web("#39FF14");
+    private static final double LISTENING_LINE_WIDTH = 2.5;
+    private static final double LISTENING_OUTSET = 2;
     private static final double EXTRACTING_DOT = 7;
     private static final double EXTRACTING_PADDING = 4;
 
@@ -115,6 +120,8 @@ public class SurveyLayer extends SpectralDisplayLayer
     private volatile Function<SurveyEntry,String> mSignalActivity;
     //Marker of a signal the display is working on, e.g. extracting its channel, or null
     private volatile Function<SurveyEntry,SignalMarker> mSignalMarker;
+    //Id of the signal listened to, or -1
+    private volatile IntSupplier mListeningId;
     private volatile Set<Integer> mSelectedIds = Collections.emptySet();
     private SurveyModel mModel;
 
@@ -326,6 +333,8 @@ public class SurveyLayer extends SpectralDisplayLayer
         }
 
         Set<Integer> selected = mSelectedIds;
+        int listeningId = getListeningId();
+        Band listeningBand = null;
         SpectralDisplayTheme theme = getSpectralDisplay().getTheme();
         gc.setFont(FONT);
         gc.setTextBaseline(VPos.TOP);
@@ -339,6 +348,11 @@ public class SurveyLayer extends SpectralDisplayLayer
             boolean isSelected = selected.contains(entry.getId());
             SignalMarker marker = getMarker(entry);
             boolean extracting = marker != null;
+
+            if(entry.getId() == listeningId)
+            {
+                listeningBand = band;
+            }
 
             if(extracting)
             {
@@ -386,6 +400,15 @@ public class SurveyLayer extends SpectralDisplayLayer
 
                 gc.restore();
             }
+        }
+
+        if(listeningBand != null)
+        {
+            //Around the band, so that the selection and extraction edges stay visible
+            gc.setStroke(LISTENING_COLOR);
+            gc.setLineWidth(LISTENING_LINE_WIDTH);
+            gc.strokeRect(listeningBand.x() - LISTENING_OUTSET, LISTENING_LINE_WIDTH / 2.0,
+                listeningBand.width() + (LISTENING_OUTSET * 2), area.plotHeight() - LISTENING_LINE_WIDTH);
         }
 
         //Over every band, so a neighbor doesn't hide them
@@ -689,6 +712,22 @@ public class SurveyLayer extends SpectralDisplayLayer
     {
         mSignalMarker = signalMarker;
         requestRender();
+    }
+
+    /**
+     * Sets the source of the id of the signal listened to, which is outlined in green
+     * @param listeningId that gives the id, or -1 when not listening.  Called on the render thread.
+     */
+    public void setListeningId(IntSupplier listeningId)
+    {
+        mListeningId = listeningId;
+        requestRender();
+    }
+
+    private int getListeningId()
+    {
+        IntSupplier listeningId = mListeningId;
+        return listeningId != null ? listeningId.getAsInt() : -1;
     }
 
     /**

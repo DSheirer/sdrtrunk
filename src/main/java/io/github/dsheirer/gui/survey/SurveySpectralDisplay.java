@@ -62,9 +62,15 @@ import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.beans.value.ChangeListener;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.MenuItem;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.StackPane;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -133,6 +139,9 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
             update();
         }
     };
+    //Shows the signal listened to, with a stop button, whichever signal is selected
+    private final SurveyListeningBar mListeningBar = new SurveyListeningBar(this::stopListening);
+    private final Runnable mListeningListener = () -> runOnFxThread(this::updateListening);
     private Tuner mTuner;
     private boolean mProcessing;
     private volatile boolean mDisposed;
@@ -224,7 +233,24 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
         displayModel.sampleRateProperty().addListener((ob, ov, nv) -> retryPendingZoom());
 
         getSpectralDisplay().messageProperty().set(MESSAGE_NO_SURVEY);
+        //Left of the configuration panel, and moves aside while the panel is expanded
+        StackPane.setAlignment(mListeningBar, Pos.TOP_RIGHT);
+        StackPane.setMargin(mListeningBar, new Insets(6, 12, 6, 6));
+        getChildren().add(mListeningBar);
         installConfigPanel();
+        mListeningBar.translateXProperty().bind(getConfigPanel().widthProperty().negate());
+        mSurveyLayer.setListeningId(() -> mSurveyManager.getSignalTools().getListeningId(mSurveyManager.getModel()));
+        mSurveyManager.getSignalTools().addListeningListener(mListeningListener);
+        updateListening();
+        //Clicking the display focuses it, before a control in it takes the focus, so that Escape stops listening
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> requestFocus());
+        addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+            if(event.getCode() == KeyCode.ESCAPE && mListeningBar.isVisible())
+            {
+                stopListening();
+                event.consume();
+            }
+        });
         mSurveyLayer.setSignalMenuItems(this::getSignalMenuItems);
         mSurveyLayer.setSignalActivity(this::getSignalActivity);
         mSurveyLayer.setSignalMarker(this::getSignalMarker);
@@ -348,6 +374,23 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
     }
 
     /**
+     * Shows the signal listened to, or hides the listening bar when not listening.  JavaFX thread.
+     */
+    private void updateListening()
+    {
+        mListeningBar.show(mSurveyManager.getSignalTools().getListeningEntry());
+        getSpectralDisplay().requestRender();
+    }
+
+    /**
+     * Stops listening, on the display's thread since stopping a channel can block.  Any thread.
+     */
+    private void stopListening()
+    {
+        runOnDisplayThread(mSurveyManager.getSignalTools()::stopListening);
+    }
+
+    /**
      * Menu items for the signal that act on the tuner shown: listening, and extracting its channel.  JavaFX thread.
      */
     private List<MenuItem> getSignalMenuItems(SurveyEntry entry)
@@ -363,12 +406,10 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
 
         boolean inRange = isInRange(tuner, entry);
 
-        if(tools.getListeningId() == entry.getId())
-        {
-            items.add(ChannelMenus.createItem("Stop Listening", ChannelMenus.State.CANDIDATE,
-                () -> runOnDisplayThread(tools::stopListening)));
-        }
-        else if(tools.canListen())
+        int listeningId = tools.getListeningId(mSurveyManager.getModel());
+
+        //Listening to another signal switches to it
+        if(listeningId != entry.getId() && tools.canListen())
         {
             MenuItem listen = ChannelMenus.createItem("Listen", ChannelMenus.State.CANDIDATE,
                 () -> runOnDisplayThread(() -> {
@@ -385,6 +426,12 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
                 }));
             listen.setDisable(!inRange);
             items.add(listen);
+        }
+
+        //On every signal, so the signal listened to doesn't have to be found again
+        if(listeningId >= 0)
+        {
+            items.add(ChannelMenus.createItem("Stop Listening", ChannelMenus.State.CANDIDATE, this::stopListening));
         }
 
         //Live analysis of the signal's channel, centered on the signal; the display's own menu item analyzes the
@@ -1269,6 +1316,7 @@ public class SurveySpectralDisplay extends DftSpectralDisplay implements ISource
         runOnFxThread(mExtractionTicker::stop);
         mSurveyManager.removeListener(mManagerListener);
         mSurveyManager.getSignalTools().removeTunerMovingListener(mTunerMovingListener);
+        mSurveyManager.getSignalTools().removeListeningListener(mListeningListener);
         mSignalAnalysisLayer.close();
         mExecutor.shutdown();
 

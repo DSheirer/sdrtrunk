@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.dsheirer.module.analyze.AFSKMode;
 import io.github.dsheirer.module.analyze.AnalysisSnapshot;
 import io.github.dsheirer.module.analyze.AnalysisState;
+import io.github.dsheirer.module.analyze.CandidateFactory;
 import io.github.dsheirer.module.analyze.CandidateGroup;
 import io.github.dsheirer.module.analyze.CandidateResult;
 import io.github.dsheirer.module.analyze.DataCandidate;
@@ -108,6 +109,50 @@ public class SurveyFingerprintTest
         SurveyFingerprint.apply(nxdn, snapshot(2_100, 4,
             new CandidateResult("NXDN48", CandidateGroup.PROTOCOL, 0.95, 40, 0, null, null)), 1000);
         assertEquals(6_250.0, nxdn.getBandwidth());
+    }
+
+    /**
+     * Test: an identified MPT-1327 signal is 12.5 kHz wide, whether it measured narrower or wider.  A possible one keeps
+     * its measured width.
+     */
+    @Test
+    void identifiedMpt1327IsANarrowbandChannelWide()
+    {
+        for(double measured: new double[]{6_000, 16_000})
+        {
+            SurveyEntry entry = new SurveyEntry();
+            SurveyFingerprint.apply(entry, snapshot(measured, 18,
+                new CandidateResult("MPT-1327", CandidateGroup.PROTOCOL, 0.95, 20, 0, null, null)), 1000);
+            assertEquals(SurveyEntry.Status.IDENTIFIED, entry.getStatus());
+            assertEquals(12_500.0, entry.getBandwidth());
+        }
+
+        SurveyEntry possible = new SurveyEntry();
+        SurveyFingerprint.apply(possible, snapshot(6_000, 18,
+            new CandidateResult("MPT-1327", CandidateGroup.PROTOCOL, 0.6, 4, 0, null, null)), 1000);
+        assertEquals(6_000.0, possible.getBandwidth());
+    }
+
+    /**
+     * Test: a confirmed pager signal is 12.5 kHz wide, or 25 kHz when it measures wider than 12.5 kHz.  A later narrow
+     * measurement, e.g. between pages, doesn't shrink it.
+     */
+    @Test
+    void confirmedPagerHasAPagingChannelsWidth()
+    {
+        CandidateResult pager = new CandidateResult(CandidateFactory.PAGER, CandidateGroup.SIGNALING, 0.95, 12, 0, null,
+            null);
+
+        for(double[] widths: new double[][]{{0, 12_500}, {7_000, 12_500}, {12_500, 12_500}, {14_000, 25_000},
+            {25_000, 25_000}})
+        {
+            SurveyEntry entry = new SurveyEntry();
+            SurveyFingerprint.apply(entry, snapshot(widths[0], 18, pager), 1000);
+            assertEquals(SurveyFingerprint.PAGER, entry.getProtocol());
+            assertEquals(widths[1], entry.getBandwidth(), "Measured " + widths[0]);
+            SurveyFingerprint.apply(entry, snapshot(3_000, 5, pager), 2000);
+            assertEquals(widths[1], entry.getBandwidth(), "Measured " + widths[0] + ", then narrower");
+        }
     }
 
     /**
