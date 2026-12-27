@@ -30,6 +30,7 @@ import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 public class BladeRfTunerConfiguration extends TunerConfiguration
 {
     private int mSampleRate = BladeRfSampleRate.DEFAULT.getRate();
+    private BladeRfSampleFormat mSampleFormat = BladeRfSampleFormat.DEFAULT;
     private GainMode mGainMode = BladeRfTunerController.GAIN_MODE_DEFAULT;
     private int mGain = BladeRfTunerController.GAIN_DEFAULT;
     private boolean mBiasT = false;
@@ -67,6 +68,17 @@ public class BladeRfTunerConfiguration extends TunerConfiguration
     public void setSampleRate(int sampleRate)
     {
         mSampleRate = sampleRate;
+    }
+
+    @JacksonXmlProperty(isAttribute = true, localName = "sample_format")
+    public BladeRfSampleFormat getSampleFormat()
+    {
+        return mSampleFormat;
+    }
+
+    public void setSampleFormat(BladeRfSampleFormat sampleFormat)
+    {
+        mSampleFormat = sampleFormat;
     }
 
     @JacksonXmlProperty(isAttribute = true, localName = "gain_mode")

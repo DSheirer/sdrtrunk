@@ -25,6 +25,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
 import io.github.dsheirer.source.tuner.airspy.AirspyTunerConfiguration;
 import io.github.dsheirer.source.tuner.airspy.AirspyTunerController;
+import io.github.dsheirer.source.tuner.ITunerErrorListener;
+import io.github.dsheirer.source.tuner.bladerf.BladeRfSampleFormat;
+import io.github.dsheirer.source.tuner.bladerf.BladeRfTunerConfiguration;
+import io.github.dsheirer.source.tuner.bladerf.BladeRfTunerController;
 import io.github.dsheirer.source.tuner.rtl.RTL2832TunerController;
 import io.github.dsheirer.source.tuner.rtl.e4k.E4KTunerConfiguration;
 import io.github.dsheirer.source.tuner.sdrplay.RspSampleRate;
@@ -204,6 +208,29 @@ public class TunerConfigurationJsonTest
         TunerOptions.OptionsView e4k = TunerOptions.of(new E4KTunerConfiguration("unit-test"), null, List.of());
         assertTrue(e4k.fields().stream().noneMatch(f -> f.name().equals("masterGain")));
         assertEquals(RTL2832TunerController.E4K_IF_GAIN_MAXIMUM, field(e4k, "ifgainDb").maximum());
+    }
+
+    @Test
+    void bladeRfSampleFormatsFollowTheDevice()
+    {
+        //Without a device, 8-bit samples aren't known to be supported
+        BladeRfTunerController controller = new BladeRfTunerController(1, "1", new ITunerErrorListener()
+        {
+            @Override
+            public void setErrorMessage(String errorMessage)
+            {
+            }
+
+            @Override
+            public void tunerRemoved()
+            {
+            }
+        });
+        TunerOptions.OptionsView options = TunerOptions.of(new BladeRfTunerConfiguration("unit-test"), controller,
+            List.of());
+        List<String> formats = field(options, "sampleFormat").choices().stream()
+            .map(choice -> choice.value().asText()).toList();
+        assertEquals(List.of(BladeRfSampleFormat.AUTO.name(), BladeRfSampleFormat.SC16.name()), formats);
     }
 
     private static TunerOptions.FieldOption field(TunerOptions.OptionsView options, String name)

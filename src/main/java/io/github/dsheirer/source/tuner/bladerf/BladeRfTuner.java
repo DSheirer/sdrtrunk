@@ -74,8 +74,8 @@ public class BladeRfTuner extends Tuner
     @Override
     public double getSampleSize()
     {
-        BladeRfSampleRate rate = getController().getBladeRfSampleRate();
-        return rate != null && rate.isOversampled() ? SAMPLE_SIZE_8_BIT : SAMPLE_SIZE_12_BIT;
+        return getController().getStreamSampleFormat() == BladeRfSampleFormat.SC8 ? SAMPLE_SIZE_8_BIT :
+                SAMPLE_SIZE_12_BIT;
     }
 
     @Override
