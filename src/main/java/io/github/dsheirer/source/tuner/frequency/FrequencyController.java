@@ -22,8 +22,8 @@ import io.github.dsheirer.source.ISourceEventProcessor;
 import io.github.dsheirer.source.InvalidFrequencyException;
 import io.github.dsheirer.source.SourceEvent;
 import io.github.dsheirer.source.SourceException;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,7 +40,8 @@ public class FrequencyController
     private double mFrequencyCorrection = 0.0d;
     private double mSampleRate = 0.0d;
     private boolean mSampleRateLocked = false;
-    private List<ISourceEventProcessor> mProcessors = new ArrayList<>();
+    //Copy on write, since dispose() can clear it from another thread during a broadcast
+    private List<ISourceEventProcessor> mProcessors = new CopyOnWriteArrayList<>();
 
     /**
      * Constructs an instance
@@ -280,9 +281,13 @@ public class FrequencyController
      */
     public void addSourceEventProcessor(ISourceEventProcessor processor)
     {
-        if(mTunable != null)
+        //dispose() can clear the tunable from another thread, so keep the lock to always release the one that was taken
+        Tunable tunable = mTunable;
+
+        if(tunable != null)
         {
-            mTunable.getLock().lock();
+            ReentrantLock lock = tunable.getLock();
+            lock.lock();
 
             try
             {
@@ -293,7 +298,7 @@ public class FrequencyController
             }
             finally
             {
-                mTunable.getLock().unlock();
+                lock.unlock();
             }
         }
     }
@@ -303,9 +308,13 @@ public class FrequencyController
      */
     public void removeSourceEventProcessor(ISourceEventProcessor processor)
     {
-        if(mTunable != null)
+        //dispose() can clear the tunable from another thread, so keep the lock to always release the one that was taken
+        Tunable tunable = mTunable;
+
+        if(tunable != null)
         {
-            mTunable.getLock().lock();
+            ReentrantLock lock = tunable.getLock();
+            lock.lock();
 
             try
             {
@@ -313,7 +322,7 @@ public class FrequencyController
             }
             finally
             {
-                mTunable.getLock().unlock();
+                lock.unlock();
             }
         }
     }
@@ -346,9 +355,13 @@ public class FrequencyController
 
     public void broadcast(SourceEvent event) throws SourceException
     {
-        if(mTunable != null)
+        //dispose() can clear the tunable from another thread, so keep the lock to always release the one that was taken
+        Tunable tunable = mTunable;
+
+        if(tunable != null)
         {
-            mTunable.getLock().lock();
+            ReentrantLock lock = tunable.getLock();
+            lock.lock();
 
             try
             {
@@ -359,7 +372,7 @@ public class FrequencyController
             }
             finally
             {
-                mTunable.getLock().unlock();
+                lock.unlock();
             }
         }
     }

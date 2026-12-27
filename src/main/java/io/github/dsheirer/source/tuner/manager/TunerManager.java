@@ -418,6 +418,9 @@ public class TunerManager implements IDiscoveredTunerStatusListener, ChannelSour
     private void removePlutoPort2(DiscoveredPlutoPort2Tuner port2)
     {
         port2.removeTunerStatusListener(this);
+        //Stopped before it's removed: the model stops a tuner with the model locked, while a channel that is stopping
+        //holds the tuner's lock and needs the model
+        port2.stop();
         mDiscoveredTunerModel.removeDiscoveredTuner(port2);
     }
 
