@@ -14,7 +14,7 @@ A cross-platform java application for decoding, monitoring, recording and stream
 [![Decoder: APCO25 Phase 1](https://img.shields.io/badge/Decoder-APCO25%20Phase%201-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-1)
 [![Decoder: APCO25 Phase 2](https://img.shields.io/badge/Decoder-APCO25%20Phase%202-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-phase-2)
 [![Decoder: APCO25 HVD](https://img.shields.io/badge/Decoder-APCO25%20HVD-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#p25-hvd)
-[![Decoder: OpenSky](https://img.shields.io/badge/Decoder-OpenSky-green)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#opensky)
+[![Decoder: OpenSky](https://img.shields.io/badge/Decoder-OpenSky-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#opensky)
 [![Decoder: DMR](https://img.shields.io/badge/Decoder-DMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dmr)
 [![Decoder: dPMR](https://img.shields.io/badge/Decoder-dPMR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#dpmr)
 [![Decoder: D-STAR](https://img.shields.io/badge/Decoder-D--STAR-blue)](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor#d-star)
@@ -44,16 +44,16 @@ update it from the audio codec settings in sdrtrunk. Version 3.3.0 or later supp
 
 | Decoder | Minimum JMBE version |
 |---|---|
-| APCO25 Phase 1 and 2, DMR, dPMR, NXDN, Yaesu System Fusion | 1.0.0 |
+| APCO25 Phase 1 and 2, DMR, dPMR, NXDN, OpenSky (AMBE+2), Yaesu System Fusion | 1.0.0 |
 | EDACS ProVoice | 3.0.0 |
 | TETRA (ACELP and AMR) | 3.1.0 |
 | D-STAR | 3.2.0 |
 | TETRAPOL (experimental) | 3.3.0 |
 | M17 | Not required |
 
-Encrypted calls are not decoded to audio. TETRAPOL audio uses estimated codec tables, and its speech quality has not been
-verified against a real radio. Encrypted TETRAPOL calls are only identified on traffic channels that are followed from a
-control channel.
+Encrypted calls are not decoded to audio. OpenSky calls that use the older vocoder are muted. TETRAPOL audio uses
+estimated codec tables, and its speech quality has not been verified against a real radio. Encrypted TETRAPOL calls are
+only identified on traffic channels that are followed from a control channel.
 
 > ## 📖 [Read the sdrtrunk User Manual](https://github.com/DSheirer/sdrtrunk/wiki/User-Manual)
 > New to sdrtrunk? Start with the **[Getting Started](https://github.com/DSheirer/sdrtrunk/wiki/Getting-Started)** guide,
