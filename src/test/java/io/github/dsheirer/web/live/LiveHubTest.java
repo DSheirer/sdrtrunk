@@ -595,6 +595,63 @@ public class LiveHubTest
         assertEquals(List.of(0), audioSequences(sink, healthy));
     }
 
+    @Test
+    void isolatedEncoderFailuresDoNotEndTheCall()
+    {
+        TestSink sink = new TestSink();
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        LiveAudio audio = new LiveAudio(() -> mHub, FragileStream::new);
+        AudioSegment segment = receivePublishedSegment(audio);
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * 13];
+
+        //Six failures, each followed by a good frame
+        for(int frame = 1; frame < 12; frame += 2)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        segment.addAudio(samples);
+        audio.process();
+
+        assertEquals(List.of(0, 2, 4, 6, 8, 10, 12), audioSequences(sink, segment));
+    }
+
+    @Test
+    void abandonedCallEndsAtOnce()
+    {
+        TestSink sink = new TestSink();
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        LiveAudio audio = new LiveAudio(() -> mHub, FragileStream::new);
+        AudioSegment segment = receivePublishedSegment(audio);
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * 10];
+
+        for(int frame = 1; frame < 9; frame++)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        segment.addAudio(samples);
+        audio.process();
+
+        //The call continues, but its listeners are told that its audio ended
+        assertEquals(1, audioEnds(sink, segment));
+        segment.completeProperty().set(true);
+        audio.process();
+        assertEquals(1, audioEnds(sink, segment));
+        assertEquals(0, audio.getTrackedCount());
+    }
+
+    private static long audioEnds(TestSink sink, AudioSegment segment)
+    {
+        return sink.data().stream().map(message -> message.path("data"))
+            .filter(data -> data.path("callKey").asLong() == segment.getId()
+                && "audio.end".equals(data.path("type").asText())).count();
+    }
+
     private AudioSegment receivePublishedSegment(LiveAudio audio)
     {
         AudioSegment segment = new AudioSegment(null, 0);

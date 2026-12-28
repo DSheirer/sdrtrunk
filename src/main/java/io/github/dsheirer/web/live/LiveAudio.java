@@ -173,6 +173,13 @@ public class LiveAudio implements Listener<AudioSegment>
                 }
 
                 tracked.publish(hub);
+
+                //A call whose encoder was given up on has no more audio: don't leave listeners waiting for silence
+                if(tracked.isAbandoned() && !tracked.mEnded)
+                {
+                    hub.audioEnded(segment.getId());
+                    tracked.mEnded = true;
+                }
             }
             else
             {
@@ -194,7 +201,7 @@ public class LiveAudio implements Listener<AudioSegment>
 
             if(complete)
             {
-                if(hub != null && tracked.mSequence > 0)
+                if(hub != null && tracked.mSequence > 0 && !tracked.mEnded)
                 {
                     hub.audioEnded(segment.getId());
                 }
@@ -237,6 +244,7 @@ public class LiveAudio implements Listener<AudioSegment>
         private final Deque<Packet> mPending = new ArrayDeque<>();
         private OpusStream mEncoder;
         private int mEncoderFailures;
+        private boolean mEnded;
         private int mNextBuffer;
         private int mSequence;
         private long mLastAudio = System.currentTimeMillis();
@@ -301,6 +309,16 @@ public class LiveAudio implements Listener<AudioSegment>
         private void addPacket(byte[] data)
         {
             mPending.add(new Packet(mSequence++, data));
+            //Only consecutive failures give up on a call: the new encoder works
+            mEncoderFailures = 0;
+        }
+
+        /**
+         * Indicates if the encoder failed too often in a row to continue and all of its packets were handed to the hub.
+         */
+        private boolean isAbandoned()
+        {
+            return mEncoderFailures >= MAX_ENCODER_FAILURES && mPending.isEmpty();
         }
 
         private void encoderFailed(Throwable error)
