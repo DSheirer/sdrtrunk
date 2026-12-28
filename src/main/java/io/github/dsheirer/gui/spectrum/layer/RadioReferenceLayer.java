@@ -382,7 +382,7 @@ public class RadioReferenceLayer extends SpectralDisplayLayer
             {
                 SiteRecord site = mIndex.getSite(candidate.systemId(), candidate.siteId());
 
-                //A repeater site (LTR) has a channel per repeater, otherwise one channel for the site
+                //A repeater site (LTR, OpenSky) has a channel per repeater, otherwise one channel for the site
                 String key = site == null ? null : RadioReferencePlaylistActions.isRepeaterSite(site) ?
                     "repeater:" + candidate.frequencyHz() : "site:" + site.systemId() + ":" + site.siteId();
 
@@ -404,7 +404,7 @@ public class RadioReferenceLayer extends SpectralDisplayLayer
     }
 
     /**
-     * Entry for a trunked system site, or for the candidate's repeater of a repeater site (LTR)
+     * Entry for a trunked system site, or for the candidate's repeater of a repeater site (LTR, OpenSky)
      */
     private Menu createSiteEntry(SiteRecord site, RankedCandidate ranked)
     {

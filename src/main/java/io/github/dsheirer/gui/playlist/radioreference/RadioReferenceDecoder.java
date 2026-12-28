@@ -27,6 +27,7 @@ import io.github.dsheirer.module.decode.edacs.identifier.EDACSStandardTalkgroup;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
 import io.github.dsheirer.module.decode.edacs.type.Addressing;
 import io.github.dsheirer.module.decode.edacs.type.SignalRate;
+import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.nxdn.DecodeConfigNXDN;
 import io.github.dsheirer.module.decode.nxdn.layer3.type.TransmissionMode;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
@@ -186,6 +187,8 @@ public class RadioReferenceDecoder
                 return new MotorolaTypeIITalkgroup(value);
             case NXDN:
                 return NXDNTalkgroupIdentifier.createTo(value);
+            case OPENSKY:
+                return new OpenSkyTalkgroupIdentifier(value);
             case TETRA:
                 return TetraTalkgroupIdentifier.createTo(value);
             case PASSPORT:
@@ -335,6 +338,15 @@ public class RadioReferenceDecoder
     public boolean isLTR(System system)
     {
         return getType(system) != null && getType(system).getName().toLowerCase().contentEquals("ltr");
+    }
+
+    /**
+     * Indicates if each frequency of the system's sites needs its own channel: LTR, where every repeater carries its
+     * own trunking data, and OpenSky, where the decoder doesn't follow calls to other frequencies.
+     */
+    public boolean isRepeaterSystem(System system)
+    {
+        return isLTR(system) || getProtocol(system) == Protocol.OPENSKY;
     }
 
     /**
@@ -550,8 +562,14 @@ public class RadioReferenceDecoder
                 return Protocol.EDACS;
             case "TETRA":
                 return Protocol.TETRA;
-            case "Midland CMS":
             case "OpenSky":
+                //Only 9600 baud OpenSky is supported
+                if(flavor == null || !isSupportedOpenSky(flavor.getName()))
+                {
+                    break;
+                }
+                return Protocol.OPENSKY;
+            case "Midland CMS":
             case "iDEN":
             case "SmarTrunk":
             case "Other":
@@ -637,8 +655,14 @@ public class RadioReferenceDecoder
                     return DecoderType.EDACS;
                 case "TETRA":
                     return DecoderType.TETRA;
-                case "Midland CMS":
                 case "OpenSky":
+                    //Only 9600 baud OpenSky is supported
+                    if(!isSupportedOpenSky(flavor.getName()))
+                    {
+                        break;
+                    }
+                    return DecoderType.OPENSKY;
+                case "Midland CMS":
                 case "iDEN":
                 case "SmarTrunk":
                 case "Other":
@@ -846,6 +870,16 @@ public class RadioReferenceDecoder
         {
             typeII.setSite(site.getSiteNumber());
         }
+    }
+
+    /**
+     * Indicates if an OpenSky system flavor or site protocol name is one that the OpenSky decoder supports: 9600 baud.
+     * @param name of the radio reference system flavor or site protocol
+     * @return true if the name is for a supported system
+     */
+    public static boolean isSupportedOpenSky(String name)
+    {
+        return name != null && name.contains("9600");
     }
 
     /**
