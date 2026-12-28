@@ -25,8 +25,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -57,7 +64,7 @@ public class SurveyModel
      * data show as separate peaks within one channel, and each peak's analysis decodes the channel.
      */
     private static final long FM_DATA_CHANNEL_HZ = 12500;
-    private static final java.util.Set<String> FM_DATA_PROTOCOLS = java.util.Set.of("LTR", "LTR-Net", "MPT-1327",
+    static final java.util.Set<String> FM_DATA_PROTOCOLS = java.util.Set.of("LTR", "LTR-Net", "MPT-1327",
         "Passport");
     /**
      * Share of the two signals' combined width within which their centers overlap enough to be one signal.  Adjacent
@@ -69,6 +76,16 @@ public class SurveyModel
      */
     private static final double OVERLAP_MAXIMUM_WIDTH = 25000.0;
 
+    private static final long SEARCH_RADIUS = Math.max(Math.max(FM_DATA_CHANNEL_HZ, SAME_CHANNEL_HZ),
+        getOverlapTolerance(OVERLAP_MAXIMUM_WIDTH, OVERLAP_MAXIMUM_WIDTH));
+    private final Map<Integer,SurveyEntry> mById = new HashMap<>();
+    private final NavigableMap<Long,List<SurveyEntry>> mByFrequency = new TreeMap<>();
+    //The persisted row order breaks distance ties and determines the first pair to merge.
+    private final Map<Integer,Integer> mOrder = new HashMap<>();
+    private final Comparator<SurveyEntry> mRowOrder = Comparator.comparingInt(entry -> mOrder.get(entry.getId()));
+    private final Set<Integer> mChangedIds = new HashSet<>();
+    private int mNextOrder;
+    private long mFindRadius = MATCH_TOLERANCE_HZ;
     private final Path mFolder;
     private final SurveyResults mResults;
     private final boolean mReadOnly;
@@ -90,7 +107,7 @@ public class SurveyModel
 
         for(SurveyEntry entry: results.getEntries())
         {
-            mNextId = Math.max(mNextId, entry.getId() + 1);
+            index(entry);
         }
     }
 
@@ -166,7 +183,7 @@ public class SurveyModel
         SurveyEntry best = null;
         long bestDistance = Long.MAX_VALUE;
 
-        for(SurveyEntry entry: mResults.getEntries())
+        for(SurveyEntry entry: nearby(frequency, mFindRadius))
         {
             long distance = Math.abs(entry.getFrequency() - frequency);
 
@@ -188,12 +205,9 @@ public class SurveyModel
     {
         List<SurveyEntry> entries = new ArrayList<>();
 
-        for(SurveyEntry entry: mResults.getEntries())
+        for(SurveyEntry entry: range(low, high))
         {
-            if(entry.getFrequency() >= low && entry.getFrequency() <= high)
-            {
-                entries.add(new SurveyEntry(entry));
-            }
+            entries.add(new SurveyEntry(entry));
         }
 
         return entries;
@@ -273,7 +287,7 @@ public class SurveyModel
 
         synchronized(this)
         {
-            List<SurveyEntry> seen = new ArrayList<>();
+            Set<SurveyEntry> seen = new HashSet<>();
 
             for(BandActivityDetector.DetectedSignal signal: signals)
             {
@@ -286,12 +300,11 @@ public class SurveyModel
                     entry.setFrequency(signal.frequency());
                     entry.setBandwidth(signal.bandwidth());
                     entry.setFirstSeen(time);
-                    mResults.getEntries().add(entry);
+                    insert(entry);
                 }
 
-                if(!seen.contains(entry))
+                if(seen.add(entry))
                 {
-                    seen.add(entry);
                     entry.setObservations(entry.getObservations() + 1);
                     entry.setActiveMillis(entry.getActiveMillis() + Math.round(signal.dutyCycle() * dwellMillis));
                 }
@@ -307,18 +320,16 @@ public class SurveyModel
                 if(entry.getAnalyses() == 0)
                 {
                     entry.setBandwidth(Math.max(entry.getBandwidth(), signal.bandwidth()));
+                    markChanged(entry);
                 }
 
                 ids.add(entry.getId());
             }
 
-            for(SurveyEntry entry: mResults.getEntries())
+            for(SurveyEntry entry: range(windowLow, windowHigh))
             {
-                if(entry.getFrequency() >= windowLow && entry.getFrequency() <= windowHigh)
-                {
-                    entry.setObservedMillis(entry.getObservedMillis() + dwellMillis);
-                    changed.add(new SurveyEntry(entry));
-                }
+                entry.setObservedMillis(entry.getObservedMillis() + dwellMillis);
+                changed.add(new SurveyEntry(entry));
             }
         }
 
@@ -369,7 +380,7 @@ public class SurveyModel
                 entry.setBandwidth(signal.bandwidth());
                 entry.setSearchBandwidth(searchBandwidth);
                 entry.setFirstSeen(time);
-                mResults.getEntries().add(entry);
+                insert(entry);
             }
 
             entry.setLastSeen(time);
@@ -382,6 +393,7 @@ public class SurveyModel
             if(entry.getAnalyses() == 0)
             {
                 entry.setBandwidth(Math.max(entry.getBandwidth(), signal.bandwidth()));
+                markChanged(entry);
             }
 
             copy = new SurveyEntry(entry);
@@ -420,7 +432,7 @@ public class SurveyModel
                 return false;
             }
 
-            change.accept(entry);
+            changeEntry(entry, change);
             copy = new SurveyEntry(entry);
         }
 
@@ -602,6 +614,7 @@ public class SurveyModel
         kept.getRecordings().sort(java.util.Comparator.comparingLong(SurveyRecording::start));
         kept.setOpcodes(io.github.dsheirer.module.analyze.OpcodeCount.merge(kept.getOpcodes(), other.getOpcodes()));
         kept.setOpcodeInventory(kept.isOpcodeInventory() || other.isOpcodeInventory());
+        SurveyEvidence.merge(kept, other);
     }
 
     /**
@@ -616,44 +629,69 @@ public class SurveyModel
 
         synchronized(this)
         {
-            boolean merged = true;
+            TreeSet<SurveyEntry> pending = new TreeSet<>(mRowOrder);
+            boolean global = low == Long.MIN_VALUE && high == Long.MAX_VALUE;
 
-            while(merged)
+            if(global && mChangedIds.size() < mById.size() / 2)
             {
-                merged = false;
-                List<SurveyEntry> entries = mResults.getEntries();
-
-                outer:
-                for(SurveyEntry a: entries)
+                //Every previously unmergeable pair still has the same result unless one member changed.
+                for(int id: mChangedIds)
                 {
-                    if(a.getFrequency() < low || a.getFrequency() > high)
+                    pending.addAll(nearby(find(id).getFrequency(), SEARCH_RADIUS));
+                }
+            }
+            else
+            {
+                pending.addAll(range(low, high));
+            }
+
+            while(!pending.isEmpty())
+            {
+                SurveyEntry a = pending.pollFirst();
+
+                for(SurveyEntry b: nearby(a.getFrequency(), SEARCH_RADIUS))
+                {
+                    if(!isSameSignal(a, b))
                     {
                         continue;
                     }
 
-                    for(SurveyEntry b: entries)
+                    boolean keepA = rank(a) != rank(b) ? rank(a) > rank(b) :
+                        a.getConfidence() != b.getConfidence() ? a.getConfidence() > b.getConfidence() :
+                        a.getObservations() != b.getObservations() ? a.getObservations() > b.getObservations() :
+                        //The channel's center is the strongest peak
+                        snr(a) != snr(b) ? snr(a) > snr(b) :
+                        a.getId() < b.getId();
+                    SurveyEntry kept = keepA ? a : b;
+                    SurveyEntry other = keepA ? b : a;
+                    merge(kept, other);
+                    markChanged(kept);
+                    pending.remove(other);
+                    mResults.getEntries().remove(other);
+                    removeFrequency(other.getFrequency(), other);
+                    mById.remove(other.getId());
+                    mOrder.remove(other.getId());
+                    mChangedIds.remove(other.getId());
+                    removed.add(other.getId());
+                    changed.removeIf(entry -> entry.getId() == other.getId() || entry.getId() == kept.getId());
+                    changed.add(new SurveyEntry(kept));
+
+                    //Only the survivor can create new matches. Revisit its neighbors in original order,
+                    //including those on the other side of a window boundary.
+                    for(SurveyEntry neighbor: nearby(kept.getFrequency(), SEARCH_RADIUS))
                     {
-                        if(isSameSignal(a, b))
+                        if(neighbor.getFrequency() >= low && neighbor.getFrequency() <= high)
                         {
-                            boolean keepA = rank(a) != rank(b) ? rank(a) > rank(b) :
-                                a.getConfidence() != b.getConfidence() ? a.getConfidence() > b.getConfidence() :
-                                a.getObservations() != b.getObservations() ? a.getObservations() > b.getObservations() :
-                                //The channel's center is the strongest peak
-                                snr(a) != snr(b) ? snr(a) > snr(b) :
-                                a.getId() < b.getId();
-                            SurveyEntry kept = keepA ? a : b;
-                            SurveyEntry other = keepA ? b : a;
-                            merge(kept, other);
-                            entries.remove(other);
-                            removed.add(other.getId());
-                            changed.removeIf(entry -> entry.getId() == other.getId());
-                            changed.removeIf(entry -> entry.getId() == kept.getId());
-                            changed.add(new SurveyEntry(kept));
-                            merged = true;
-                            break outer;
+                            pending.add(neighbor);
                         }
                     }
+
+                    break;
                 }
+            }
+            if(global)
+            {
+                mChangedIds.clear();
             }
         }
 
@@ -729,7 +767,7 @@ public class SurveyModel
                 entry.setBandwidth(bandwidth);
                 entry.setFirstSeen(time);
                 entry.setLastSeen(time);
-                mResults.getEntries().add(entry);
+                insert(entry);
             }
             else
             {
@@ -741,7 +779,7 @@ public class SurveyModel
                 entry.setLastSeen(Math.max(entry.getLastSeen(), time));
             }
 
-            change.accept(entry);
+            changeEntry(entry, change);
             copy = new SurveyEntry(entry);
         }
 
@@ -824,7 +862,7 @@ public class SurveyModel
         SurveyEntry best = null;
         long bestDistance = Long.MAX_VALUE;
 
-        for(SurveyEntry entry: mResults.getEntries())
+        for(SurveyEntry entry: nearby(signal.frequency(), SEARCH_RADIUS))
         {
             long distance = Math.abs(entry.getFrequency() - signal.frequency());
             long tolerance = getOverlapTolerance(SurveyFingerprint.getOccupiedBandwidth(entry), signal.bandwidth());
@@ -850,15 +888,85 @@ public class SurveyModel
      */
     private SurveyEntry find(int id)
     {
-        for(SurveyEntry entry: mResults.getEntries())
+        return mById.get(id);
+    }
+
+    private void insert(SurveyEntry entry)
+    {
+        mResults.getEntries().add(entry);
+        index(entry);
+    }
+
+    private void index(SurveyEntry entry)
+    {
+        mNextId = Math.max(mNextId, entry.getId() + 1);
+        mOrder.put(entry.getId(), mNextOrder++);
+        mById.put(entry.getId(), entry);
+        mByFrequency.computeIfAbsent(entry.getFrequency(), key -> new ArrayList<>()).add(entry);
+        markChanged(entry);
+    }
+
+    private void markChanged(SurveyEntry entry)
+    {
+        mChangedIds.add(entry.getId());
+        //A conservative upper bound is sufficient, even if the widest row is later removed.
+        mFindRadius = Math.max(mFindRadius, Math.round(entry.getBandwidth() / 2.0));
+    }
+
+    private void removeFrequency(long frequency, SurveyEntry entry)
+    {
+        List<SurveyEntry> bucket = mByFrequency.get(frequency);
+        bucket.remove(entry);
+
+        if(bucket.isEmpty())
         {
-            if(entry.getId() == id)
+            mByFrequency.remove(frequency);
+        }
+    }
+
+    private void changeEntry(SurveyEntry entry, Consumer<SurveyEntry> change)
+    {
+        long frequency = entry.getFrequency();
+
+        try
+        {
+            change.accept(entry);
+        }
+        finally
+        {
+            if(frequency != entry.getFrequency())
             {
-                return entry;
+                removeFrequency(frequency, entry);
+                mByFrequency.computeIfAbsent(entry.getFrequency(), key -> new ArrayList<>()).add(entry);
             }
+
+            markChanged(entry);
+        }
+    }
+
+    private List<SurveyEntry> nearby(long frequency, long radius)
+    {
+        long low = frequency < Long.MIN_VALUE + radius ? Long.MIN_VALUE : frequency - radius;
+        long high = frequency > Long.MAX_VALUE - radius ? Long.MAX_VALUE : frequency + radius;
+        return range(low, high);
+    }
+
+    private List<SurveyEntry> range(long low, long high)
+    {
+        if(low > high || mByFrequency.isEmpty())
+        {
+            return List.of();
         }
 
-        return null;
+        if(low <= mByFrequency.firstKey() && high >= mByFrequency.lastKey())
+        {
+            return mResults.getEntries();
+        }
+
+        List<SurveyEntry> rows = new ArrayList<>();
+        mByFrequency.subMap(low, true, high, true).values().forEach(rows::addAll);
+        rows.sort(mRowOrder);
+        return rows;
     }
 
     /**

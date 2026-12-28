@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Omni-decoder: identifies the signal in a channel by testing it against every supported protocol and measuring its
@@ -77,7 +78,19 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
      * Score of a digital protocol at which it rules out the FM audio candidates
      */
     private static final double DIGITAL_RULE_OUT_SCORE = 0.5;
+    private static final double CONFIRMATION_SCORE = 0.95;
 
+    private static final Set<String> P25 = Set.of("P25 Phase 1 C4FM", "P25 Phase 1 LSM", MixedP25.PHASE_TWO);
+
+    public enum SnapshotMode
+    {
+        PERIODIC, FINAL_ONLY
+    }
+
+    private final SnapshotMode mSnapshotMode;
+    private CandidateResult mPreviousBest;
+    private final boolean mStaged;
+    private String mPreviousProtocol;
     private final double mSampleRate;
     private final SignalCenterer mCenterer;
     private final List<ProtocolCandidate> mCandidates = new ArrayList<>();
@@ -108,9 +121,29 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
      */
     public SignalAnalyzer(double sampleRate, double usableBandwidth)
     {
+        this(sampleRate, usableBandwidth, false);
+    }
+
+    /** Enables experimental staged identification for recorded surveys. */
+    public SignalAnalyzer(double sampleRate, double usableBandwidth, boolean staged)
+    {
+        this(sampleRate, usableBandwidth, staged, SnapshotMode.PERIODIC);
+    }
+
+    /** Recorded chunks can skip periodic UI results without changing the decoder decision cadence. */
+    public SignalAnalyzer(double sampleRate, double usableBandwidth, boolean staged, SnapshotMode mode)
+    {
+        mSnapshotMode = mode;
+        mStaged = staged;
         mSampleRate = sampleRate;
         mCenterer = new SignalCenterer(sampleRate, usableBandwidth);
         mSnapshot = createSnapshot();
+    }
+
+    /** A recent observation on this channel can suggest a decoder, never its score or identifiers. */
+    public void setPreviousProtocol(String protocol)
+    {
+        mPreviousProtocol = protocol;
     }
 
     /**
@@ -208,8 +241,79 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         if(mSampleCount >= mNextSnapshotSample)
         {
             mNextSnapshotSample = mSampleCount + (long)(mSampleRate * SNAPSHOT_INTERVAL_MILLIS / 1000.0);
-            publish();
+            if(mSnapshotMode == SnapshotMode.PERIODIC)
+            {
+                publish();
+            }
+            else if(mHeuristics != null)
+            {
+                mHeuristics.updateActivity();
+            }
+
+            //A single confirmed decoder and the HVD sync detector need no further pruning.
+            if(mStaged && mSignalCentered && mCandidates.size() > 2)
+            {
+                CandidateResult best = mSnapshotMode == SnapshotMode.PERIODIC ? mSnapshot.getBestProtocol() :
+                    MixedP25.best(rankedResults());
+
+                if(confirmed(mPreviousBest, best))
+                {
+                    retainConfirmed(best.name());
+                }
+
+                mPreviousBest = best;
+            }
         }
+    }
+
+    /** Keep collecting metadata, including both phases of P25. A credible rival prevents pruning. */
+    private void retainConfirmed(String protocol)
+    {
+        Set<String> keep = P25.contains(protocol) ? P25 : Set.of(protocol);
+
+        for(ProtocolCandidate candidate: mCandidates)
+        {
+            if(candidate.getGroup() == CandidateGroup.PROTOCOL && !keep.contains(candidate.getName()) &&
+                candidate.getScore() >= DIGITAL_RULE_OUT_SCORE)
+            {
+                return;
+            }
+        }
+
+        for(int index = mCandidates.size() - 1; index >= 0; index--)
+        {
+            if(!keep.contains(mCandidates.get(index).getName()) && !(mCandidates.get(index) instanceof HvdSmrCandidate))
+            {
+                mCandidates.remove(index).stop();
+            }
+        }
+    }
+
+    /** Require new messages and a stable protocol-specific identifier across consecutive observations. */
+    static boolean confirmed(CandidateResult previous, CandidateResult current)
+    {
+        if(previous == null || current == null || !previous.name().equals(current.name()) ||
+            !(previous.score() >= CONFIRMATION_SCORE && current.score() >= CONFIRMATION_SCORE) ||
+            previous.status() != null || current.status() != null || current.validMessages() <= previous.validMessages())
+        {
+            return false;
+        }
+
+        return switch(current.name())
+        {
+            case CandidateFactory.DMR -> stable(previous, current, CandidateFactory.DMR_COLOR_CODE);
+            case "NXDN48", "NXDN96", "NXDN Type-D" -> stable(previous, current, "RAN");
+            case "TETRA", "TETRA DMO" -> stable(previous, current, CandidateFactory.TETRA_MCC) &&
+                stable(previous, current, CandidateFactory.TETRA_MNC);
+            default -> P25.contains(current.name()) && stable(previous, current, "NAC") &&
+                MixedP25.compatible(previous.detailValues(), current.detailValues());
+        };
+    }
+
+    private static boolean stable(CandidateResult previous, CandidateResult current, String key)
+    {
+        String value = current.detailValues().get(key);
+        return value != null && !value.isBlank() && value.equals(previous.detailValues().get(key));
     }
 
     /**
@@ -258,6 +362,7 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
      */
     private void startAnalysis(SignalCenterer.Measurement measurement)
     {
+        mPreviousBest = null;
         mMeasurement = measurement;
         mSignalCentered = measurement.signalFound();
         mCenterOffset = mSignalCentered ? measurement.centerOffset() : 0.0;
@@ -274,18 +379,18 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
         mFMDemodulator.getSourceEventListener().receive(SourceEvent.sampleRateChange(mSampleRate));
 
         mCandidates.clear();
-        mCandidates.addAll(CandidateFactory.create());
-
-        for(ProtocolCandidate candidate: mCandidates)
-        {
-            candidate.start(mSampleRate);
-        }
-
         mState = AnalysisState.ANALYZING;
+        List<ProtocolCandidate> candidates = CandidateFactory.create();
 
-        for(ComplexSamples buffered: mAcquisitionBuffer)
+        if(mStaged && mSignalCentered && !mAcquisitionBuffer.isEmpty())
         {
-            process(buffered);
+            stage(candidates);
+        }
+        else
+        {
+            mCandidates.addAll(candidates);
+            mCandidates.forEach(candidate -> candidate.start(mSampleRate));
+            mAcquisitionBuffer.forEach(this::process);
         }
 
         mAcquisitionBuffer.clear();
@@ -296,6 +401,131 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
             //Keep the spectrum to look for a signal that appears later
             mNextSearchSample = mSampleCount + (long)(mSampleRate * LATE_SEARCH_INTERVAL_MILLIS / 1000.0);
         }
+    }
+
+    /**
+     * Center the acquisition once. Only baseband decoders run in the first stage, so retain audio
+     * for deferred decoders. Keep factory order for scoring ties on fallback.
+     */
+    private void stage(List<ProtocolCandidate> candidates)
+    {
+        mAcquisitionBuffer.replaceAll(this::shift);
+        //Voice measurements gate audio using the previous IQ block, as in process().
+        List<float[]> audioBlocks = new ArrayList<>();
+        mFMDemodulator.setBufferListener(audio ->
+        {
+            mHeuristics.receiveAudio(audio);
+            audioBlocks.add(audio.clone());
+        });
+
+        for(ComplexSamples samples: mAcquisitionBuffer)
+        {
+            mFMDemodulator.receive(samples);
+            mHeuristics.receive(samples);
+        }
+
+        mFMDemodulator.setBufferListener(this::receiveAudio);
+        Set<String> first = prioritize(firstStage(mHeuristics.getBaudRate(), mHeuristics.getResults()),
+            mPreviousProtocol);
+
+        //HVD framing can compete with P25 or DMR late in a recording. Keep its sync detector
+        //throughout, but do not let a framing match alone suppress full protocol decoders.
+        for(ProtocolCandidate candidate: candidates)
+        {
+            if(first.contains(candidate.getName()) || candidate instanceof HvdSmrCandidate)
+            {
+                mCandidates.add(candidate);
+                candidate.start(mSampleRate);
+                mAcquisitionBuffer.forEach(candidate::receive);
+            }
+        }
+
+        //Require strong absolute evidence before excluding competitors from relative scoring.
+        if(mCandidates.stream().noneMatch(candidate -> !(candidate instanceof HvdSmrCandidate) &&
+            candidate.getScore() >= CONFIRMATION_SCORE &&
+            candidate.getResult().validMessages() >= 5))
+        {
+            mCandidates.clear();
+            mCandidates.addAll(candidates);
+
+            for(ProtocolCandidate candidate: candidates)
+            {
+                if(!first.contains(candidate.getName()) && !(candidate instanceof HvdSmrCandidate))
+                {
+                    candidate.start(mSampleRate);
+                    mAcquisitionBuffer.forEach(candidate::receive);
+                    audioBlocks.forEach(candidate::receiveAudio);
+                }
+            }
+        }
+    }
+
+    /** Add a prior candidate only when the current modulation did not select a specific group. */
+    static Set<String> prioritize(Set<String> first, String previous)
+    {
+        if(previous == null || !first.equals(Set.of(CandidateFactory.DMR)))
+        {
+            return first;
+        }
+
+        if(P25.contains(previous))
+        {
+            return Set.of(CandidateFactory.DMR, "P25 Phase 1 C4FM", "P25 Phase 1 LSM", MixedP25.PHASE_TWO);
+        }
+
+        return switch(previous)
+        {
+            case "NXDN48", "NXDN96", "NXDN Type-D", "TETRA", "TETRA DMO" -> Set.of(CandidateFactory.DMR, previous);
+            default -> first;
+        };
+    }
+
+    static Set<String> firstStage(double baud, List<HeuristicResult> results)
+    {
+        double fsk = 0;
+        double psk = 0;
+        double bauded = 0;
+
+        for(HeuristicResult result: results)
+        {
+            switch(result.heuristic())
+            {
+                case FSK -> fsk = result.score();
+                case PSK -> psk = result.score();
+                case BAUDED -> bauded = result.score();
+            }
+        }
+
+        if(bauded >= 0.8)
+        {
+            if(fsk >= MODULATION_LIKELY && psk <= MODULATION_UNLIKELY)
+            {
+                if(baud == 2400)
+                {
+                    return Set.of("NXDN48", "NXDN Type-D", "dPMR");
+                }
+                if(baud == 4800)
+                {
+                    return Set.of(CandidateFactory.DMR, "NXDN96", "YSF", "M17", "P25 Phase 1 C4FM", "P25 Phase 1 LSM",
+                        "P25 Phase 2");
+                }
+            }
+            else if(psk >= MODULATION_LIKELY && fsk <= MODULATION_UNLIKELY)
+            {
+                if(baud == 4800 || baud == 6000)
+                {
+                    return P25;
+                }
+                if(baud == 18000)
+                {
+                    return Set.of("TETRA", "TETRA DMO");
+                }
+            }
+        }
+
+        //A weak or missing baud line can still accompany sustained DMR sync. Try the decoder
+        //on the buffered prefix before starting the rest. The same confirmation gate applies.
+        return Set.of(CandidateFactory.DMR);
     }
 
     /**
@@ -622,13 +852,19 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
             carrierOffset);
     }
 
-    private AnalysisSnapshot createSnapshot()
+    private List<CandidateResult> rankedResults()
     {
         List<CandidateResult> results = scoreAgainstEachOther();
 
         //Highest score first, keeping the factory order for equal scores
         results.sort(Comparator.comparingDouble(CandidateResult::score).reversed());
 
+        return results;
+    }
+
+    private AnalysisSnapshot createSnapshot()
+    {
+        List<CandidateResult> results = rankedResults();
         CandidateResult protocol = MixedP25.best(results);
         List<HeuristicResult> heuristics = mHeuristics != null ? mHeuristics.getResults(
             new SignalHeuristics.Context(mCenterOffset, mFrequency, mWideband, protocol)) : Collections.emptyList();

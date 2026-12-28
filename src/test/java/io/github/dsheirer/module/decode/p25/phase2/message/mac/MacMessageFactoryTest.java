@@ -29,6 +29,10 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.Unknown
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupAddCommand;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupDeleteCommand;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
 import io.github.dsheirer.module.decode.p25.reference.ExtendedFunction;
 import java.util.List;
@@ -40,7 +44,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 /**
  * JUnit tests for MAC structure lengths, which the factory uses to find the second and third structures in a PDU.
  * Lengths per TIA-102.BBAD-A Table 4 (outbound): unit to unit answer request abbreviated 8 and extended 12 octets,
- * telephone interconnect answer request 9 octets.
+ * telephone interconnect answer request 9 octets.  Motorola group regroup add and delete commands are variable
+ * length, set by their length octet to 5 + (number of WGIDs * 2) per 3.92 and 3.93.
  */
 public class MacMessageFactoryTest
 {

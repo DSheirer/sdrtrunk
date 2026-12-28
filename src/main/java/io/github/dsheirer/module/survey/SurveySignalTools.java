@@ -57,6 +57,10 @@ public class SurveySignalTools
     private final Function<Path,RecordingTuner> mRecordingTunerFactory;
     private Listener<AudioSegment> mAudioListener;
     private SurveyListen mListen;
+    //Signal listened to, or null.  Read without this object's lock, which starting and stopping a channel hold.
+    private volatile SurveyEntry mListening;
+    //Told after listening starts, switches or stops, outside of this object's lock
+    private final List<Runnable> mListeningListeners = new CopyOnWriteArrayList<>();
     private SurveyBasebandExtraction mExtraction;
     private Tuner mExtractionTuner;
     private int mExtractionId = -1;
@@ -147,38 +151,113 @@ public class SurveySignalTools
      * @param entry for the signal
      * @return null when listening, or why it couldn't listen
      */
-    public synchronized String listen(Tuner tuner, SurveyEntry entry)
+    public String listen(Tuner tuner, SurveyEntry entry)
     {
-        if(!canListen())
+        String error;
+
+        synchronized(this)
         {
-            return "Listening isn't available";
+            if(!canListen())
+            {
+                return "Listening isn't available";
+            }
+
+            if(mListen == null)
+            {
+                mListen = new SurveyListen(mContext, mAudioListener);
+            }
+
+            error = mListen.listen(tuner, entry);
+            //Failing to listen also stopped the signal listened to before
+            mListening = error == null ? new SurveyEntry(entry) : null;
         }
 
-        if(mListen == null)
-        {
-            mListen = new SurveyListen(mContext, mAudioListener);
-        }
-
-        return mListen.listen(tuner, entry);
+        notifyListening();
+        return error;
     }
 
     /**
-     * Id of the signal listened to, or -1
+     * Signal listened to, as it was when listening started, or null when not listening
      */
-    public synchronized int getListeningId()
+    public SurveyEntry getListeningEntry()
     {
-        return mListen != null ? mListen.getEntryId() : -1;
+        return mListening;
+    }
+
+    /**
+     * Id of the signal listened to, or of the signal that it was merged into, in the survey
+     * @param model of the survey, or null
+     * @return id, or -1 when not listening
+     */
+    public int getListeningId(SurveyModel model)
+    {
+        SurveyEntry listening = mListening;
+
+        if(listening == null)
+        {
+            return -1;
+        }
+
+        if(model != null && model.getEntry(listening.getId()) == null)
+        {
+            Integer merged = model.findEntry(listening.getFrequency());
+
+            if(merged != null)
+            {
+                return merged;
+            }
+        }
+
+        return listening.getId();
+    }
+
+    /**
+     * Adds a listener told after listening starts, switches to another signal or stops, on the thread that changed it
+     */
+    public void addListeningListener(Runnable listener)
+    {
+        mListeningListeners.add(listener);
+    }
+
+    /**
+     * Removes a listening listener
+     */
+    public void removeListeningListener(Runnable listener)
+    {
+        mListeningListeners.remove(listener);
+    }
+
+    private void notifyListening()
+    {
+        for(Runnable listener: mListeningListeners)
+        {
+            try
+            {
+                listener.run();
+            }
+            catch(Exception e)
+            {
+                mLog.error("Error in a survey listening listener", e);
+            }
+        }
     }
 
     /**
      * Stops listening
      */
-    public synchronized void stopListening()
+    public void stopListening()
     {
-        if(mListen != null)
+        synchronized(this)
         {
-            mListen.stop();
+            if(mListen != null)
+            {
+                mListen.stop();
+            }
+
+            mListening = null;
         }
+
+        notifyListening();
     }
 
     /**
@@ -522,15 +601,23 @@ public class SurveySignalTools
         }
 
         boolean extracting;
+        boolean stopped = false;
 
         synchronized(this)
         {
             if(mListen != null && mListen.getTuner() == tuner)
             {
                 mListen.stop();
+                mListening = null;
+                stopped = true;
             }
 
             extracting = mExtraction != null && mExtractionTuner == tuner;
+        }
+
+        if(stopped)
+        {
+            notifyListening();
         }
 
         if(extracting)
@@ -553,6 +640,10 @@ public class SurveySignalTools
                 mListen.dispose();
                 mListen = null;
             }
+
+            mListening = null;
         }
+
+        notifyListening();
     }
 }

@@ -988,6 +988,12 @@ public class SignalHeuristics
         }
     }
 
+    /** Estimated symbol rate, snapped to a common rate when within two percent. */
+    double getBaudRate()
+    {
+        return mBaudRate;
+    }
+
     /**
      * Current heuristic results, in display order
      */
@@ -1022,9 +1028,9 @@ public class SignalHeuristics
                 "that fills the " + KHZ_FORMAT.format(mBandwidth / 1000.0) + " kHz passband"));
         }
 
-        double baudStrengthDb = mBaudStrength > 0 ? 10.0 * Math.log10(mBaudStrength) : 0.0;
+        double baudStrengthDb = baudStrengthDb();
         boolean narrow = mBandwidth <= 300.0;
-        double bauded = mBaudRate > 0 && !narrow ? ramp(baudStrengthDb, 5.0, 11.0) : 0.0;
+        double bauded = baudConfidence(baudStrengthDb);
         BurstTracker.Activity activity = getActivity(bauded >= 0.5 || inWideband);
 
         if(mGatedBlocks == 0)
@@ -1347,6 +1353,22 @@ public class SignalHeuristics
         String pskValue = pskLabel + (order > 0 ? " \u00B7 coherence " + DB_FORMAT.format(coherence * 100.0) + "%" :
             "") + lineValue;
         return new Modulation(fsk, psk, psk >= 0.5 ? order : 0, fskValue, pskValue, msk && fsk >= 0.5);
+    }
+
+    private double baudStrengthDb()
+    {
+        return mBaudStrength > 0 ? 10.0 * Math.log10(mBaudStrength) : 0.0;
+    }
+
+    private double baudConfidence(double strength)
+    {
+        return mBaudRate > 0 && !(mBandwidth <= 300.0) ? ramp(strength, 5.0, 11.0) : 0.0;
+    }
+
+    /** Maintain the same burst measurement intervals as periodic modulation scoring. */
+    void updateActivity()
+    {
+        getActivity(baudConfidence(baudStrengthDb()) >= 0.5);
     }
 
     /**

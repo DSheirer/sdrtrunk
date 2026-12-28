@@ -80,6 +80,7 @@ public class BladeRfTunerController extends TunerController
     public static final int GAIN_DEFAULT = 30;
     private static final long FREQUENCY_DEFAULT = 101_100_000L;
     private static final Channel CHANNEL = Channel.RX0;
+    private static final String BLADERF2 = "bladerf2";
     private static final float SAMPLE_SCALE = 1.0f / 2048.0f;
     private static final SampleFormat SAMPLE_FORMAT = SampleFormat.SC16_Q11;
     private static final SampleFormat OVERSAMPLE_SAMPLE_FORMAT = SampleFormat.SC8_Q7;
@@ -93,6 +94,12 @@ public class BladeRfTunerController extends TunerController
     //Measured with a carrier swept across the band at 122.88 MHz.  The analog filter is 3 dB down at about +/- 33 MHz.
     private static final double OVERSAMPLE_USABLE_BANDWIDTH_HZ = 66_000_000.0;
     private static final long STREAM_CHECK_INTERVAL_SECONDS = 1;
+    //FPGA configuration GPIO bits that select the sample format (libbladeRF bladeRF1.h)
+    static final long GPIO_TIMESTAMP = 1L << 16;
+    static final long GPIO_TIMESTAMP_DIV2 = 1L << 17;
+    static final long GPIO_PACKET = 1L << 19;
+    static final long GPIO_8BIT_MODE = 1L << 20;
+    static final long GPIO_HIGHLY_PACKED_MODE = 1L << 21;
 
     private final int mBus;
     private final String mPortAddress;
@@ -980,9 +987,10 @@ public class BladeRfTunerController extends TunerController
     {
         try
         {
-            mStream = mOversampled ?
-                    mDevice.startRx(ChannelLayout.RX_X1, OVERSAMPLE_SAMPLE_FORMAT, OVERSAMPLE_STREAM_CONFIG, this::receive) :
-                    mDevice.startRx(ChannelLayout.RX_X1, SAMPLE_FORMAT, STREAM_CONFIG, this::receive);
+            SampleFormat format = mOversampled ? OVERSAMPLE_SAMPLE_FORMAT : SAMPLE_FORMAT;
+            setFormatGpio(format);
+            mStream = mDevice.startRx(ChannelLayout.RX_X1, format, mOversampled ? OVERSAMPLE_STREAM_CONFIG :
+                    STREAM_CONFIG, this::receive);
             mStreamCheck = ThreadPool.SCHEDULED.scheduleAtFixedRate(this::checkStream, STREAM_CHECK_INTERVAL_SECONDS,
                     STREAM_CHECK_INTERVAL_SECONDS, TimeUnit.SECONDS);
         }
@@ -990,6 +998,53 @@ public class BladeRfTunerController extends TunerController
         {
             throw new SourceException("Can't start bladeRF sample stream - " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Sets the FPGA's sample format before the stream enables RX.  libbladeRF sets it when the stream starts, after RX
+     * is enabled, and the FPGA keeps sending the format that was set when RX was enabled.  Without this, the first
+     * stream after one in another format, here or in another program, gets samples in that format: 8-bit samples
+     * after an oversampled rate, 16-bit samples at an oversampled rate after a normal rate, or metadata after a stream
+     * with timestamps.  See Nuand/bladeRF#1158.
+     * @param format of the stream that is about to start
+     */
+    private void setFormatGpio(SampleFormat format) throws BladeRfException
+    {
+        long gpio = mDevice.readConfigGpio();
+        long formatGpio = getFormatGpio(gpio, format, BLADERF2.equals(mDeviceInfo.board()));
+
+        if(formatGpio != gpio)
+        {
+            mLog.info("bladeRF FPGA sample format set for " + format + " - configuration GPIO 0x" +
+                    Long.toHexString(gpio) + " to 0x" + Long.toHexString(formatGpio));
+            mDevice.writeConfigGpio(formatGpio);
+        }
+    }
+
+    /**
+     * FPGA configuration GPIO value for the sample format, as libbladeRF sets it for the board when a stream starts.
+     * @param gpio current value
+     * @param format of the stream
+     * @param bladeRf2 true for the bladeRF 2.0, false for the bladeRF 1.0
+     * @return value for the format
+     */
+    static long getFormatGpio(long gpio, SampleFormat format, boolean bladeRf2)
+    {
+        boolean timestamps = format == SampleFormat.SC16_Q11_META || format == SampleFormat.SC8_Q7_META ||
+                format == SampleFormat.PACKET_META;
+        long timestampBits = bladeRf2 ? GPIO_TIMESTAMP : GPIO_TIMESTAMP | GPIO_TIMESTAMP_DIV2;
+        gpio = timestamps ? gpio | timestampBits : gpio & ~timestampBits;
+        gpio = format == SampleFormat.PACKET_META ? gpio | GPIO_PACKET : gpio & ~GPIO_PACKET;
+
+        if(bladeRf2)
+        {
+            boolean eightBit = format == SampleFormat.SC8_Q7 || format == SampleFormat.SC8_Q7_META;
+            gpio = eightBit ? gpio | GPIO_8BIT_MODE : gpio & ~GPIO_8BIT_MODE;
+            gpio = format == SampleFormat.SC16_Q11_PACKED ? gpio | GPIO_HIGHLY_PACKED_MODE :
+                    gpio & ~GPIO_HIGHLY_PACKED_MODE;
+        }
+
+        return gpio;
     }
 
     /**

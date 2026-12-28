@@ -79,6 +79,10 @@ public class BandActivityDetector
      */
     private static final int MINIMUM_ACTIVE_PERIODS = 2;
     /**
+     * Inactive periods within one transmission, e.g. a fade or the gap between a burst signal's slots
+     */
+    private static final int TRANSMISSION_GAP_PERIODS = 3;
+    /**
      * Peak level above the activity threshold for a signal, so that marginal noise peaks don't count
      */
     private static final double MINIMUM_PEAK_MARGIN_DB = 3.0;
@@ -820,12 +824,22 @@ public class BandActivityDetector
         double centerBin = weightSum > 0 ? weightedBin / weightSum : peakBin;
         int lastActive = activity.previousSetBit(mPeriods - 1);
         long quietMillis = Math.round((mPeriods - 1 - lastActive) * PERIOD_SECONDS * 1000.0);
+        int onset = lastActive;
+        int previous = activity.previousSetBit(onset - 1);
+
+        while(previous >= 0 && onset - previous <= TRANSMISSION_GAP_PERIODS + 1)
+        {
+            onset = previous;
+            previous = activity.previousSetBit(onset - 1);
+        }
+
+        long onsetMillis = Math.round((mPeriods - onset) * PERIOD_SECONDS * 1000.0);
         long frequency = mCenterFrequency + Math.round((centerBin - mSize / 2.0) * mBinHz);
         double bandwidth = (high - low + 1) * mBinHz;
         double meanSnr = snrCount > 0 ? snrSum / snrCount : Double.NaN;
 
         return new Measured(new DetectedSignal(frequency, bandwidth, peakSnr, meanSnr,
-            (double)activePeriods / mPeriods, quietMillis), activity);
+            (double)activePeriods / mPeriods, quietMillis, onsetMillis), activity);
     }
 
     /**
@@ -836,13 +850,15 @@ public class BandActivityDetector
      * @param meanSnrDb mean level above the noise floor while active, per bin
      * @param dutyCycle share of the dwell that the signal was active, 0.0 to 1.0
      * @param quietMillis time since the signal was last active: 0 when it was active in the latest period
+     * @param onsetMillis time since the start of the signal's latest transmission: the detector's elapsed time when the
+     * transmission was on from the start
      */
     public record DetectedSignal(long frequency, double bandwidth, double peakSnrDb, double meanSnrDb,
-                                 double dutyCycle, long quietMillis)
+                                 double dutyCycle, long quietMillis, long onsetMillis)
     {
         public DetectedSignal(long frequency, double bandwidth, double peakSnrDb, double meanSnrDb, double dutyCycle)
         {
-            this(frequency, bandwidth, peakSnrDb, meanSnrDb, dutyCycle, 0);
+            this(frequency, bandwidth, peakSnrDb, meanSnrDb, dutyCycle, 0, 0);
         }
     }
 }

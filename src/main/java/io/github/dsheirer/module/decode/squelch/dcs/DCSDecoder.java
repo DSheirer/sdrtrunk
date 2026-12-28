@@ -33,6 +33,8 @@ import io.github.dsheirer.sample.real.IRealBufferListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -78,7 +80,7 @@ public class DCSDecoder extends Decoder implements IRealBufferListener, Listener
     private int mCode = 0;
     private int mExcessiveOneSequenceCounter = 0;
     private boolean mInlineMode = true;
-    private Set<DCSCode> mTargetCodes = null;
+    private Map<DCSCode,DCSCode> mAcceptedCodes = new EnumMap<>(DCSCode.class);
     private int mConfirmationCounter = 0;
     private int mCodewordsSinceMatch = 0;
     private DCSCode mConfiguredCode = null;
@@ -125,9 +127,20 @@ public class DCSDecoder extends Decoder implements IRealBufferListener, Listener
         if(targetCodes != null && !targetCodes.isEmpty())
         {
             DCSCode configuredCode = targetCodes.iterator().next();
-            mConfiguredCode = DCSCode.hasValue(configuredCode.getValue()) ? configuredCode : DCSCode.UNKNOWN;
+            mConfiguredCode = configuredCode != null ? configuredCode : DCSCode.UNKNOWN;
+
+            //A target is received as any code that shares its stream (e.g. 023 inverted is received as 047 normal)
+            for(DCSCode target: targetCodes)
+            {
+                if(target != null && target != DCSCode.UNKNOWN)
+                {
+                    for(DCSCode equivalent: target.getEquivalentCodes())
+                    {
+                        mAcceptedCodes.putIfAbsent(equivalent, target);
+                    }
+                }
+            }
         }
-        mTargetCodes = targetCodes;
         mInlineMode = true;
     }
 
@@ -399,16 +412,18 @@ public class DCSDecoder extends Decoder implements IRealBufferListener, Listener
     private DCSMessage updateDetectionState(DCSCode newCode)
     {
         DCSMessage detectionMessage = new DCSMessage(mConfiguredCode);
+        DCSCode target = newCode != null ? mAcceptedCodes.get(newCode) : null;
+
         if (mMuted)
         {
-            if (newCode != null && mTargetCodes.contains(newCode))
+            if (target != null)
             {
                 if (mConfirmationCounter >= CONFIRMATION_COUNT)
                 {
                     // unmute and report detected code
                     mMuted = false;
                     detectionMessage.setMutedStatus(false);
-                    detectionMessage.setDCSCode(newCode);
+                    detectionMessage.setDCSCode(target);
                     detectionMessage.setMessage("Correct DCS code detected, confirmation passed, now unmuting.");
                     detectionMessage.setCallEvent(DecoderStateEvent.Event.START);
                     detectionMessage.setCodeState(SquelchCodeState.ACCEPTED);
@@ -418,7 +433,7 @@ public class DCSDecoder extends Decoder implements IRealBufferListener, Listener
                 {
                     // increment counter and wait for next detection
                     mConfirmationCounter++;
-                    detectionMessage.setDCSCode(newCode);
+                    detectionMessage.setDCSCode(target);
                     detectionMessage.setMessage("Waiting for consecutive correct detections.");
                 }
             }
@@ -439,12 +454,12 @@ public class DCSDecoder extends Decoder implements IRealBufferListener, Listener
         }
         else    // unmuted and call is ongoing
         {
-            if (newCode != null && mTargetCodes.contains(newCode))
+            if (target != null)
             {
                 // all is good, call continues
                 mCodewordsSinceMatch = 0;
                 detectionMessage.setMutedStatus(false);
-                detectionMessage.setDCSCode(newCode);
+                detectionMessage.setDCSCode(target);
                 detectionMessage.setCallEvent(DecoderStateEvent.Event.CONTINUATION);
             }
             else    // code is null or doesn't match desired code
