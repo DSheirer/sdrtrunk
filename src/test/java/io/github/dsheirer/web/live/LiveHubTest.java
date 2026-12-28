@@ -645,6 +645,93 @@ public class LiveHubTest
         assertEquals(0, audio.getTrackedCount());
     }
 
+    private LiveAudio fragileAudio(TestSink sink, java.util.concurrent.atomic.AtomicInteger encoders)
+    {
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        return new LiveAudio(() -> mHub, () -> {
+            encoders.incrementAndGet();
+            return new FragileStream();
+        });
+    }
+
+    private static float[] failingFrames(int total, int first, int count)
+    {
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * total];
+
+        for(int frame = first; frame < first + count; frame++)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        return samples;
+    }
+
+    @Test
+    void failedEncoderIsReplaced()
+    {
+        TestSink sink = new TestSink();
+        java.util.concurrent.atomic.AtomicInteger encoders = new java.util.concurrent.atomic.AtomicInteger();
+        LiveAudio audio = fragileAudio(sink, encoders);
+        AudioSegment segment = receivePublishedSegment(audio);
+        segment.addAudio(failingFrames(3, 1, 1));
+        audio.process();
+
+        assertEquals(2, encoders.get());
+        assertEquals(List.of(0, 2), audioSequences(sink, segment));
+    }
+
+    @Test
+    void fourConsecutiveFailuresRecover()
+    {
+        TestSink four = new TestSink();
+        LiveAudio audio = fragileAudio(four, new java.util.concurrent.atomic.AtomicInteger());
+        AudioSegment segment = receivePublishedSegment(audio);
+        segment.addAudio(failingFrames(7, 1, 4));
+        audio.process();
+        assertEquals(List.of(0, 5, 6), audioSequences(four, segment));
+        assertEquals(0, audioEnds(four, segment));
+    }
+
+    @Test
+    void fiveConsecutiveFailuresEndTheCall()
+    {
+        TestSink sink = new TestSink();
+        LiveAudio audio = fragileAudio(sink, new java.util.concurrent.atomic.AtomicInteger());
+        AudioSegment segment = receivePublishedSegment(audio);
+        segment.addAudio(failingFrames(7, 1, 5));
+        audio.process();
+        assertEquals(List.of(0), audioSequences(sink, segment));
+        assertEquals(1, audioEnds(sink, segment));
+
+        //Later audio of the call is skipped
+        segment.addAudio(new float[OpusStream.FRAME_SAMPLES * 3]);
+        audio.process();
+        assertEquals(List.of(0), audioSequences(sink, segment));
+        assertEquals(1, audioEnds(sink, segment));
+    }
+
+    @Test
+    void abandonedCallEndsOnlyAfterTheHubTookItsPackets()
+    {
+        TestSink sink = new TestSink();
+        LiveAudio audio = fragileAudio(sink, new java.util.concurrent.atomic.AtomicInteger());
+        AudioSegment segment = new AudioSegment(null, 0);
+        segment.incrementConsumerCount();
+        audio.receive(segment);
+        segment.addAudio(failingFrames(7, 1, 5));
+
+        //The hub doesn't know the call yet, so the first packet waits and the call can't end
+        audio.process();
+        assertEquals(0, audioEnds(sink, segment));
+
+        mHub.callChanged(call(segment.getId(), 1, true));
+        audio.process();
+        assertEquals(List.of(0), audioSequences(sink, segment));
+        assertEquals(1, audioEnds(sink, segment));
+    }
+
     private static long audioEnds(TestSink sink, AudioSegment segment)
     {
         return sink.data().stream().map(message -> message.path("data"))
