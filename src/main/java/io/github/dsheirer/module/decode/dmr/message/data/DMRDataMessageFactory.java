@@ -117,7 +117,7 @@ public class DMRDataMessageFactory
                     return new DataBlock1Rate(pattern, getRate1Payload(message), cach, slotType, timestamp, timeslot);
             }
 
-            //Get the BPTC(196,96) protected payload.  If the corrected bit count is -1, the payload/message is invalid
+            //Get the BPTC(196,96) protected payload.  A negative corrected bit count means the payload is invalid
             CorrectedBinaryMessage payload  = getPayload(message, softBits);
             DataMessage dataMessage = createBPTCMessage(pattern, payload, cach, slotType, timestamp, timeslot);
 
@@ -218,8 +218,10 @@ public class DMRDataMessageFactory
                 return voice;
             case DATA_ENC_HEADER:
             case DATA_HEADER:
+                //Check the BPTC result before the CRC check, which adds its corrected bit count to the payload
+                boolean bptcUncorrectable = payload.getCorrectedBitCount() < 0;
                 int crcBitCount = CRCDMR.correctCCITT80(payload, 0, 80, 0xCCCC);
-                boolean valid = crcBitCount < 2 && payload.getCorrectedBitCount() != -1;
+                boolean valid = crcBitCount < 2 && !bptcUncorrectable;
                 DataPacketFormat dpf = DataHeader.getDataPacketFormat(payload);
 
                 switch(dpf)

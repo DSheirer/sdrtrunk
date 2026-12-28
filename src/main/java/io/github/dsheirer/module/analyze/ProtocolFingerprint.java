@@ -96,6 +96,8 @@ public class ProtocolFingerprint
     public static final List<Fingerprint> FINGERPRINTS = List.of(
         new Fingerprint("AIS", 9600, Modulation.FSK2, 2200, 0),
         new Fingerprint("D-STAR", 4800, Modulation.FSK2, 1150, 0),
+        new Fingerprint("DGPS", 9600, Modulation.FSK2, 3000, 0), //measured
+        new Fingerprint(Fsk4BurstCandidate.NAME, 9600, Modulation.FSK4, 4800, 0), //measured
         new Fingerprint("DMR", 4800, Modulation.FSK4, 1900, 0.060), //measured
         new Fingerprint("dPMR", 2400, Modulation.FSK4, 930, 0), //measured
         new Fingerprint("EDACS / ProVoice", 9600, Modulation.FSK2, 1880, 0), //measured
@@ -103,7 +105,7 @@ public class ProtocolFingerprint
         new Fingerprint("FLEX 3200", 1600, Modulation.FSK4, 4800, 0),
         new Fingerprint("FLEX 3200 / 6400", 3200, Modulation.FSK4, 4800, 0),
         new Fingerprint("FLEX 3200 (2-level)", 3200, Modulation.FSK2, 4800, 0),
-        new Fingerprint("M17", 4800, Modulation.FSK4, 1950, 0),
+        new Fingerprint("M17", 4800, Modulation.FSK4, 2630, 0), //from a synthetic signal
         new Fingerprint("Motorola Type II", 3600, Modulation.FSK2, 3450, 0), //measured
         new Fingerprint("NXDN48", 2400, Modulation.FSK4, 850, 0), //measured
         new Fingerprint("NXDN96", 4800, Modulation.FSK4, 1935, 0), //measured
@@ -114,7 +116,7 @@ public class ProtocolFingerprint
         new Fingerprint("POCSAG 1200", 1200, Modulation.FSK2, 4500, 0),
         new Fingerprint("POCSAG 2400", 2400, Modulation.FSK2, 4500, 0),
         new Fingerprint("TETRA", 18000, Modulation.DQPSK, 0, 0.0567), //measured
-        new Fingerprint("Tetrapol", 8000, Modulation.FSK2, 1700, 0),
+        new Fingerprint("Tetrapol", 8000, Modulation.FSK2, 1550, 0), //measured
         new Fingerprint("VDL Mode 2", 10500, Modulation.D8PSK, 0, 0),
         new Fingerprint("YSF", 4800, Modulation.FSK4, 2900, 0) //measured
     );

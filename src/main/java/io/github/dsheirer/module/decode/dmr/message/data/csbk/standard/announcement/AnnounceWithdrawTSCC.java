@@ -192,19 +192,19 @@ public class AnnounceWithdrawTSCC extends Announcement
     }
 
     /**
-     * Indicates if channel 1 is being added (true) or withdrawn (false)
+     * Indicates if channel 1 is being added (true) or withdrawn (false).  AW_FLAG1 is 0 to add and 1 to withdraw.
      */
     public boolean isChannel1Add()
     {
-        return getMessage().get(ADD_WITHDRAW_CHAN_1_FLAG);
+        return !getMessage().get(ADD_WITHDRAW_CHAN_1_FLAG);
     }
 
     /**
-     * Indicates if channel 2 is being added (true) or withdrawn (false)
+     * Indicates if channel 2 is being added (true) or withdrawn (false).  AW_FLAG2 is 0 to add and 1 to withdraw.
      */
     public boolean isChannel2Add()
     {
-        return getMessage().get(ADD_WITHDRAW_CHAN_2_FLAG);
+        return !getMessage().get(ADD_WITHDRAW_CHAN_2_FLAG);
     }
 
     /**

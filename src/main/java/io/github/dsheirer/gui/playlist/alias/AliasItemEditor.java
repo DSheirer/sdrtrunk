@@ -808,6 +808,9 @@ public class AliasItemEditor extends Editor<Alias>
             dpmrMenu.getItems().add(new AddRadioIdRangeItem(Protocol.DPMR));
             dpmrMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
 
+            Menu dstarMenu = new ProtocolMenu(Protocol.DSTAR);
+            dstarMenu.getItems().add(new AddCallsignItem());
+
             Menu edacsMenu = new ProtocolMenu(Protocol.EDACS);
             edacsMenu.getItems().add(new AddTalkgroupItem(Protocol.EDACS));
             edacsMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.EDACS));
@@ -825,6 +828,9 @@ public class AliasItemEditor extends Editor<Alias>
             Menu ltrMenu = new ProtocolMenu(Protocol.LTR);
             ltrMenu.getItems().add(new AddTalkgroupItem(Protocol.LTR));
             ltrMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.LTR));
+
+            Menu m17Menu = new ProtocolMenu(Protocol.M17);
+            m17Menu.getItems().add(new AddCallsignItem());
 
             Menu mdcMenu = new ProtocolMenu(Protocol.MDC1200);
             mdcMenu.getItems().add(new AddRadioIdItem(Protocol.MDC1200));
@@ -858,6 +864,12 @@ public class AliasItemEditor extends Editor<Alias>
             nxdnMenu.getItems().add(new SeparatorMenuItem());
             nxdnMenu.getItems().add(new AddTonesItem("AMBE Audio Tones"));
 
+            Menu openSkyMenu = new ProtocolMenu(Protocol.OPENSKY);
+            openSkyMenu.getItems().add(new AddTalkgroupItem(Protocol.OPENSKY));
+            openSkyMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.OPENSKY));
+            openSkyMenu.getItems().add(new AddRadioIdItem(Protocol.OPENSKY));
+            openSkyMenu.getItems().add(new AddRadioIdRangeItem(Protocol.OPENSKY));
+
             Menu passportMenu = new ProtocolMenu(Protocol.PASSPORT);
             passportMenu.getItems().add(new AddTalkgroupItem(Protocol.PASSPORT));
             passportMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.PASSPORT));
@@ -879,6 +891,12 @@ public class AliasItemEditor extends Editor<Alias>
             tetraMenu.getItems().add(new AddRadioIdRangeItem(Protocol.TETRA));
             tetraMenu.getItems().add(new AddTetraIdentifierItem("TETRA Radio ID (MCC/MNC)", TetraRadio::new));
 
+            Menu tetrapolMenu = new ProtocolMenu(Protocol.TETRAPOL);
+            tetrapolMenu.getItems().add(new AddTalkgroupItem(Protocol.TETRAPOL, "Group ID"));
+            tetrapolMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.TETRAPOL, "Group ID Range"));
+            tetrapolMenu.getItems().add(new AddRadioIdItem(Protocol.TETRAPOL));
+            tetrapolMenu.getItems().add(new AddRadioIdRangeItem(Protocol.TETRAPOL));
+
             Menu ysfMenu = new ProtocolMenu(Protocol.YSF);
             ysfMenu.getItems().add(new AddTalkgroupItem(Protocol.YSF, "Digital Group ID (DG-ID)"));
             ysfMenu.getItems().add(new AddTalkgroupRangeItem(Protocol.YSF, "Digital Group ID (DG-ID) Range"));
@@ -887,9 +905,9 @@ public class AliasItemEditor extends Editor<Alias>
             Menu lojackMenu = new ProtocolMenu(Protocol.LOJACK);
             lojackMenu.getItems().add(new AddLojackItem());
 
-            mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, dpmrMenu, edacsMenu, fleetsyncMenu, flexMenu, ltrMenu,
-                mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
-                ysfMenu, new SeparatorMenuItem(), lojackMenu);
+            mAddIdentifierButton.getItems().addAll(amMenu, p25Menu, dmrMenu, dpmrMenu, dstarMenu, edacsMenu, fleetsyncMenu, flexMenu,
+                ltrMenu, m17Menu, mdcMenu, mptMenu, motoMenu, nbfmMenu, nxdnMenu, openSkyMenu, passportMenu, pocsagMenu, taitMenu, tetraMenu,
+                tetrapolMenu, ysfMenu, new SeparatorMenuItem(), lojackMenu);
         }
 
         return mAddIdentifierButton;

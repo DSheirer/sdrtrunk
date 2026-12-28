@@ -56,7 +56,7 @@ public class TimeslotFactory
     public static Timeslot getTimeslot(CorrectedBinaryMessage message, float[] softSymbols,
                                        BinaryMessage scramblingSequence, int timeslot, long timestamp)
     {
-        Timeslot instance = createTimeslot(message, scramblingSequence, timeslot, timestamp);
+        Timeslot instance = createTimeslot(message, softSymbols, scramblingSequence, timeslot, timestamp);
 
         if(softSymbols != null && instance instanceof AbstractSignalingTimeslot signalingTimeslot)
         {
@@ -66,10 +66,10 @@ public class TimeslotFactory
         return instance;
     }
 
-    private static Timeslot createTimeslot(CorrectedBinaryMessage message, BinaryMessage scramblingSequence,
-                                           int timeslot, long timestamp)
+    private static Timeslot createTimeslot(CorrectedBinaryMessage message, float[] softSymbols,
+                                           BinaryMessage scramblingSequence, int timeslot, long timestamp)
     {
-        DataUnitID dataUnitID = Timeslot.getDuid(message);
+        DataUnitID dataUnitID = Timeslot.getDuid(message, softSymbols);
 
         switch(dataUnitID)
         {

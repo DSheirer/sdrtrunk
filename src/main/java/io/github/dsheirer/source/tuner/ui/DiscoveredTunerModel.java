@@ -399,6 +399,7 @@ public class DiscoveredTunerModel implements Listener<TunerEvent>,
                         case UPDATE_CHANNEL_COUNT:
                         case UPDATE_FREQUENCY:
                         case UPDATE_LOCK_STATE:
+                        case UPDATE_RESERVATION:
                         case UPDATE_SAMPLE_RATE:
                         case NOTIFICATION_ERROR_STATE:
                             notifyUpdated(matchingTuner);

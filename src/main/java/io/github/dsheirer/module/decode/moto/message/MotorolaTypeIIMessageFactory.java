@@ -150,8 +150,8 @@ public class MotorolaTypeIIMessageFactory
                     return new AutomaticMultipleSiteSelect(timestamp, first);
                 }
 
-                //Idle, or a word that starts no known message
-                return null;
+                //A command that the decoder doesn't know, or idle or a word that starts no known message
+                return isUnknownCommand(command) ? new UnknownCommand(timestamp, first) : null;
         }
     }
 
@@ -479,6 +479,36 @@ public class MotorolaTypeIIMessageFactory
     {
         CallType callType = CallType.fromAddress(address);
         return callType.isPatch() || callType.isMultiselect();
+    }
+
+    /**
+     * Indicates if the command is in the command range above the channel numbers of every bandplan, and isn't a
+     * command that the decoder knows, in any word of a message.
+     */
+    static boolean isUnknownCommand(int command)
+    {
+        if(command < COMMAND_IDLE || command > 0x3FF)
+        {
+            return false;
+        }
+
+        if(AutomaticMultipleSiteSelect.COMMAND_MINIMUM <= command && command <= AutomaticMultipleSiteSelect.COMMAND_MAXIMUM)
+        {
+            return false;
+        }
+
+        return switch(command)
+        {
+            case COMMAND_IDLE, COMMAND_GROUP_BUSY_QUEUED, COMMAND_PRIVATE_CALL_BUSY_QUEUED,
+                 COMMAND_EMERGENCY_BUSY_QUEUED, COMMAND_ANALOG, COMMAND_DYNAMIC_REGROUP, COMMAND_EXTENDED_FUNCTION,
+                 COMMAND_STATUS, COMMAND_AFFILIATION, COMMAND_PREDEFINED_MESSAGE, COMMAND_CALL_ALERT,
+                 COMMAND_CALL_ALERT_ACKNOWLEDGE, COMMAND_OMNILINK_TRESPASS, COMMAND_SYSTEM_INFORMATION,
+                 COMMAND_DIGITAL, COMMAND_DATE_TIME, COMMAND_INTERCONNECT_REJECT, COMMAND_SEND_AFFILIATION_REQUEST,
+                 COMMAND_SYSTEM_ID, COMMAND_ROAMING, COMMAND_EMERGENCY_PTT, COMMAND_PATCH, COMMAND_DIAGNOSTIC,
+                 COMMAND_NETWORK_STATUS, COMMAND_SYSTEM_STATUS, PrivateCallRing.COMMAND_ENCRYPTED,
+                 PrivateCallRing.COMMAND_CLEAR, PrivateCallRing.COMMAND_ACKNOWLEDGE -> false;
+            default -> true;
+        };
     }
 
     /**

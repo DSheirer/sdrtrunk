@@ -40,6 +40,7 @@ import io.github.dsheirer.source.config.SourceConfigTuner;
 import io.github.dsheirer.source.config.SourceConfigTunerMultipleFrequency;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -263,9 +264,22 @@ public final class RadioReferenceChannelFactory
     }
 
     /**
-     * Creates a channel for each of the site's repeaters on the frequencies, for systems without a control channel
-     * (LTR), where each repeater carries its own trunking data.  The channels are named by logical channel number,
-     * like the playlist editor's site editor does.
+     * Name for the channel of one site frequency: the logical channel number, or the frequency in MHz when radio
+     * reference doesn't list a number, e.g. for OpenSky sites.
+     */
+    static String getRepeaterName(SiteFrequency siteFrequency)
+    {
+        if(siteFrequency.getLogicalChannelNumber() > 0)
+        {
+            return "LCN " + siteFrequency.getLogicalChannelNumber();
+        }
+
+        return String.format(Locale.US, "%.4f MHz", siteFrequency.getFrequencyHz() / 1E6);
+    }
+
+    /**
+     * Creates a channel for each of the site's repeaters on the frequencies, for systems where each repeater has its
+     * own channel (LTR, OpenSky).  The channels are named like the playlist editor's site editor does.
      * @param decoder for the radio reference system details
      * @param system of the site
      * @param systemInformation of the system
@@ -292,7 +306,7 @@ public final class RadioReferenceChannelFactory
                 channel.setSystem(system.getName());
                 channel.setSite(site.getDescription() != null && !site.getDescription().isBlank() ?
                     site.getDescription().trim() : "Site " + site.getSiteNumber());
-                channel.setName("LCN " + siteFrequency.getLogicalChannelNumber());
+                channel.setName(getRepeaterName(siteFrequency));
                 channel.setDecodeConfiguration(decoder.getDecodeConfiguration(decoderType, site, systemInformation));
                 SourceConfigTuner sourceConfigTuner = new SourceConfigTuner();
                 sourceConfigTuner.setFrequency(siteFrequency.getFrequencyHz());

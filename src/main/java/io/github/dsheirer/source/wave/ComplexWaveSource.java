@@ -26,6 +26,7 @@ import io.github.dsheirer.source.IControllableFileSource;
 import io.github.dsheirer.source.IFrameLocationListener;
 import io.github.dsheirer.source.Source;
 import io.github.dsheirer.source.SourceEvent;
+import io.github.dsheirer.util.Dispatcher;
 import io.github.dsheirer.util.ThreadPool;
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -50,13 +51,19 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     private int mBufferSampleCount = 65536; //Complex samples per buffer
     private int mBytesPerFrame;
     private IQSampleFormat mSampleFormat;
-    private long mFrameCounter = 0; //Bytes read - long to support recordings larger than 2 GB
+    private volatile long mFrameCounter = 0; //Bytes read - long to support recordings larger than 2 GB
     private long mFrequency = 0;
     private Listener<INativeBuffer> mListener;
     private AudioInputStream mInputStream;
     private File mFile;
     private boolean mAutoReplay;
+    private boolean mLoop = true;
+    private Runnable mEndListener;
     private ScheduledFuture<?> mReplayController;
+    private ReplayGate mReplayGate;
+    private long mReplayStartTimestamp;
+    private Thread mFastReplayThread;
+    private volatile boolean mFastReplayRunning;
 
     /**
      * Constructs an instance with optional auto-replay at near real time.
@@ -153,7 +160,11 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
             }
         }
 
-        if(mAutoReplay)
+        if(mAutoReplay && mReplayGate != null)
+        {
+            startFastReplay();
+        }
+        else if(mAutoReplay)
         {
             double sampleRate = getSampleRate();
 
@@ -174,6 +185,7 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
                 mReplayController.cancel(true);
             }
 
+            stopFastReplay();
             close();
         }
         catch(IOException e)
@@ -197,6 +209,24 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
         }
 
         return 0;
+    }
+
+    /**
+     * Playback position: milliseconds of the recording read since its start, or since the latest replay's start for a
+     * looping replay, or -1 when it isn't open
+     */
+    public long getPositionMillis()
+    {
+        double sampleRate = getSampleRate();
+        int bytesPerFrame = mBytesPerFrame;
+
+        if(sampleRate <= 0 || bytesPerFrame <= 0)
+        {
+            return -1;
+        }
+
+        //The counter counts bytes
+        return Math.round(Math.max(0, mFrameCounter) / (double)bytesPerFrame * 1000.0 / sampleRate);
     }
 
     /**
@@ -270,27 +300,153 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
      */
     public void next(int frames, boolean broadcast) throws IOException
     {
-        if(mInputStream != null)
+        read(frames, broadcast, System.currentTimeMillis());
+    }
+
+    /**
+     * Reads the number of frames and optionally sends the buffer to the listener
+     * @param frames to read
+     * @param broadcast to send the buffer to the listener
+     * @param timestamp of the buffer's first sample, in milliseconds since the epoch
+     * @return bytes read, or -1 at the end of the file
+     */
+    private int read(int frames, boolean broadcast, long timestamp) throws IOException
+    {
+        AudioInputStream inputStream = mInputStream;
+
+        if(inputStream == null)
         {
-            byte[] buffer = new byte[mBytesPerFrame * frames];
+            return -1;
+        }
 
-        	/* Fill the buffer with samples from the file */
-            int samplesRead = mInputStream.read(buffer);
+        byte[] buffer = new byte[mBytesPerFrame * frames];
 
-            mFrameCounter += samplesRead;
+        /* Fill the buffer with samples from the file */
+        int samplesRead = inputStream.read(buffer);
 
-            broadcast(mFrameCounter);
+        mFrameCounter += samplesRead;
 
-            if(broadcast && mListener != null)
+        broadcast(mFrameCounter);
+
+        if(broadcast && mListener != null)
+        {
+            if(samplesRead < 0)
             {
-                if(samplesRead < 0)
+                throw new IOException("End of file reached");
+            }
+
+            float[] samples = IQSampleDecoder.decode(mSampleFormat, buffer, samplesRead);
+            mListener.receive(new FloatNativeBuffer(samples, timestamp,
+                    inputStream.getFormat().getSampleRate() / 1000.0f));
+        }
+
+        return samplesRead;
+    }
+
+    /**
+     * Starts the replay thread that plays the recording once as fast as the gate and the consumers allow
+     */
+    private void startFastReplay()
+    {
+        if(mFastReplayThread != null || mInputStream == null)
+        {
+            return;
+        }
+
+        mFastReplayRunning = true;
+        mFastReplayThread = new Thread(this::fastReplay, "sdrtrunk recording replay");
+        mFastReplayThread.setDaemon(true);
+        mFastReplayThread.start();
+    }
+
+    /**
+     * Stops the replay thread and waits briefly for it to end
+     */
+    private void stopFastReplay()
+    {
+        Thread thread = mFastReplayThread;
+        mFastReplayThread = null;
+
+        if(thread != null)
+        {
+            mFastReplayRunning = false;
+            thread.interrupt();
+
+            if(thread != Thread.currentThread())
+            {
+                try
                 {
-                    throw new IOException("End of file reached");
+                    thread.join(2000);
+                }
+                catch(InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    /**
+     * Replays the recording once as fast as possible on the replay thread.  The thread is a lossless producer, so the
+     * processing chain waits for its slowest consumer instead of dropping samples, and the gate paces the reads.
+     * Buffers carry the recording's own time, from the start timestamp and the samples read.
+     */
+    private void fastReplay()
+    {
+        Dispatcher.setLosslessThread(true);
+        double sampleRate = getSampleRate();
+        long start = mReplayStartTimestamp > 0 ? mReplayStartTimestamp : System.currentTimeMillis();
+        long sent = 0;
+        boolean ended = false;
+
+        try
+        {
+            long permitted = mReplayGate.permit(0);
+
+            while(mFastReplayRunning)
+            {
+                int frames = (int)Math.min(mBufferSampleCount, permitted - sent);
+                long timestamp = start + Math.round(sent * 1000.0 / sampleRate);
+                int bytes = read(frames, true, timestamp);
+
+                if(bytes <= 0)
+                {
+                    ended = true;
+                    break;
                 }
 
-                float[] samples = IQSampleDecoder.decode(mSampleFormat, buffer, samplesRead);
-                mListener.receive(new FloatNativeBuffer(samples, System.currentTimeMillis(),
-                        mInputStream.getFormat().getSampleRate() / 1000.0f));
+                sent += bytes / mBytesPerFrame;
+
+                if(sent >= permitted)
+                {
+                    permitted = mReplayGate.permit(sent);
+                }
+            }
+        }
+        catch(InterruptedException e)
+        {
+            //Stopped
+        }
+        catch(IOException e)
+        {
+            //The end of the file, or the stream was closed by a stop
+            ended = mFastReplayRunning;
+        }
+        catch(Throwable t)
+        {
+            mLog.error("Error replaying recording " + mFile, t);
+            ended = mFastReplayRunning;
+        }
+
+        if(ended && mFastReplayRunning)
+        {
+            mLog.debug("End of Recording [" + mFile + "]");
+            Runnable listener = mEndListener;
+            mEndListener = null;
+
+            if(listener != null)
+            {
+                listener.run();
             }
         }
     }
@@ -338,6 +494,31 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
     public void removeListener(IFrameLocationListener listener)
     {
         mFrameLocationListener = null;
+    }
+
+    /**
+     * Sets the paced replay to play the recording once rather than loop, and to tell the listener at its end
+     * @param endListener told once when the replay reaches the end of the recording, or null
+     */
+    public void setPlayOnce(Runnable endListener)
+    {
+        mLoop = false;
+        mEndListener = endListener;
+    }
+
+    /**
+     * Sets the replay to play the recording once as fast as the gate and the consumers allow, rather than in real
+     * time, and to tell the listener at its end.  Call before start.
+     * @param endListener told once when the replay reaches the end of the recording, or null
+     * @param gate that paces the replay
+     * @param startTimestamp of the recording's first sample, in milliseconds since the epoch, or 0 to use the time
+     * that the replay starts
+     */
+    public void setFastPlayOnce(Runnable endListener, ReplayGate gate, long startTimestamp)
+    {
+        setPlayOnce(endListener);
+        mReplayGate = gate;
+        mReplayStartTimestamp = startTimestamp;
     }
 
     /**
@@ -412,8 +593,28 @@ public class ComplexWaveSource extends Source implements IControllableFileSource
             }
             catch(IOException ioe)
             {
-                mLog.debug("End of Recording - looping [" + ioe.getLocalizedMessage() + "]");
-                reset();
+                if(mLoop)
+                {
+                    mLog.debug("End of Recording - looping [" + ioe.getLocalizedMessage() + "]");
+                    reset();
+                }
+                else
+                {
+                    mLog.debug("End of Recording [" + ioe.getLocalizedMessage() + "]");
+
+                    if(mReplayController != null)
+                    {
+                        mReplayController.cancel(false);
+                    }
+
+                    Runnable listener = mEndListener;
+                    mEndListener = null;
+
+                    if(listener != null)
+                    {
+                        listener.run();
+                    }
+                }
             }
         }
     }

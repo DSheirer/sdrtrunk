@@ -29,7 +29,10 @@ import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.edacs.DecodeConfigEDACS;
+import io.github.dsheirer.module.decode.edacs.identifier.EDACSStandardTalkgroup;
 import io.github.dsheirer.module.decode.edacs.identifier.EDACSTalkgroup;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.rrapi.type.Flavor;
 import io.github.dsheirer.rrapi.type.Site;
@@ -104,9 +107,11 @@ class RadioReferenceEDACSTest
     }
 
     @Test
-    void extendedAddressingSitesAreSupported()
+    void edacsSitesAreSupported()
     {
-        for(String protocol : List.of("EDACS Extended Addressing", "EDACS Extended Addressing w/ESK", "EDACS EA"))
+        for(String protocol : List.of("EDACS Extended Addressing", "EDACS Extended Addressing w/ESK", "EDACS EA",
+            "EDACS Standard", "EDACS Networked", "EDACS Networked w/ESK", "EDACS Narrowband",
+            "EDACS Narrowband Networked", "EDACS Narrowband EA"))
         {
             assertEquals(EnumSet.of(DecoderType.EDACS), RadioReferencePlaylistActions.getSiteDecoderTypes(siteRecord(protocol)),
                 protocol);
@@ -115,10 +120,9 @@ class RadioReferenceEDACSTest
     }
 
     @Test
-    void otherEdacsSitesAreNotSupported()
+    void scatAndUnknownSitesAreNotSupported()
     {
-        for(String protocol : List.of("EDACS Standard", "EDACS Networked", "EDACS Narrowband",
-            "EDACS Narrowband Networked", "EDACS Narrowband EA", "EDACS SCAT"))
+        for(String protocol : List.of("EDACS SCAT", "EDACS Unknown"))
         {
             assertFalse(RadioReferencePlaylistActions.isSupported(siteRecord(protocol)), protocol);
             assertEquals(protocol + " isn't supported",
@@ -170,26 +174,41 @@ class RadioReferenceEDACSTest
         assertInstanceOf(EDACSTalkgroup.class, identifier);
         assertEquals(Protocol.EDACS, identifier.getProtocol());
         assertEquals(530, identifier.getValue());
+        assertInstanceOf(EDACSStandardTalkgroup.class, decoder("Networked").getIdentifier(talkgroup, system()));
     }
 
     @Test
-    void otherEdacsSiteHasNoChannel()
+    void addressingAndSignalRateAreSetFromTheSystemFlavor()
     {
-        assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("Standard"), system(), new SystemInformation(),
-            site()));
-        assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("Networked"), system(), new SystemInformation(),
-            site()));
-        assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("Narrowband"), system(), new SystemInformation(),
-            site()));
-        assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("Narrowband Networked"), system(),
-            new SystemInformation(), site()));
+        assertSettings("Extended Addressing", Addressing.EXTENDED, SignalRate.WIDEBAND);
+        assertSettings("Standard", Addressing.STANDARD, SignalRate.WIDEBAND);
+        assertSettings("Networked", Addressing.STANDARD, SignalRate.WIDEBAND);
+        assertSettings("Narrowband", Addressing.STANDARD, SignalRate.NARROWBAND);
+        assertSettings("Narrowband Networked", Addressing.STANDARD, SignalRate.NARROWBAND);
+        assertSettings("Narrowband EA", Addressing.EXTENDED, SignalRate.NARROWBAND);
+    }
+
+    private static void assertSettings(String flavor, Addressing addressing, SignalRate signalRate)
+    {
+        SystemInformation systemInformation = new SystemInformation();
+        systemInformation.setFlavorId(2);
+        Channel channel = RadioReferenceChannelFactory.trunkedSite(decoder(flavor), system(), systemInformation, site());
+        DecodeConfigEDACS config = assertInstanceOf(DecodeConfigEDACS.class, channel.getDecodeConfiguration());
+        assertEquals(addressing, config.getAddressing(), flavor);
+        assertEquals(signalRate, config.getSignalRate(), flavor);
+    }
+
+    @Test
+    void scatSiteHasNoChannel()
+    {
         assertNull(RadioReferenceChannelFactory.trunkedSite(decoder("SCAT"), system(), new SystemInformation(), site()));
     }
 
     @Test
-    void systemImportOnlySupportsExtendedAddressing()
+    void systemImportSupportsAllButScat()
     {
-        for(String flavor : List.of("Extended Addressing", "Extended Addressing w/ESK"))
+        for(String flavor : List.of("Extended Addressing", "Extended Addressing w/ESK", "Standard", "Networked",
+            "Narrowband", "Narrowband Networked", "Narrowband EA"))
         {
             RadioReferenceDecoder decoder = decoder(flavor);
             assertEquals(Protocol.EDACS, decoder.getProtocol(system()), flavor);
@@ -197,7 +216,7 @@ class RadioReferenceEDACSTest
             assertTrue(decoder.hasSupportedProtocol(system()), flavor);
         }
 
-        for(String flavor : List.of("Standard", "Networked", "Narrowband", "Narrowband Networked", "SCAT"))
+        for(String flavor : List.of("SCAT", "Unknown"))
         {
             RadioReferenceDecoder decoder = decoder(flavor);
             assertEquals(Protocol.UNKNOWN, decoder.getProtocol(system()), flavor);

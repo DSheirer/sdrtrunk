@@ -220,7 +220,7 @@ public abstract class TetraLayer3Message extends TetraMessage
     /**
      * Name of a type 3/4 element identifier, for display
      */
-    protected String getElementName(int identifier)
+    public String getElementName(int identifier)
     {
         return "ELEMENT " + identifier;
     }

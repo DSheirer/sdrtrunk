@@ -92,6 +92,14 @@ public class GPSPosition extends RadioData
     }
 
     /**
+     * Radio model code that sent the position, as transmitted
+     */
+    public int getRadioModelValue()
+    {
+        return getMessage().getInt(RADIO_MODEL);
+    }
+
+    /**
      * Radio model that sent the position
      */
     public YaesuRadioModel getRadioModel()

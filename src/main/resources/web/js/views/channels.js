@@ -23,13 +23,19 @@ const BASIC_LOGS = ['CALL_EVENT', 'DECODED_MESSAGE'];
 const ALL_RECORDERS = RECORDERS.map(([value]) => value);
 const DECODER_OPTIONS = {
   AM: {logs: BASIC_LOGS, recorders: ['BASEBAND']},
+  APRS: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
+  DGPS: {logs: BASIC_LOGS, recorders: ['BASEBAND']},
   NBFM: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   LTR: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   LTR_NET: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   PASSPORT: {logs: BASIC_LOGS, recorders: ['BASEBAND'], aux: true},
   DMR: {logs: TRUNKED_LOGS, recorders: ALL_RECORDERS},
   DPMR: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'MBE_CALL_SEQUENCE']},
+  DSTAR: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'MBE_CALL_SEQUENCE']},
+  M17: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
   NXDN: {logs: TRUNKED_LOGS, recorders: ALL_RECORDERS},
+  OPENSKY: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
+  P25_HVD: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
   P25_PHASE1: {logs: TRUNKED_LOGS, recorders: ALL_RECORDERS},
   P25_PHASE2: {logs: BASIC_LOGS, recorders: ALL_RECORDERS},
   EDACS: {logs: TRUNKED_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'TRAFFIC_BASEBAND',
@@ -38,6 +44,7 @@ const DECODER_OPTIONS = {
     'TRAFFIC_DEMODULATED_BIT_STREAM']},
   MOTOROLA_TYPE_II: {logs: TRUNKED_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'TRAFFIC_BASEBAND']},
   TETRA: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
+  TETRAPOL: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM']},
   YSF: {logs: BASIC_LOGS, recorders: ['BASEBAND', 'DEMODULATED_BIT_STREAM', 'MBE_CALL_SEQUENCE']}
 };
 // Decoder option labels and hints where the field name alone isn't clear

@@ -25,8 +25,14 @@ import io.github.dsheirer.module.decode.p25.identifier.talkgroup.APCO25Talkgroup
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.MacRelease;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.TelephoneInterconnectAnswerRequest;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnknownMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitAnswerRequestExtended;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
+import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupAddCommand;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupDeleteCommand;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupExtendedFunctionCommand;
 import io.github.dsheirer.module.decode.p25.reference.ExtendedFunction;
 import java.util.List;
@@ -38,7 +44,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 /**
  * JUnit tests for MAC structure lengths, which the factory uses to find the second and third structures in a PDU.
  * Lengths per TIA-102.BBAD-A Table 4 (outbound): unit to unit answer request abbreviated 8 and extended 12 octets,
- * telephone interconnect answer request 9 octets.
+ * telephone interconnect answer request 9 octets.  Motorola group regroup add and delete commands are variable
+ * length, set by their length octet to 5 + (number of WGIDs * 2) per 3.92 and 3.93.
  */
 public class MacMessageFactoryTest
 {
@@ -149,5 +156,35 @@ public class MacMessageFactoryTest
             assertInstanceOf(MotorolaGroupRegroupExtendedFunctionCommand.class, messages.get(0).getMacStructure());
         APCO25Talkgroup supergroup = assertInstanceOf(APCO25Talkgroup.class, command.getArgumentAddress());
         assertEquals(300, supergroup.getValue());
+    }
+
+    @Test
+    public void unknownPartition3OpcodeConsumesTheRestOfThePdu()
+    {
+        //Opcode 0xE3 (B1/B2 = %11) isn't an outbound message, so its length is unknown.  The MAC release octets that
+        //follow are part of the unknown message and must not be parsed as a second structure.
+        List<MacMessage> messages = decode(new int[]{0xE3});
+        assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
+        assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
+        assertEquals(MacOpcode.PHASE1_EXTENDED_PARTITION_3_UNKNOWN_OPCODE, messages.get(0).getMacStructure().getOpcode());
+    }
+
+    @Test
+    public void unknownPartition1OpcodeConsumesTheRestOfThePdu()
+    {
+        //Opcode 0x7F (B1/B2 = %01) is unlisted - same handling as an unknown partition 3 opcode.
+        List<MacMessage> messages = decode(new int[]{0x7F});
+        assertEquals(1, messages.size(), "Expected only the unknown structure: " + messages);
+        assertInstanceOf(UnknownMacStructure.class, messages.get(0).getMacStructure());
+    }
+
+    @Test
+    public void l3HarrisTalkerAliasLengthIsItsLengthOctet()
+    {
+        //Opcode 0xA8, MFID 0xA4, length 10, alias "UNIT 12"
+        List<MacMessage> messages = decode(new int[]{0xA8, 0xA4, 0x0A, 0x55, 0x4E, 0x49, 0x54, 0x20, 0x31, 0x32});
+        L3HarrisTalkerAlias alias = assertInstanceOf(L3HarrisTalkerAlias.class, messages.get(0).getMacStructure());
+        assertEquals("UNIT 12", alias.getAlias().getValue());
+        assertReleaseFollows(messages);
     }
 }

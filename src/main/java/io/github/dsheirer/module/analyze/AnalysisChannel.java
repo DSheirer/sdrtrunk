@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.analyze;
 
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.source.config.SourceConfigTuner;
 import java.text.DecimalFormat;
@@ -79,6 +80,14 @@ public final class AnalysisChannel
         source.setFrequency(snapshot.channelFrequency());
         channel.setSourceConfiguration(source);
         channel.setDecodeConfiguration(decodeConfiguration);
+        if(Fsk4BurstCandidate.NAME.equals(best.name()))
+        {
+            channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.FSK4_9600);
+        }
+        if(PagingCandidate.matches(best.name()))
+        {
+            channel.getAuxDecodeConfiguration().addAuxDecoder(DecoderType.PAGER);
+        }
         return channel;
     }
 

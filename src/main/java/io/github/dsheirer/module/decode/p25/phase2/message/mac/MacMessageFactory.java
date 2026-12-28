@@ -123,11 +123,11 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToU
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnknownMacStructure;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnknownVendorMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisGroupRegroupExplicitEncryptionCommand;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisHVDChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisPrivateDataChannelGrant;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerGpsLocation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisUnitToUnitDataChannelGrant;
-import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisUnknownOpcode129;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisUnknownOpcode143;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.UnknownOpcode136;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaAcknowledgeResponse;
@@ -597,8 +597,8 @@ public class MacMessageFactory
             case PHASE1_FE_ADJACENT_STATUS_BROADCAST_EXTENDED_EXPLICIT:
                 return new AdjacentStatusBroadcastExtendedExplicit(message, offset);
 
-            case L3HARRIS_81_UNKNOWN_OPCODE_129:
-                return new L3HarrisUnknownOpcode129(message, offset);
+            case L3HARRIS_81_HVD_CHANNEL_ANNOUNCEMENT:
+                return new L3HarrisHVDChannelAnnouncement(message, offset);
             case L3HARRIS_8F_UNKNOWN_OPCODE_143:
                 return new L3HarrisUnknownOpcode143(message, offset);
             case L3HARRIS_A0_PRIVATE_DATA_CHANNEL_GRANT:

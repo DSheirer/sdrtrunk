@@ -58,7 +58,7 @@ public abstract class ShortLCMessage extends LCMessage implements IMessage
     /**
      * Opcode numeric value
      */
-    protected int getOpcodeValue()
+    public int getOpcodeValue()
     {
         return getMessage().getInt(OPCODE);
     }

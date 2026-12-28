@@ -52,7 +52,8 @@ import java.util.List;
  * <li>Symbols: once the baud rate is known, {@link SymbolStatistics} samples the symbols at each timing phase.  The
  * differential phase across one symbol tells the PSK order (2, 4 or 8), and the histogram of the FM discriminator at
  * the best phase has a peak at each FSK level.</li>
- * <li>FSK: clear levels, or a constant envelope, on a bauded signal.</li>
+ * <li>FSK: clear levels, or a constant envelope, on a bauded signal.  MSK and GMSK have DQPSK's phase changes, and
+ * GMSK's levels aren't clear, but the pair of lines in the 2nd power with a constant envelope makes them FSK.</li>
  * <li>PSK: phase coherence at a PSK order, on a signal whose envelope isn't constant or whose levels aren't clear.
  * C4FM has the same phase changes as pi/4 DQPSK but holds clear levels at a constant envelope.  Or a single spectral
  * line in the 2nd, 4th or 8th power of the signal ({@link PowerLineDetector}), which gives the PSK order and the
@@ -975,10 +976,22 @@ public class SignalHeuristics
      * @param centerOffset of the signal from the analyzed frequency, by which the analyzer shifted it, in Hertz
      * @param frequency analyzed in Hertz, or 0 when it isn't known
      * @param wideband survey result of the spectrum around the frequency, or null
+     * @param protocol highest scoring protocol after candidate scoring, or null
      */
-    public record Context(double centerOffset, long frequency, WidebandSurvey.Result wideband)
+    public record Context(double centerOffset, long frequency, WidebandSurvey.Result wideband, CandidateResult protocol)
     {
         public static final Context NONE = new Context(0.0, 0, null);
+
+        public Context(double centerOffset, long frequency, WidebandSurvey.Result wideband)
+        {
+            this(centerOffset, frequency, wideband, null);
+        }
+    }
+
+    /** Estimated symbol rate, snapped to a common rate when within two percent. */
+    double getBaudRate()
+    {
+        return mBaudRate;
     }
 
     /**
@@ -1015,9 +1028,9 @@ public class SignalHeuristics
                 "that fills the " + KHZ_FORMAT.format(mBandwidth / 1000.0) + " kHz passband"));
         }
 
-        double baudStrengthDb = mBaudStrength > 0 ? 10.0 * Math.log10(mBaudStrength) : 0.0;
+        double baudStrengthDb = baudStrengthDb();
         boolean narrow = mBandwidth <= 300.0;
-        double bauded = mBaudRate > 0 && !narrow ? ramp(baudStrengthDb, 5.0, 11.0) : 0.0;
+        double bauded = baudConfidence(baudStrengthDb);
         BurstTracker.Activity activity = getActivity(bauded >= 0.5 || inWideband);
 
         if(mGatedBlocks == 0)
@@ -1055,13 +1068,20 @@ public class SignalHeuristics
         double constantEnvelope = 1.0 - ramp(envelopeVariation, 0.02, 0.08);
         double gaussian = getGaussianity(snrLinear);
 
+        //The RF symbol detector cannot see the audio modem clock. Keying the modem on and off can
+        //look like AM speech. Prefer a confirmed audio clock without feeding it to the RF classifiers.
+        CandidateResult protocol = context.protocol();
+        boolean modem = protocol != null && protocol.score() >= 0.8 &&
+            (AFSKMode.isModem(protocol.name()) || DataCandidate.Mode.matches(protocol.name()) ||
+                DgpsCandidate.NAME.equals(protocol.name()) || PagingCandidate.matches(protocol.name()));
+
         //Voice: the larger of the FM audio and AM envelope syllabic spreads
         double fmSpread = mFMVoiceWindows > 0 ? mFMVoiceSpreadSum / mFMVoiceWindows : 0.0;
         double amSpread = mAMVoiceWindows > 0 ? mAMVoiceSpreadSum / mAMVoiceWindows : 0.0;
         boolean am = amSpread > fmSpread;
         double spread = Math.max(amSpread, fmSpread);
-        double voice = ramp(spread, 7.0, 13.0) * (1.0 - bauded) * (narrow ? 0.0 : 1.0);
-        results.add(new HeuristicResult(Heuristic.VOICE, voice, (am ? "AM" : "FM") + " \u00B7 " +
+        double voice = ramp(spread, 7.0, 13.0) * (1.0 - bauded) * (narrow || modem ? 0.0 : 1.0);
+        results.add(new HeuristicResult(Heuristic.VOICE, voice, modem ? null : (am ? "AM" : "FM") + " \u00B7 " +
             DB_FORMAT.format(spread) + " dB syllabic spread"));
 
         //Inverted voice: FM voice with its audio spectrum turned upside down
@@ -1074,7 +1094,8 @@ public class SignalHeuristics
         String baudValue = mBaudRate > 0 ? RATE_FORMAT.format(mBaudRate) + " baud \u00B7 line " +
             DB_FORMAT.format(baudStrengthDb) + " dB" : (mToneRate > 0 ? "Tone at " + RATE_FORMAT.format(mToneRate) +
             " Hz, not symbols" : null);
-        results.add(new HeuristicResult(Heuristic.BAUDED, bauded, baudValue));
+        results.add(modem ? new HeuristicResult(Heuristic.BAUDED, protocol.score(), protocol.details()) :
+            new HeuristicResult(Heuristic.BAUDED, bauded, baudValue));
 
         //Modulation from the symbol statistics
         SymbolStatistics.Levels levels = mSymbols.hasMeasurements() ? mSymbols.getLevels() :
@@ -1095,10 +1116,20 @@ public class SignalHeuristics
         //Fingerprint
         BurstTracker.Burst burst = activity.burst();
         boolean tdma = burst != null && tdmaScore(burst) >= 0.5;
-        List<ProtocolFingerprint.Match> matches = ProtocolFingerprint.match(new ProtocolFingerprint.Measurements(
-            mBaudRate, bauded, modulation.fsk(), modulation.psk(), modulation.pskOrder(), levels.count(),
-            levels.deviation(), tdma ? burst.period() : 0.0));
-        results.add(fingerprintResult(matches, bauded));
+        //Protocol-specific sync is stronger evidence than a generic modulation match.
+        if(protocol != null && protocol.score() > 0 &&
+            (HvdSmrCandidate.NAME.equals(protocol.name()) || IdenCandidate.NAME.equals(protocol.name()) ||
+                OpenSkyCandidate.NAME.equals(protocol.name()) || MixedP25.NAME.equals(protocol.name())))
+        {
+            results.add(new HeuristicResult(Heuristic.FINGERPRINT, protocol.score(), "Consistent with " + protocol.name()));
+        }
+        else
+        {
+            ProtocolFingerprint.Measurements measurements = new ProtocolFingerprint.Measurements(mBaudRate, bauded,
+                modulation.fsk(), modulation.psk(), modulation.pskOrder(), modulation.levelCount(levels),
+                levels.deviation(), tdma ? burst.period() : 0.0);
+            results.add(fingerprintResult(ProtocolFingerprint.match(measurements), bauded));
+        }
 
         //Transmission
         String kind = bauded >= 0.5 ? "a control channel or continuous data" : (voice >= 0.5 ?
@@ -1185,9 +1216,17 @@ public class SignalHeuristics
      * @param pskOrder phase changes of a PSK signal, or 0
      * @param fskValue description
      * @param pskValue description
+     * @param msk indicates MSK or GMSK: binary FSK whose symbol level histogram doesn't show its two levels
      */
-    private record Modulation(double fsk, double psk, int pskOrder, String fskValue, String pskValue)
+    private record Modulation(double fsk, double psk, int pskOrder, String fskValue, String pskValue, boolean msk)
     {
+        /**
+         * FSK levels for the fingerprints
+         */
+        int levelCount(SymbolStatistics.Levels levels)
+        {
+            return msk ? 2 : levels.count();
+        }
     }
 
     /**
@@ -1274,10 +1313,17 @@ public class SignalHeuristics
             }
         }
 
+        //MSK and GMSK (e.g. TETRAPOL, AIS) are binary continuous phase FSK with a modulation index of 1/2: the phase
+        //moves a quarter turn each symbol, so d^4 is coherent as for DQPSK, and GMSK's Gaussian filter smears the
+        //symbol levels so they're never clear.  The pair of 2nd power lines and the constant envelope identify it:
+        //offset QPSK, which makes a similar pair, has a varying envelope.
+        boolean msk = pattern == PowerLineDetector.Pattern.MSK && !powerLines.ambiguous() && constantEnvelope >= 0.5;
+
         //PSK evidence beyond the envelope: strong coherence without clear levels of the same order.  An FSK signal
         //with PSK-like phase changes holds its levels through the symbol, so they're clear.
         //Before the level histogram has enough symbols, it's half the evidence
-        double unclearLevels = levels.count() > 0 ? 1.0 - ramp(levels.clarity(), 0.3, FSK_LEVEL_CLARITY) : 0.5;
+        double unclearLevels = msk ? 0.0 : levels.count() > 0 ? 1.0 - ramp(levels.clarity(), 0.3, FSK_LEVEL_CLARITY) :
+            0.5;
         //A single power line is PSK evidence even without a baud line: OQPSK's envelope barely varies
         double psk = Math.max(lineScore, bauded * ramp(coherence, PSK_COHERENCE, PSK_COHERENCE + 0.25) *
             Math.max(1.0 - constantEnvelope, unclearLevels));
@@ -1290,7 +1336,14 @@ public class SignalHeuristics
             RATE_FORMAT.format(levels.deviation()) + " Hz \u00B7 clarity " +
             DB_FORMAT.format(levels.clarity() * 100.0) + "%" : null;
 
-        if(fskValue != null && (pattern == PowerLineDetector.Pattern.MSK ||
+        if(msk && psk < 0.5 && bauded >= 0.5)
+        {
+            //Two levels, whatever the smeared histogram shows
+            fskValue = "MSK / GMSK \u00B7 2 levels" + (levels.count() >= 2 ? " \u00B7 \u00B1" +
+                RATE_FORMAT.format(levels.deviation()) + " Hz" : "") + " \u00B7 " + ordinal(powerLines.line().power()) +
+                " power line pair";
+        }
+        else if(fskValue != null && (pattern == PowerLineDetector.Pattern.MSK ||
             pattern == PowerLineDetector.Pattern.FSK_TONES))
         {
             fskValue += " \u00B7 " + pattern.getLabel() + ": " + ordinal(powerLines.line().power()) +
@@ -1299,7 +1352,23 @@ public class SignalHeuristics
 
         String pskValue = pskLabel + (order > 0 ? " \u00B7 coherence " + DB_FORMAT.format(coherence * 100.0) + "%" :
             "") + lineValue;
-        return new Modulation(fsk, psk, psk >= 0.5 ? order : 0, fskValue, pskValue);
+        return new Modulation(fsk, psk, psk >= 0.5 ? order : 0, fskValue, pskValue, msk && fsk >= 0.5);
+    }
+
+    private double baudStrengthDb()
+    {
+        return mBaudStrength > 0 ? 10.0 * Math.log10(mBaudStrength) : 0.0;
+    }
+
+    private double baudConfidence(double strength)
+    {
+        return mBaudRate > 0 && !(mBandwidth <= 300.0) ? ramp(strength, 5.0, 11.0) : 0.0;
+    }
+
+    /** Maintain the same burst measurement intervals as periodic modulation scoring. */
+    void updateActivity()
+    {
+        getActivity(baudConfidence(baudStrengthDb()) >= 0.5);
     }
 
     /**
@@ -1465,7 +1534,8 @@ public class SignalHeuristics
             value.append("Phase coherence ").append(DB_FORMAT.format(coherence * 100.0)).append("% of ")
                 .append(DB_FORMAT.format(expected * 100.0)).append("% expected");
         }
-        else if(modulation.fsk() >= 0.5 && levels.count() >= 2)
+        //GMSK's Gaussian filter closes the eye by design
+        else if(modulation.fsk() >= 0.5 && levels.count() >= 2 && !modulation.msk())
         {
             score = ramp(-levels.eyeOpening(), -0.45, -0.25) * ramp(mSnr, 15.0, 20.0);
             value.append("Eye opening ").append(DB_FORMAT.format(levels.eyeOpening() * 100.0)).append("%");
@@ -1499,6 +1569,12 @@ public class SignalHeuristics
 
         double mean = mFrequencySum / mFrequencyCount;
         double residual = modulation.fsk() >= 0.5 && levels.count() >= 2 ? levels.center() : mean;
+
+        //The MSK line pair is centered on the carrier.  The midpoint of GMSK's smeared levels isn't.
+        if(modulation.msk())
+        {
+            residual = powerLines.carrierOffset();
+        }
 
         //A PSK power line is the most precise: a fraction of a Hertz.  The other lines of an FSK signal can be tones at
         //its levels or lines of its repeated data, but C4FM's pi/4 QPSK pair holds when the 8th power confirms it.  An

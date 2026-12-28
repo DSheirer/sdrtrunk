@@ -1024,7 +1024,7 @@ public class MapView extends SplitPane
     }
 
     /**
-     * Menu items for a site whose repeaters each have a channel (LTR): add and start the repeaters that aren't in the
+     * Menu items for a site whose repeaters each have a channel (LTR, OpenSky): add and start the repeaters that aren't in the
      * playlist, and enable or disable the site's channels
      */
     private void addRepeaterSiteItems(List<MenuItem> items, SiteRecord site, String label)

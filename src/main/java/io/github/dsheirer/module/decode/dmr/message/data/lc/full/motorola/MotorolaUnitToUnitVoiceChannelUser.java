@@ -65,9 +65,9 @@ public class MotorolaUnitToUnitVoiceChannelUser extends CapacityPlusVoiceChannel
             sb.append("[CRC-ERROR] ");
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append("ENCRYPTED ");
+            sb.append("PROTECT-FLAG ");
         }
 
         if(isReservedBitSet())

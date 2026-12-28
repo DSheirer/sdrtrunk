@@ -182,6 +182,8 @@ public class SDRTrunk implements Listener<TunerEvent>
 
         mCallManager = new CallManager(mSettings, mDatabaseManager);
         mCallManager.start();
+        mPlaylistManager.getBroadcastModel().setCoreSources(mCallManager, mPlaylistManager.getChannelModel(),
+            mPlaylistManager.getChannelProcessingManager(), mTunerManager);
         mEventManager = new EventManager(mSettings.getTalkgroupFormatSettings(), mDatabaseManager);
         mEventManager.start();
         mStreamActivityRecorder = new StreamActivityRecorder(mDatabaseManager,
@@ -376,6 +378,7 @@ public class SDRTrunk implements Listener<TunerEvent>
             mWindowManager.shutdown();
         }
 
+        mPlaylistManager.getBroadcastModel().stopCore();
         mLog.info("Stopping channels ...");
         mPlaylistManager.getChannelProcessingManager().shutdown();
         mLog.info("Saving playlist ...");

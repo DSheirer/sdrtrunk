@@ -81,6 +81,12 @@ public enum DecodeEventType
     TEXT_MESSAGE("Text Message"),
     UDP_PACKET("UDP/IP Packet"),
     UNKNOWN_PACKET("Unknown Packet"),
+    WORK_ORDER_ACKNOWLEDGE("Work Order Acknowledge"),
+    WORK_ORDER_DETAILS("Work Order Details"),
+    WORK_ORDER_DETAILS_CONTINUED("Work Order Details Continued"),
+    WORK_ORDER_SESSION_START("Work Order Session Start"),
+    WORK_ORDER_STATUS("Work Order Status"),
+    WORK_ORDER_UNKNOWN("Work Order Unknown"),
     XCMP("Motorola XCMP"),
     UNKNOWN("Unknown");
 
@@ -116,7 +122,9 @@ public enum DecodeEventType
     public static final EnumSet<DecodeEventType> DATA_CALLS = EnumSet.of(DecodeEventType.DATA_CALL,
             DecodeEventType.DATA_CALL_ENCRYPTED, DecodeEventType.DATA_PACKET, DecodeEventType.GPS,
             DecodeEventType.IP_PACKET, DecodeEventType.UDP_PACKET, DecodeEventType.SDM, DecodeEventType.ID_ANI,
-            DecodeEventType.ID_UNIQUE);
+            DecodeEventType.ID_UNIQUE, DecodeEventType.WORK_ORDER_ACKNOWLEDGE, DecodeEventType.WORK_ORDER_DETAILS,
+            DecodeEventType.WORK_ORDER_DETAILS_CONTINUED, DecodeEventType.WORK_ORDER_SESSION_START,
+            DecodeEventType.WORK_ORDER_STATUS, DecodeEventType.WORK_ORDER_UNKNOWN);
 
     /**
      * Registration event types for filtering

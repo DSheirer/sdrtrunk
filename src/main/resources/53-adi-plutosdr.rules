@@ -1,0 +1,7 @@
+# Analog Devices ADALM-PLUTO (PlutoSDR) udev rules
+# Grants access to the logged-in user (uaccess) and to the plugdev group.
+
+# PlutoSDR
+SUBSYSTEM=="usb", ATTR{idVendor}=="0456", ATTR{idProduct}=="b673", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# PlutoSDR in DFU (firmware update) mode
+SUBSYSTEM=="usb", ATTR{idVendor}=="0456", ATTR{idProduct}=="b674", MODE="0660", GROUP="plugdev", TAG+="uaccess"

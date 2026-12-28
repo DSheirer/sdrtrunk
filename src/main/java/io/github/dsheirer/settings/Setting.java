@@ -93,6 +93,7 @@ public enum Setting
     DIRECTORY_RECORDING(Node.DIRECTORY, "directory.recording"),
     DIRECTORY_SCREEN_CAPTURE(Node.DIRECTORY, "directory.screen.capture"),
     DIRECTORY_STREAMING(Node.DIRECTORY, "directory.streaming"),
+    DIRECTORY_SURVEYS(Node.DIRECTORY, "directory.surveys"),
 
     //Events tab
     EVENTS_VIEW_PAGE_SIZE(Node.EVENTS_VIEW, "events.view.page.size"),
@@ -122,6 +123,7 @@ public enum Setting
     MAIN_WINDOW_STATUS_ITEM_CPU(Node.GUI, "sdrtrunk.main.window.status.item.cpu"),
     MAIN_WINDOW_STATUS_ITEM_DATABASE(Node.GUI, "sdrtrunk.main.window.status.item.database"),
     MAIN_WINDOW_STATUS_ITEM_EVENT_LOGS(Node.GUI, "sdrtrunk.main.window.status.item.event.logs"),
+    MAIN_WINDOW_STATUS_ITEM_JMBE(Node.GUI, "sdrtrunk.main.window.status.item.jmbe"),
     MAIN_WINDOW_STATUS_ITEM_MEMORY(Node.GUI, "sdrtrunk.main.window.status.item.memory"),
     MAIN_WINDOW_STATUS_ITEM_RECORDINGS(Node.GUI, "sdrtrunk.main.window.status.item.recordings"),
     MAIN_WINDOW_STATUS_ITEM_STREAMING(Node.GUI, "sdrtrunk.main.window.status.item.streaming"),
@@ -202,6 +204,9 @@ public enum Setting
     STREAMING_VIEW_DIVIDER(Node.GUI, "sdrtrunk.streaming.view.divider"),
     STREAMING_VIEW_PAGE_SIZE(Node.GUI, "sdrtrunk.streaming.view.page.size"),
 
+    //Survey tab: the last survey configuration, as JSON
+    SURVEY_CONFIGURATION(Node.GUI, "sdrtrunk.survey.configuration"),
+
     //Swing window and table state stored by earlier versions, read only to migrate it: argument is the swing key
     SWING_COLUMN_WIDTH(Node.SWING, "%s.column.%s"), //Arguments: table key and legacy column index
     SWING_HEIGHT(Node.SWING, "%s.height"),
@@ -233,17 +238,25 @@ public enum Setting
     VECTOR_HIDE_CALIBRATION_DIALOG(Node.VECTOR_CALIBRATION, "hide.calibration.dialog"),
 
     //Message recording viewers
+    VIEWER_APRS_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.aprs"),
     VIEWER_DMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dmr"),
     VIEWER_DPMR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dpmr"),
+    VIEWER_DSTAR_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.dstar"),
+    VIEWER_EDACS_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.edacs"),
+    VIEWER_EDACS_LCN_FREQUENCIES(Node.VIEWER, "lcn.frequencies.edacs"),
+    VIEWER_M17_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.m17"),
     VIEWER_MPT1327_CHANNEL_MAP(Node.VIEWER, "channel.map.mpt1327"),
     VIEWER_MPT1327_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.mpt1327"),
     VIEWER_NXDN_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.nxdn"),
     VIEWER_NXDN_LAST_FILE(Node.VIEWER, "last.selected.file.nxdn"),
+    VIEWER_OPENSKY_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.opensky"),
+    VIEWER_P25_HVD_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25hvd"),
     VIEWER_P25P1_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25p1"),
     VIEWER_P25P2_AUTO_DETECT_SCRAMBLE(Node.VIEWER, "auto.detect.scramble.p25p2"),
     VIEWER_P25P2_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.p25p2"),
     VIEWER_P25P2_LAST_NAC(Node.VIEWER, "last.nac.value.p25p2"),
     VIEWER_TETRA_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.tetra"),
+    VIEWER_TETRAPOL_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.tetrapol"),
     VIEWER_YSF_LAST_DIRECTORY(Node.VIEWER, "last.selected.directory.ysf"),
     VIEWER_P25P2_LAST_SYSTEM(Node.VIEWER, "last.system.value.p25p2"),
     VIEWER_P25P2_LAST_WACN(Node.VIEWER, "last.wacn.value.p25p2"),

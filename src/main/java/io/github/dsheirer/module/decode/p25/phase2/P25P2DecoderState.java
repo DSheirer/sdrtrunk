@@ -119,6 +119,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToU
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitVoiceChannelGrantUpdateExtendedLCCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.UnitToUnitVoiceChannelGrantUpdateExtendedVCH;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisGroupRegroupExplicitEncryptionCommand;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisHVDChannelAnnouncement;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerAlias;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.l3harris.L3HarrisTalkerGpsLocation;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaAcknowledgeResponse;
@@ -651,8 +652,11 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             case MOTOROLA_A8_ACKNOWLEDGE_RESPONSE:
                 processAcknowledge(message, mac);
                 break;
-            case L3HARRIS_81_UNKNOWN_OPCODE_129:
-                //Unknown
+            case L3HARRIS_81_HVD_CHANNEL_ANNOUNCEMENT:
+                if(mChannel.isStandardChannel() && mac instanceof L3HarrisHVDChannelAnnouncement hvd && hvd.hasChannel())
+                {
+                    mTrafficChannelManager.processHVDChannelAnnouncement(hvd.getChannel(), message.getTimestamp());
+                }
                 break;
             case PHASE1_88_UNKNOWN_LCCH_OPCODE:
                 //Unknown
@@ -1234,11 +1238,19 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
      */
     private void processPushToTalk(MacMessage message, MacStructure mac)
     {
+        List<Identifier> identifiers = new ArrayList<>();
+
         for(Identifier identifier : mac.getIdentifiers())
         {
-            //Add to the identifier collection after filtering through the patch group manager
-            getIdentifierCollection().update(mPatchGroupManager.update(identifier, message.getTimestamp()));
+            //Filter through the patch group manager
+            identifiers.add(mPatchGroupManager.update(identifier, message.getTimestamp()));
         }
+
+        //The MAC_PTT names this transmission's group.  The previous call's target (eg a supergroup) can still be in the
+        //collection: the channel user in the MAC_HANGTIME after its MAC_END_PTT adds it back, or its MAC_END_PTT was
+        //missed.  It's replaced so that it doesn't stay this call's TO.
+        getIdentifierCollection().removeReplacedCallTarget(identifiers);
+        getIdentifierCollection().update(identifiers);
 
         mTalkerAliasTracker.callActivity(message.getTimestamp());
 

@@ -22,7 +22,7 @@ package io.github.dsheirer.module.decode.edacs.type;
 /**
  * EDACS message types.
  *
- * Extended Addressing control channel messages are identified by a 5-bit message type (MT1).  An MT1 value of 0x1F is
+ * The values are for Extended Addressing.  Its control channel messages are identified by a 5-bit message type (MT1).  An MT1 value of 0x1F is
  * followed by a 4-bit second message type (MT2).  See US patent 7,546,135 B2, figure 2b.
  */
 public enum EDACSMessageType
@@ -44,6 +44,15 @@ public enum EDACSMessageType
     DYNAMIC_REGROUP_PLAN("Dynamic Regroup Plan", 0x1F, 0xB),
     DYNAMIC_REGROUP_DETAIL("Dynamic Regroup Detail", 0x1F, 0xC),
     UNKNOWN("Unknown", -1),
+
+    //Standard and Networked only.  Their other messages use the types above, but not the MT1 and MT2 values.
+    DATA_CALL("Data Call", -1),
+    INTERCONNECT_CALL("Interconnect Call", -1),
+    SYSTEM_ASSIGNED_ID("System Assigned ID", -1),
+    CONSOLE_UNKEY_DROP("Console Unkey/Drop", -1),
+    CANCEL_DYNAMIC_REGROUP("Cancel Dynamic Regroup", -1),
+    EXTENDED_SITE_OPTIONS("Extended Site Options", -1),
+    AUXILIARY_CONTROL_CHANNEL("Auxiliary Control Channel", -1),
 
     PROVOICE_VOICE("ProVoice Voice", -1),
     PROVOICE_SIGNALLING("ProVoice Signalling", -1),

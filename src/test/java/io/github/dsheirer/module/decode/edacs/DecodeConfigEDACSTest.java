@@ -22,7 +22,11 @@ package io.github.dsheirer.module.decode.edacs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.dataformat.xml.XmlMapper;
+import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.edacs.message.provoice.FrameMessage;
+import io.github.dsheirer.module.decode.edacs.type.Addressing;
+import io.github.dsheirer.module.decode.edacs.type.SignalRate;
 import io.github.dsheirer.module.decode.edacs.type.VoiceMode;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -43,6 +47,14 @@ class DecodeConfigEDACSTest
         assertEquals(false, config.isEsk());
         assertEquals(0x2175, config.getProVoiceVoiceMarkerValue());
 
+        assertEquals(Addressing.EXTENDED, config.getAddressing());
+        assertEquals(SignalRate.WIDEBAND, config.getSignalRate());
+        assertEquals(9600, config.getBitRate());
+
+        config.setAddressing(null);
+        assertEquals(Addressing.EXTENDED, config.getAddressing());
+        config.setSignalRate(null);
+        assertEquals(SignalRate.WIDEBAND, config.getSignalRate());
         config.setVoiceMode(null);
         assertEquals(VoiceMode.AUTO, config.getVoiceMode());
         config.setProVoiceVoiceMarker(null);
@@ -95,5 +107,31 @@ class DecodeConfigEDACSTest
             "851175000,851,851175,851175000851225000,851.175 MHz,abc");
         assertEquals(5, problems.size());
         assertTrue(problems.getFirst().contains("LCN 2"), problems.getFirst());
+    }
+
+    @Test
+    void addressingAndSignalRateAreSavedAndCopied() throws Exception
+    {
+        DecodeConfigEDACS config = new DecodeConfigEDACS();
+        config.setAddressing(Addressing.STANDARD);
+        config.setSignalRate(SignalRate.NARROWBAND);
+        assertEquals(4800, config.getBitRate());
+
+        XmlMapper mapper = new XmlMapper();
+        String xml = mapper.writeValueAsString(config);
+        DecodeConfigEDACS read = mapper.readValue(xml, DecodeConfigEDACS.class);
+        assertEquals(Addressing.STANDARD, read.getAddressing(), xml);
+        assertEquals(SignalRate.NARROWBAND, read.getSignalRate(), xml);
+
+        DecodeConfigEDACS copy = (DecodeConfigEDACS)DecoderFactory.copy(config);
+        assertEquals(Addressing.STANDARD, copy.getAddressing());
+        assertEquals(SignalRate.NARROWBAND, copy.getSignalRate());
+
+        //A playlist from before the settings existed
+        String old = xml.replaceAll(" (addressing|signal_rate)=\"[^\"]*\"", "");
+        assertTrue(!old.equals(xml), xml);
+        read = mapper.readValue(old, DecodeConfigEDACS.class);
+        assertEquals(Addressing.EXTENDED, read.getAddressing());
+        assertEquals(SignalRate.WIDEBAND, read.getSignalRate());
     }
 }

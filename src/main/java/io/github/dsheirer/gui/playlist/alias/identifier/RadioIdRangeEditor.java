@@ -319,6 +319,8 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new HexFormatter(0,0x1FFFFF), "Format: 0 - 1FFFFF"));
         details.add(new RadioIdDetail(Protocol.EDACS, IntegerFormat.DECIMAL, new IntegerFormatter(1,0xFFFFF),
                 new IntegerFormatter(1,0xFFFFF), "Format: 1 - 1048575"));
+        details.add(new RadioIdDetail(Protocol.EDACS, IntegerFormat.FORMATTED, new IntegerFormatter(1,0xFFFFF),
+                new IntegerFormatter(1,0xFFFFF), "Format: 1 - 1048575"));
         details.add(new RadioIdDetail(Protocol.EDACS, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFF),
                 new HexFormatter(1,0xFFFFF), "Format: 1 - FFFFF"));
         details.add(new RadioIdDetail(Protocol.MOTOROLA_TYPE_II, IntegerFormat.DECIMAL, new IntegerFormatter(0,0xFFFF),
@@ -329,6 +331,8 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new IntegerFormatter(1,0xFFFF),"Format: 1 - 65,535"));
         details.add(new RadioIdDetail(Protocol.NXDN, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFF),
                 new HexFormatter(1,0xFFFF),"Format: 1 - FFFF"));
+        details.add(new RadioIdDetail(Protocol.OPENSKY, IntegerFormat.DECIMAL, new IntegerFormatter(1,9999999),
+                new IntegerFormatter(1,9999999), "Format: 1 - 9999999 (last 7 digits of unit ID)"));
         details.add(new RadioIdDetail(Protocol.PASSPORT, IntegerFormat.DECIMAL, new IntegerFormatter(0,0x7FFFFF),
                 new IntegerFormatter(0,0x7FFFFF), "Format: 0 - 8388607"));
         details.add(new RadioIdDetail(Protocol.PASSPORT, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x7FFFFF),
@@ -343,6 +347,10 @@ public class RadioIdRangeEditor extends IdentifierEditor<RadioRange>
                 new IntegerFormatter(1,16777215), "Format: 1 - 16777215"));
         details.add(new RadioIdDetail(Protocol.TETRA, IntegerFormat.HEXADECIMAL, new HexFormatter(1,0xFFFFFF),
                 new HexFormatter(1,0xFFFFFF), "Format: 1 - FFFFFF"));
+        details.add(new RadioIdDetail(Protocol.TETRAPOL, IntegerFormat.DECIMAL, new IntegerFormatter(0,999999999),
+                new IntegerFormatter(0,999999999), "Format: 0 - 999999999 (RRRFSSIII)"));
+        details.add(new RadioIdDetail(Protocol.TETRAPOL, IntegerFormat.HEXADECIMAL, new HexFormatter(0,0x3B9AC9FF),
+                new HexFormatter(0,0x3B9AC9FF), "Format: 0 - 3B9AC9FF"));
         details.add(new RadioIdDetail(Protocol.DMR, IntegerFormat.DECIMAL, new IntegerFormatter(0,16777215),
                 new IntegerFormatter(0,16777215), "Format: 0 - 16777215"));
         details.add(new RadioIdDetail(Protocol.DMR, IntegerFormat.HEXADECIMAL, new HexFormatter(0,16777215),

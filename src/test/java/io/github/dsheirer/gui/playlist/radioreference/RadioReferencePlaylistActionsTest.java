@@ -114,8 +114,8 @@ public class RadioReferencePlaylistActionsTest
         assertFalse(RadioReferencePlaylistActions.isSupported(motorolaSite("APCO-25 Common Air Interface Exclusive")),
             "Motorola control channel with APCO25 voice channels only");
         assertFalse(RadioReferencePlaylistActions.isSupported(motorolaSite(null)), "voice type not known");
-        assertFalse(RadioReferencePlaylistActions.isSupported(site("OpenSky Standard", "Control")),
-            "OpenSky control channels aren't decoded");
+        assertFalse(RadioReferencePlaylistActions.isSupported(site("OpenSky 4800 baud", "")),
+            "only 9600 baud OpenSky is decoded");
         assertFalse(RadioReferencePlaylistActions.isSupported(site("Project 25 Phase I", "", "")),
             "no control channel listed");
         assertEquals(java.util.EnumSet.of(DecoderType.TETRA),
@@ -133,8 +133,8 @@ public class RadioReferencePlaylistActionsTest
         assertEquals(List.of(851_000_000L, 851_250_000L, 851_500_000L),
             RadioReferencePlaylistActions.getSiteFrequencies(ltr));
 
-        assertEquals("OpenSky Standard isn't supported",
-            RadioReferencePlaylistActions.getUnsupportedReason(site("OpenSky Standard", "Control")));
+        assertEquals("OpenSky 4800 baud isn't supported",
+            RadioReferencePlaylistActions.getUnsupportedReason(site("OpenSky 4800 baud", "")));
         assertEquals("Radio Reference lists no control channel",
             RadioReferencePlaylistActions.getUnsupportedReason(site("Project 25 Phase I", "", "")));
     }
@@ -215,8 +215,11 @@ public class RadioReferencePlaylistActionsTest
             null, null, null, null);
         FrequencyCandidate dstar = new FrequencyCandidate(145_000_000, "Ham", null, "D-STAR", null, null, false, "x",
             null, null, null, null);
+        FrequencyCandidate telemetry = new FrequencyCandidate(154_000_000, "Data", null, "TELM", null, null, false, "x",
+            null, null, null, null);
         assertEquals(DecoderType.NBFM, RadioReferencePlaylistActions.getDecoderType(fmn));
-        assertNull(RadioReferencePlaylistActions.getDecoderType(dstar));
+        assertEquals(DecoderType.DSTAR, RadioReferencePlaylistActions.getDecoderType(dstar));
+        assertNull(RadioReferencePlaylistActions.getDecoderType(telemetry));
         FrequencyCandidate tetra = new FrequencyCandidate(411_887_500, "Transit", null, "TETRA", null, null, false,
             "x", null, null, null, null);
         assertEquals(DecoderType.TETRA, RadioReferencePlaylistActions.getDecoderType(tetra));
@@ -265,6 +268,63 @@ public class RadioReferencePlaylistActionsTest
         assertEquals(DecoderType.TETRA, channel.getDecodeConfiguration().getDecoderType());
         assertEquals(List.of(411_887_500L),
             RadioReferencePlaylistActions.getFrequencies(channel.getSourceConfiguration()));
+    }
+
+    /**
+     * Milwaukee Public Safety and Services: 9600 baud, no control channel marked, no logical channel numbers
+     */
+    @Test
+    void openSkySystem()
+    {
+        SiteRecord record = site("OpenSky 9600 baud", "", "");
+        assertTrue(RadioReferencePlaylistActions.isRepeaterSite(record));
+        assertNull(RadioReferencePlaylistActions.getUnsupportedReason(record));
+
+        Type type = new Type();
+        type.setTypeId(1);
+        type.setName("OpenSky");
+        Flavor flavor = new Flavor();
+        flavor.setFlavorId(2);
+        flavor.setName("9600 baud");
+        Flavor slow = new Flavor();
+        slow.setFlavorId(4);
+        slow.setName("4800 baud");
+        Voice voice = new Voice();
+        voice.setVoiceId(3);
+        voice.setName("TDMA Digital");
+        RadioReferenceDecoder decoder = new RadioReferenceDecoder(new io.github.dsheirer.settings.Settings(),
+            Map.of(1, type), Map.of(2, flavor, 4, slow), Map.of(3, voice), Map.of());
+        io.github.dsheirer.rrapi.type.System system = new io.github.dsheirer.rrapi.type.System();
+        system.setName("Milwaukee Public Safety and Services");
+        system.setTypeId(1);
+        system.setFlavorId(2);
+        system.setVoiceId(3);
+        assertTrue(decoder.hasSupportedProtocol(system));
+        assertTrue(decoder.isRepeaterSystem(system));
+
+        io.github.dsheirer.rrapi.type.Talkgroup talkgroup = new io.github.dsheirer.rrapi.type.Talkgroup();
+        talkgroup.setDecimalValue(10001);
+        talkgroup.setAlphaTag("MWFDDISP");
+        assertEquals("10001", decoder.format(talkgroup, system));
+        io.github.dsheirer.alias.id.talkgroup.Talkgroup aliasId = decoder.getTalkgroupAliasId(talkgroup, system);
+        assertEquals(io.github.dsheirer.protocol.Protocol.OPENSKY, aliasId.getProtocol());
+        assertEquals(10001, aliasId.getValue());
+        assertTrue(aliasId.isValid());
+
+        Site site = new Site();
+        site.setSiteNumber(8);
+        site.setDescription("Vliet");
+        site.setSiteFrequencies(List.of(frequency(853.5, ""), frequency(853.9, "")));
+        List<Channel> channels = RadioReferenceChannelFactory.repeaters(decoder, system, new SystemInformation(), site,
+            List.of(853_500_000L, 853_900_000L));
+        assertEquals(2, channels.size());
+        assertEquals(DecoderType.OPENSKY, channels.get(1).getDecodeConfiguration().getDecoderType());
+        assertEquals("853.9000 MHz", channels.get(1).getName());
+        assertEquals("Vliet", channels.get(1).getSite());
+
+        system.setFlavorId(4);
+        assertFalse(decoder.hasSupportedProtocol(system));
+        assertNull(decoder.getDecoderType(system));
     }
 
     @Test

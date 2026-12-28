@@ -58,6 +58,10 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
     private static final String LAST_FILE_BROWSE_LOCATION_KEY = "AddRecordingTunerDialog.lastBrowseLocation";
     private static final ButtonType ADD = new ButtonType("Add", ButtonBar.ButtonData.OK_DONE);
     private static final Pattern TUNER_RECORDING_PATTERN = Pattern.compile(".*_(\\d*)_baseband_\\d{8}_\\d{6}\\.wav");
+    /**
+     * Channel baseband that a survey captured
+     */
+    private static final Pattern RF_RECORDING_PATTERN = Pattern.compile("RF_(\\d+)_\\d{8}_\\d{6}(?:_\\d+)?\\.wav");
     private final Settings mSettings;
     private final DiscoveredTunerModel mDiscoveredTunerModel;
     private final TunerConfigurationManager mTunerConfigurationManager;
@@ -185,6 +189,11 @@ public class AddRecordingTunerDialog extends Dialog<ButtonType>
         else if(mFrequencyField.getText() == null || mFrequencyField.getText().isEmpty())
         {
             Matcher m = TUNER_RECORDING_PATTERN.matcher(selected.getName());
+
+            if(!m.matches())
+            {
+                m = RF_RECORDING_PATTERN.matcher(selected.getName());
+            }
 
             if(m.matches() && !m.group(1).isEmpty())
             {

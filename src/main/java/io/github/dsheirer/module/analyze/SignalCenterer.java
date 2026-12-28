@@ -86,6 +86,16 @@ public class SignalCenterer
      */
     private static final double LINE_SPECTRUM_MAX_HZ = 16000.0;
     /**
+     * Noise shelf beside a wide signal: at least this far in dB below the most common level, at least this wide in
+     * Hertz and this share of the most common level's bins, and at least this far in dB above the channel's edges,
+     * which are the outer share of the usable bins on each side.
+     */
+    private static final double SHELF_BELOW_MODE_DB = 6.0;
+    private static final double SHELF_MINIMUM_HZ = 1000.0;
+    private static final double SHELF_SHARE = 0.15;
+    private static final double SHELF_ABOVE_EDGE_DB = 3.0;
+    private static final double SHELF_EDGE_SHARE = 0.025;
+    /**
      * Smoothing width in Hertz of the max-hold spectrum
      */
     private static final double SMOOTHING_HZ = 250.0;
@@ -329,6 +339,7 @@ public class SignalCenterer
             }
         }
 
+        mode = getNoiseShelf(levels, histogram, mode, modeCount, minimum);
         double modeLevel = minimum + (mode + 0.5) * FLOOR_HISTOGRAM_DB;
         double sum = 0.0;
         int count = 0;
@@ -343,6 +354,58 @@ public class SignalCenterer
         }
 
         return count > 0 ? sum / count : 0.0;
+    }
+
+    /**
+     * A wide signal, e.g. TETRA, that covers more of the usable bandwidth than the noise beside it makes its own level
+     * the most common one, and a narrow carrier riding on it would be taken for the signal.  The noise beside it is
+     * then a shelf of bins well below the most common level.  The channel filter's stopband is also a level well below
+     * it, at the edges of the usable bandwidth, so a shelf is the noise only when the channel falls below it at an
+     * edge.  One edge is enough: a neighbor's signal can raise the other.
+     * @param levels of the usable bins in dB
+     * @param histogram of the levels
+     * @param mode bin of the histogram with the most common level
+     * @param modeCount of the mode bin and its neighbors
+     * @param minimum level of the histogram's first bin
+     * @return histogram bin of the noise floor: the noise shelf, or the mode when there's none
+     */
+    private int getNoiseShelf(double[] levels, int[] histogram, int mode, int modeCount, double minimum)
+    {
+        int edgeBins = Math.max(1, (int)Math.round(levels.length * SHELF_EDGE_SHARE));
+        double edgeLevel = Math.min(mean(levels, 0, edgeBins), mean(levels, levels.length - edgeBins,
+            levels.length));
+        int minimumBins = Math.max((int)Math.round(SHELF_MINIMUM_HZ / mBinHz), (int)(modeCount * SHELF_SHARE));
+        int best = mode;
+        int bestCount = 0;
+
+        for(int x = 1; x <= mode - SHELF_BELOW_MODE_DB / FLOOR_HISTOGRAM_DB; x++)
+        {
+            int count = histogram[x] + histogram[x - 1] + (x < histogram.length - 1 ? histogram[x + 1] : 0);
+            double level = minimum + (x + 0.5) * FLOOR_HISTOGRAM_DB;
+
+            if(count >= minimumBins && count > bestCount && edgeLevel < level - SHELF_ABOVE_EDGE_DB)
+            {
+                best = x;
+                bestCount = count;
+            }
+        }
+
+        return best;
+    }
+
+    /**
+     * Mean of the values in the range [start, end)
+     */
+    private static double mean(double[] values, int start, int end)
+    {
+        double sum = 0.0;
+
+        for(int x = start; x < end; x++)
+        {
+            sum += values[x];
+        }
+
+        return end > start ? sum / (end - start) : 0.0;
     }
 
     /**

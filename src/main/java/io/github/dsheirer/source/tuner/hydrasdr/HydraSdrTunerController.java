@@ -94,6 +94,7 @@ public class HydraSdrTunerController extends TunerController
     private int mIFGain;
     private boolean mLNAAGC;
     private boolean mMixerAGC;
+    private boolean mPacking = false;
 
     /**
      * Constructs an instance
@@ -136,6 +137,8 @@ public class HydraSdrTunerController extends TunerController
             mDevice = HydraSdr.open(serialNumber);
             mDevice.setSampleType(SampleType.FLOAT32_IQ);
             mDevice.setDecimationMode(DecimationMode.HIGH_DEFINITION);
+            //Sample packing is off by default when the device is opened.  The tuner configuration enables it.
+            mPacking = false;
             mDeviceInfo = new HydraSdrDeviceInformation(mDevice.deviceInfo());
             mSampleRates.clear();
 
@@ -376,6 +379,8 @@ public class HydraSdrTunerController extends TunerController
 
         if(tunerConfiguration instanceof HydraSdrTunerConfiguration config)
         {
+            setPacking(config.isPacking());
+
             HydraSdrSampleRate rate = getSampleRate(config.getSampleRate());
             setSampleRate(rate != null ? rate : mSampleRates.isEmpty() ? DEFAULT_SAMPLE_RATE : mSampleRates.get(0));
 
@@ -737,6 +742,53 @@ public class HydraSdrTunerController extends TunerController
     public void setBiasT(boolean enabled) throws SourceException
     {
         execute(device -> device.setBiasTee(enabled));
+    }
+
+    /**
+     * Enables/disables sample packing, where the device packs its 12-bit samples for USB transfer, using a quarter
+     * less USB bandwidth.  The sample stream is stopped for the change, because libhydrasdr can't change packing
+     * while streaming.
+     *
+     * @param enabled true to enable packing
+     * @throws SourceException on error
+     */
+    public void setPacking(boolean enabled) throws SourceException
+    {
+        getLock().lock();
+
+        try
+        {
+            if(enabled != mPacking)
+            {
+                boolean streaming = mStreaming;
+                stopStreaming();
+
+                try
+                {
+                    execute(device -> device.setPacking(enabled));
+                    mPacking = enabled;
+                }
+                finally
+                {
+                    if(streaming)
+                    {
+                        startStreaming();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            getLock().unlock();
+        }
+    }
+
+    /**
+     * Indicates if sample packing is enabled
+     */
+    public boolean isPacking()
+    {
+        return mPacking;
     }
 
     /**
