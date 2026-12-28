@@ -717,6 +717,41 @@ public class SurveyModel
     }
 
     /**
+     * Removes an entry that isn't a signal of its own, e.g. the tuner's alias of another
+     * @return a copy of the removed entry, or null when there's no such entry
+     */
+    SurveyEntry removeEntry(int id)
+    {
+        SurveyEntry copy;
+
+        synchronized(this)
+        {
+            SurveyEntry entry = find(id);
+
+            if(entry == null)
+            {
+                return null;
+            }
+
+            copy = new SurveyEntry(entry);
+            mResults.getEntries().remove(entry);
+            removeFrequency(entry.getFrequency(), entry);
+            mById.remove(id);
+            mOrder.remove(id);
+            mChangedIds.remove(id);
+        }
+
+        changed();
+
+        for(Listener listener: mListeners)
+        {
+            listener.entryRemoved(id);
+        }
+
+        return copy;
+    }
+
+    /**
      * Changes an entry at the user's request, e.g. a re-evaluation, and saves the results: also the results of a
      * reloaded survey, which aren't otherwise written
      * @param id of the entry
