@@ -70,7 +70,9 @@ public class AirspyTunerController extends TunerController
     public static final DecimalFormat MHZ_FORMATTER = new DecimalFormat("#.00 MHz");
     public static final AirspySampleRate DEFAULT_SAMPLE_RATE = new AirspySampleRate(0, 10000000, "10.00 MHz");
     //libairspy uses 262,144 byte (unpacked) transfers of 16-bit real samples, which it converts to 65,536 complex samples
-    private static final int BUFFER_SAMPLE_COUNT = 65536;
+    private static final int UNPACKED_BUFFER_SAMPLE_COUNT = 65536;
+    //With packing, libairspy uses 147,456 byte transfers of packed 12-bit real samples: 49,152 complex samples
+    private static final int PACKED_BUFFER_SAMPLE_COUNT = 49152;
     //Complex samples from libairspy are half the amplitude (-6 dB) of the analytic signal for a real input.  Restoring
     //this keeps spectrum levels and squelch thresholds consistent with the previous Java sample converter.
     private static final float SAMPLE_SCALE = 2.0f;
@@ -88,6 +90,9 @@ public class AirspyTunerController extends TunerController
     private int mIFGain;
     private boolean mLNAAGC;
     private boolean mMixerAGC;
+    private boolean mPacking = false;
+    //Estimated from the packing setting until buffers arrive from the device, then the received buffer size
+    private volatile int mBufferSampleCount = UNPACKED_BUFFER_SAMPLE_COUNT;
 
     /**
      * Constructs an instance
@@ -115,7 +120,7 @@ public class AirspyTunerController extends TunerController
     @Override
     public int getBufferSampleCount()
     {
-        return BUFFER_SAMPLE_COUNT;
+        return mBufferSampleCount;
     }
 
     @Override
@@ -132,6 +137,9 @@ public class AirspyTunerController extends TunerController
             //Sample packing is off by default in libairspy and the sample type must be set before reading sample
             //rates, since libairspy reports real sample rates as twice the complex sample rates.
             mDevice.setSampleType(SampleType.FLOAT32_IQ);
+            //The tuner configuration enables packing
+            mPacking = false;
+            mBufferSampleCount = UNPACKED_BUFFER_SAMPLE_COUNT;
             mDeviceInfo = new AirspyDeviceInformation(mDevice.boardName(), mDevice.firmwareVersion(),
                     mDevice.partIdSerialNumber());
             mSampleRates.clear();
@@ -277,6 +285,8 @@ public class AirspyTunerController extends TunerController
         try
         {
             float[] samples = buffer.copyFloats();
+            //Interleaved I/Q floats: two per complex sample
+            mBufferSampleCount = samples.length / 2;
 
             for(int x = 0; x < samples.length; x++)
             {
@@ -378,6 +388,8 @@ public class AirspyTunerController extends TunerController
 
         if(tunerConfiguration instanceof AirspyTunerConfiguration config)
         {
+            setPacking(config.isPacking());
+
             AirspySampleRate rate = getSampleRate(config.getSampleRate());
             setSampleRate(rate != null ? rate : mSampleRates.isEmpty() ? DEFAULT_SAMPLE_RATE : mSampleRates.get(0));
 
@@ -561,6 +573,54 @@ public class AirspyTunerController extends TunerController
     public void setBiasT(boolean enabled) throws SourceException
     {
         execute(device -> device.setBiasTee(enabled));
+    }
+
+    /**
+     * Enables/disables sample packing, where the device packs its 12-bit samples for USB transfer, using a quarter
+     * less USB bandwidth.  The sample stream is stopped for the change, because libairspy can't change packing
+     * while streaming.
+     *
+     * @param enabled true to enable packing
+     * @throws SourceException on error
+     */
+    public void setPacking(boolean enabled) throws SourceException
+    {
+        getLock().lock();
+
+        try
+        {
+            if(enabled != mPacking)
+            {
+                boolean streaming = mStreaming;
+                stopStreaming();
+
+                try
+                {
+                    execute(device -> device.setPacking(enabled));
+                    mPacking = enabled;
+                    mBufferSampleCount = enabled ? PACKED_BUFFER_SAMPLE_COUNT : UNPACKED_BUFFER_SAMPLE_COUNT;
+                }
+                finally
+                {
+                    if(streaming)
+                    {
+                        startStreaming();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            getLock().unlock();
+        }
+    }
+
+    /**
+     * Indicates if sample packing is enabled
+     */
+    public boolean isPacking()
+    {
+        return mPacking;
     }
 
     public void setGain(Gain gain) throws SourceException
