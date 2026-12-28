@@ -33,6 +33,7 @@ import io.github.dsheirer.module.decode.p25.audio.P25P1CallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P2CallSequenceRecorder;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.binary.BinaryRecorder;
+import io.github.dsheirer.record.config.RecordConfiguration;
 import io.github.dsheirer.record.wave.ComplexSamplesWaveRecorder;
 import io.github.dsheirer.record.wave.IRecordingStatusListener;
 import io.github.dsheirer.record.wave.NativeBufferWaveRecorder;
@@ -81,10 +82,19 @@ public class RecorderFactory
                 case BASEBAND:
                     if(channel.isStandardChannel())
                     {
-                        Integer threshold = channel.getRecordConfiguration().getBasebandSquelchDb();
-                        double bandwidth = threshold == null ? 0 : channel.getDecodeConfiguration()
-                            .getChannelSpecification().getBandwidth();
-                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings, threshold, bandwidth));
+                        RecordConfiguration recordConfig = channel.getRecordConfiguration();
+                        BasebandRecordMode mode = recordConfig.getBasebandRecordMode();
+                        Integer threshold = mode == BasebandRecordMode.MANUAL ? recordConfig.getBasebandSquelchDb() : null;
+
+                        if(mode == BasebandRecordMode.MANUAL && threshold == null)
+                        {
+                            mode = BasebandRecordMode.CONTINUOUS;
+                        }
+
+                        double bandwidth = mode == BasebandRecordMode.MANUAL ?
+                            channel.getDecodeConfiguration().getChannelSpecification().getBandwidth() : 0;
+                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings, mode, threshold,
+                            bandwidth));
                     }
                     break;
                 case DEMODULATED_BIT_STREAM:
@@ -247,11 +257,12 @@ public class RecorderFactory
      */
     public static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings)
     {
-        return getBasebandRecorder(channelName, frequency, settings, null, 0);
+        return getBasebandRecorder(channelName, frequency, settings, BasebandRecordMode.CONTINUOUS, null, 0);
     }
 
     private static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings,
-                                                                 Integer threshold, double bandwidth)
+                                                                 BasebandRecordMode mode, Integer threshold,
+                                                                 double bandwidth)
     {
         BasebandRecordFormat format = settings.getRecordSettings().getBasebandRecordFormat();
         Path directory = getRecordingBasePath(settings);
@@ -262,13 +273,13 @@ public class RecorderFactory
             return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
                 sampleRate -> getIQRecordingPath(directory, label, CHANNEL_TUNER_TYPE, frequency, sampleRate,
                     format.getExtension()),
-                threshold, bandwidth);
+                mode, threshold, bandwidth);
         }
-        else if(threshold != null)
+        else if(mode != BasebandRecordMode.CONTINUOUS)
         {
             return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
                 sampleRate -> getWaveRecordingPath(directory, TimeStamp.getTimeStamp("_"), frequency, label),
-                threshold, bandwidth);
+                mode, threshold, bandwidth);
         }
 
         StringBuilder sb = new StringBuilder();

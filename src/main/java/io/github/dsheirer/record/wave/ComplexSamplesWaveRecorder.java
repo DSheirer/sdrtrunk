@@ -19,8 +19,10 @@
 package io.github.dsheirer.record.wave;
 
 import io.github.dsheirer.dsp.squelch.AdaptiveSquelch;
+import io.github.dsheirer.dsp.squelch.BasebandSquelchDetector;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.record.BasebandRecordFormat;
+import io.github.dsheirer.record.BasebandRecordMode;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
@@ -57,9 +59,11 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     private IBasebandRecordingWriter mWriter;
     private Path mFile;
     private AudioFormat mAudioFormat;
+    private final BasebandRecordMode mMode;
     private final Integer mThreshold;
     private final double mBandwidth;
     private AdaptiveSquelch mSquelch;
+    private BasebandSquelchDetector mAutoDetector;
     private ComplexSamples mHistory;
     private int mNext;
     private int mCount;
@@ -93,7 +97,23 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     public ComplexSamplesWaveRecorder(float sampleRate, BasebandRecordFormat recordFormat,
                                       IRecordingPathProvider pathProvider, Integer threshold, double bandwidth)
     {
-        mThreshold = threshold;
+        this(sampleRate, recordFormat, pathProvider,
+            threshold != null ? BasebandRecordMode.MANUAL : BasebandRecordMode.CONTINUOUS, threshold, bandwidth);
+    }
+
+    /**
+     * @param mode recording mode (automatic, continuous, or manual threshold)
+     * @param threshold fixed power threshold in dB for manual mode, or null
+     * @param bandwidth channel bandwidth in Hz for manual squelch mode
+     */
+    public ComplexSamplesWaveRecorder(float sampleRate, BasebandRecordFormat recordFormat,
+                                      IRecordingPathProvider pathProvider, BasebandRecordMode mode,
+                                      Integer threshold, double bandwidth)
+    {
+        BasebandRecordMode resolved = mode != null ? mode :
+            (threshold != null ? BasebandRecordMode.MANUAL : BasebandRecordMode.CONTINUOUS);
+        mMode = (resolved == BasebandRecordMode.MANUAL && threshold == null) ? BasebandRecordMode.CONTINUOUS : resolved;
+        mThreshold = mMode == BasebandRecordMode.MANUAL ? threshold : null;
         mBandwidth = bandwidth;
         mRecordFormat = recordFormat;
         mPathProvider = pathProvider;
@@ -132,20 +152,31 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     {
         if(mRunning.compareAndSet(false, true))
         {
-            if(mThreshold != null)
+            if(mMode == BasebandRecordMode.AUTOMATIC)
+            {
+                int rate = Math.round(mAudioFormat.getSampleRate());
+                mAutoDetector = new BasebandSquelchDetector(rate);
+                initHistory(rate);
+            }
+            else if(mMode == BasebandRecordMode.MANUAL && mThreshold != null)
             {
                 int rate = Math.round(mAudioFormat.getSampleRate());
                 mSquelch = new AdaptiveSquelch(mThreshold, false, mBandwidth);
                 mSquelch.setSampleRate(rate);
-                int capacity = Math.max(1, rate / 10); //100 ms of pre-roll
-                mHistory = new ComplexSamples(new float[capacity], new float[capacity], 0);
-                mNext = 0;
-                mCount = 0;
+                initHistory(rate);
             }
 
             mBufferProcessor.setListener(this::write);
             mBufferProcessor.start();
         }
+    }
+
+    private void initHistory(int sampleRate)
+    {
+        int capacity = Math.max(1, sampleRate / 10); //100 ms of pre-roll
+        mHistory = new ComplexSamples(new float[capacity], new float[capacity], 0);
+        mNext = 0;
+        mCount = 0;
     }
 
     public void stop()
@@ -182,6 +213,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
         {
             closeWriter();
             mSquelch = null;
+            mAutoDetector = null;
             mHistory = null;
         }
     }
@@ -227,7 +259,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
 
             try
             {
-                if(mSquelch == null)
+                if(mSquelch == null && mAutoDetector == null)
                 {
                     writeSamples(complexSamples);
                 }
@@ -250,6 +282,18 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
         }
     }
 
+    private boolean processDetector(float inphase, float quadrature)
+    {
+        if(mAutoDetector != null)
+        {
+            mAutoDetector.process(inphase, quadrature);
+            return mAutoDetector.isRecording();
+        }
+
+        mSquelch.process(inphase, quadrature);
+        return mSquelch.isUnmuted();
+    }
+
     /**
      * Runs under the writer lock. Each transition ends one span, even within a single dispatcher buffer.
      */
@@ -259,7 +303,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
 
         for(int x = 0; x < samples.length(); x++)
         {
-            mSquelch.process(samples.i()[x], samples.q()[x]);
+            boolean active = processDetector(samples.i()[x], samples.q()[x]);
 
             if(mWriter == null)
             {
@@ -268,7 +312,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
                 mNext = (mNext + 1) % mHistory.length();
                 mCount = Math.min(mCount + 1, mHistory.length());
 
-                if(mSquelch.isUnmuted())
+                if(active)
                 {
                     //The newest history sample is the trigger. Resume with the following sample.
                     if(mCount == mHistory.length())
@@ -282,7 +326,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
                     start = x + 1;
                 }
             }
-            else if(!mSquelch.isUnmuted())
+            else if(!active)
             {
                 writeSpan(samples, start, x + 1);
                 closeWriter();

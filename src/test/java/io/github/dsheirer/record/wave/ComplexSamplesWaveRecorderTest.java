@@ -24,6 +24,7 @@ import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.playlist.PlaylistCodec;
 import io.github.dsheirer.playlist.PlaylistV2;
 import io.github.dsheirer.record.BasebandRecordFormat;
+import io.github.dsheirer.record.BasebandRecordMode;
 import io.github.dsheirer.record.RecorderFactory;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
@@ -38,6 +39,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import org.junit.jupiter.api.Test;
@@ -93,6 +95,13 @@ class ComplexSamplesWaveRecorderTest
     private List<Path> record(ComplexSamples samples, int rate, BasebandRecordFormat format, boolean chunked,
                               Integer threshold) throws Exception
     {
+        return record(samples, rate, format, chunked,
+            threshold != null ? BasebandRecordMode.MANUAL : BasebandRecordMode.CONTINUOUS, threshold);
+    }
+
+    private List<Path> record(ComplexSamples samples, int rate, BasebandRecordFormat format, boolean chunked,
+                              BasebandRecordMode mode, Integer threshold) throws Exception
+    {
         Path directory = Files.createTempDirectory(mDirectory, "recording");
         List<Path> paths = new ArrayList<>();
         ComplexSamplesWaveRecorder recorder = new ComplexSamplesWaveRecorder(rate, format, sampleRate ->
@@ -102,7 +111,7 @@ class ComplexSamplesWaveRecorderTest
                 directory.resolve(paths.size() + format.getExtension());
             paths.add(path);
             return path;
-        }, threshold, 12500);
+        }, mode, threshold, 12500);
 
         recorder.start();
         try
@@ -227,8 +236,188 @@ class ComplexSamplesWaveRecorderTest
     }
 
     @Test
-    void playlistAndChannelCopyPreserveOptionalThreshold() throws Exception
+    void automaticModeSplitsBurstsBridgesShortGapAndPreservesIQ() throws Exception
     {
+        double noisePower = 4E-8; //-74 dB
+        double carrierAmplitude = Math.sqrt(noisePower * (Math.pow(10.0, 7.0 / 10.0) - 1.0)); //+7 dB total over noise
+
+        for(int rate: new int[]{25000, 50000})
+        {
+            int ms = rate / 1000;
+            //2000 ms noise (learns floor and closes startup file), 300 ms burst 1a, 300 ms gap (< 500 ms hang),
+            //300 ms burst 1b, 1000 ms gap (> 500 ms hang), 300 ms burst 2, 1000 ms trailing noise
+            ComplexSamples samples = gaussianNoise(5200 * ms, noisePower, new Random(1000 + rate));
+            addCarrier(samples, 2000 * ms, 2300 * ms, carrierAmplitude);
+            addCarrier(samples, 2600 * ms, 2900 * ms, carrierAmplitude);
+            addCarrier(samples, 3900 * ms, 4200 * ms, carrierAmplitude);
+
+            for(BasebandRecordFormat format: List.of(BasebandRecordFormat.WAVE, BasebandRecordFormat.CF32))
+            {
+                List<Path> files = record(samples, rate, format, true, BasebandRecordMode.AUTOMATIC, null);
+                assertEquals(3, files.size(), "Startup file + 2 transmission files at " + rate + " " + format);
+
+                if(format == BasebandRecordFormat.WAVE)
+                {
+                    assertEquals("20261215_120000_123000000_Test_baseband.wav", files.get(0).getFileName().toString());
+                    assertEquals("20261215_120000_123000000_Test-v2_baseband.wav", files.get(1).getFileName().toString());
+                    assertEquals("20261215_120000_123000000_Test-v3_baseband.wav", files.get(2).getFileName().toString());
+                }
+
+                //Startup file records from sample 0 until noise floor is established (~500 ms)
+                assertSamples(files.get(0), rate, format, samples, 0, 500 * ms);
+
+                //File 1: 100 ms pre-roll ending on the 10 ms trigger -> starts at 1910 ms,
+                //bridges the 300 ms short gap, and records through the full 500 ms hang -> ends at 3400 ms
+                assertSamples(files.get(1), rate, format, samples, 1910 * ms, 3400 * ms);
+
+                //File 2: 100 ms pre-roll -> starts at 3810 ms, records through 500 ms hang -> ends at 4700 ms
+                assertSamples(files.get(2), rate, format, samples, 3810 * ms, 4700 * ms);
+            }
+        }
+    }
+
+    @Test
+    void automaticModeNoiseOnlyClosesAfterInitialLearning() throws Exception
+    {
+        int rate = 25000;
+        int ms = rate / 1000;
+        ComplexSamples samples = gaussianNoise(12000 * ms, 4E-8, new Random(2001));
+        List<Path> files = record(samples, rate, BasebandRecordFormat.WAVE, true, BasebandRecordMode.AUTOMATIC, null);
+        assertEquals(1, files.size());
+        assertSamples(files.get(0), rate, BasebandRecordFormat.WAVE, samples, 0, 500 * ms);
+    }
+
+    @Test
+    void automaticModeStartupDuringTransmissionRecordsFromSampleZero() throws Exception
+    {
+        int rate = 25000;
+        int ms = rate / 1000;
+        double noisePower = 4E-8;
+        double carrierAmplitude = Math.sqrt(noisePower * (Math.pow(10.0, 7.0 / 10.0) - 1.0));
+        //0..1500 ms carrier at startup, 1500..3500 ms noise, 3500..3900 ms second burst, 3900..4900 ms noise
+        ComplexSamples samples = gaussianNoise(4900 * ms, noisePower, new Random(2002));
+        addCarrier(samples, 0, 1500 * ms, carrierAmplitude);
+        addCarrier(samples, 3500 * ms, 3900 * ms, carrierAmplitude);
+
+        List<Path> files = record(samples, rate, BasebandRecordFormat.WAVE, true, BasebandRecordMode.AUTOMATIC, null);
+        assertEquals(2, files.size());
+        //First file begins at sample 0 with no samples lost and closes once noise is measured
+        assertSamples(files.get(0), rate, BasebandRecordFormat.WAVE, samples, 0, 2000 * ms);
+        //Second file splits cleanly with 100 ms pre-roll and 500 ms hang
+        assertSamples(files.get(1), rate, BasebandRecordFormat.WAVE, samples, 3410 * ms, 4400 * ms);
+    }
+
+    @Test
+    void automaticModeNoiseFloorStepUpRecoversAndSplitsNextBurst() throws Exception
+    {
+        int rate = 25000;
+        int ms = rate / 1000;
+        double lowNoise = 1E-9; //-90 dB
+        double highNoise = 1.6E-8; //-78 dB (+12 dB step)
+        double carrierAmplitude = Math.sqrt(highNoise * (Math.pow(10.0, 7.0 / 10.0) - 1.0));
+
+        Random random = new Random(2003);
+        ComplexSamples samples = gaussianNoise(9500 * ms, lowNoise, random);
+        fillGaussianNoise(samples, 2000 * ms, 9500 * ms, highNoise, random);
+        addCarrier(samples, 7500 * ms, 7900 * ms, carrierAmplitude);
+
+        List<Path> files = record(samples, rate, BasebandRecordFormat.WAVE, true, BasebandRecordMode.AUTOMATIC, null);
+        //File 0: startup learning, File 1: brief step-up before recovery, File 2: burst over new floor
+        assertEquals(3, files.size());
+        assertSamples(files.get(2), rate, BasebandRecordFormat.WAVE, samples, 7410 * ms, 8400 * ms);
+    }
+
+    private ComplexSamples gaussianNoise(int length, double noisePower, Random random)
+    {
+        ComplexSamples samples = new ComplexSamples(new float[length], new float[length], 0);
+        fillGaussianNoise(samples, 0, length, noisePower, random);
+        return samples;
+    }
+
+    private void fillGaussianNoise(ComplexSamples samples, int start, int end, double noisePower, Random random)
+    {
+        double sigma = Math.sqrt(noisePower / 2.0);
+
+        for(int x = start; x < end; x++)
+        {
+            samples.i()[x] = (float)(sigma * random.nextGaussian());
+            samples.q()[x] = (float)(sigma * random.nextGaussian());
+        }
+    }
+
+    private void addCarrier(ComplexSamples samples, int start, int end, double amplitude)
+    {
+        for(int x = start; x < end; x++)
+        {
+            samples.i()[x] += (float)amplitude;
+        }
+    }
+
+    @Test
+    void playlistAndChannelCopyPreserveModeAndThreshold() throws Exception
+    {
+        //New configurations default to Automatic
+        assertEquals(BasebandRecordMode.AUTOMATIC, new RecordConfiguration().getBasebandRecordMode());
+        assertEquals(BasebandRecordMode.AUTOMATIC, new Channel("New").getRecordConfiguration().getBasebandRecordMode());
+
+        //Legacy playlist XML with BASEBAND recorder and no mode/threshold loads as Continuous
+        String legacyContinuousXml = """
+            <playlist version="2">
+              <channel name="Legacy">
+                <decode_configuration type="decodeConfigNBFM"/>
+                <record_configuration>
+                  <recorder>BASEBAND</recorder>
+                </record_configuration>
+              </channel>
+            </playlist>
+            """;
+        Channel legacyContinuous = PlaylistCodec.readXml(legacyContinuousXml.getBytes(StandardCharsets.UTF_8))
+            .getChannels().get(0);
+        assertEquals(BasebandRecordMode.CONTINUOUS, legacyContinuous.getRecordConfiguration().getBasebandRecordMode());
+        assertEquals(null, legacyContinuous.getRecordConfiguration().getBasebandSquelchDb());
+
+        //Legacy playlist XML with empty record_configuration and no mode never becomes Automatic
+        String legacyEmptyXml = """
+            <playlist version="2">
+              <channel name="LegacyEmpty">
+                <decode_configuration type="decodeConfigNBFM"/>
+                <record_configuration/>
+              </channel>
+            </playlist>
+            """;
+        Channel legacyEmpty = PlaylistCodec.readXml(legacyEmptyXml.getBytes(StandardCharsets.UTF_8))
+            .getChannels().get(0);
+        assertEquals(BasebandRecordMode.CONTINUOUS, legacyEmpty.getRecordConfiguration().getBasebandRecordMode());
+
+        //Legacy playlist XML with baseband_squelch_db and no mode loads as Manual Threshold
+        String legacyManualXml = """
+            <playlist version="2">
+              <channel name="LegacyManual">
+                <decode_configuration type="decodeConfigNBFM"/>
+                <record_configuration baseband_squelch_db="-30">
+                  <recorder>BASEBAND</recorder>
+                </record_configuration>
+              </channel>
+            </playlist>
+            """;
+        Channel legacyManual = PlaylistCodec.readXml(legacyManualXml.getBytes(StandardCharsets.UTF_8))
+            .getChannels().get(0);
+        assertEquals(BasebandRecordMode.MANUAL, legacyManual.getRecordConfiguration().getBasebandRecordMode());
+        assertEquals(-30, legacyManual.getRecordConfiguration().getBasebandSquelchDb());
+
+        //Legacy JSON payloads without baseband_record_mode follow the same compatibility rules
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        RecordConfiguration jsonContinuous = PlaylistJson.fromTree(
+            mapper.readTree("{\"recorder\":[\"BASEBAND\"]}"), RecordConfiguration.class, "record");
+        assertEquals(BasebandRecordMode.CONTINUOUS, jsonContinuous.getBasebandRecordMode());
+        assertEquals(null, jsonContinuous.getBasebandSquelchDb());
+
+        RecordConfiguration jsonManual = PlaylistJson.fromTree(
+            mapper.readTree("{\"recorder\":[\"BASEBAND\"],\"baseband_squelch_db\":-30}"),
+            RecordConfiguration.class, "record");
+        assertEquals(BasebandRecordMode.MANUAL, jsonManual.getBasebandRecordMode());
+        assertEquals(-30, jsonManual.getBasebandSquelchDb());
+
         for(DecoderType type: List.of(DecoderType.AM, DecoderType.NBFM, DecoderType.DMR))
         {
             checkConfiguration(type);
@@ -246,32 +435,44 @@ class ComplexSamplesWaveRecorderTest
         assertThrows(IllegalArgumentException.class, () -> config.setBasebandSquelchDb(-111));
         assertThrows(IllegalArgumentException.class, () -> config.setBasebandSquelchDb(1));
 
-        for(Integer threshold: new Integer[]{null, -110, -30, 0, null})
+        for(BasebandRecordMode mode: BasebandRecordMode.values())
         {
-            config.setBasebandSquelchDb(threshold);
-            var json = PlaylistJson.toTree(config);
-            assertEquals(threshold != null, json.has("baseband_squelch_db"));
-            RecordConfiguration web = PlaylistJson.fromTree(json, RecordConfiguration.class, "record");
-            assertEquals(threshold, web.getBasebandSquelchDb());
-            assertEquals(List.of(RecorderType.BASEBAND), web.getRecorders());
+            Integer[] thresholds = mode == BasebandRecordMode.MANUAL ? new Integer[]{-110, -30, 0} : new Integer[]{null};
 
-            byte[] xml = PlaylistCodec.writeXml(playlist);
-            String text = new String(xml, StandardCharsets.UTF_8);
-
-            if(threshold == null)
+            for(Integer threshold: thresholds)
             {
-                assertFalse(text.contains("baseband_squelch_db"));
-            }
-            else
-            {
-                assertTrue(text.contains("baseband_squelch_db=\"" + threshold + "\""));
-            }
+                config.setBasebandRecordMode(mode);
+                config.setBasebandSquelchDb(threshold);
 
-            Channel restored = PlaylistCodec.readXml(xml).getChannels().get(0);
-            assertEquals(threshold, restored.getRecordConfiguration().getBasebandSquelchDb());
-            RecordConfiguration copy = restored.copyOf().getRecordConfiguration();
-            assertEquals(threshold, copy.getBasebandSquelchDb());
-            assertEquals(List.of(RecorderType.BASEBAND), copy.getRecorders());
+                var json = PlaylistJson.toTree(config);
+                assertEquals(mode.name(), json.get("baseband_record_mode").asText());
+                assertEquals(threshold != null, json.has("baseband_squelch_db"));
+                RecordConfiguration web = PlaylistJson.fromTree(json, RecordConfiguration.class, "record");
+                assertEquals(mode, web.getBasebandRecordMode());
+                assertEquals(threshold, web.getBasebandSquelchDb());
+                assertEquals(List.of(RecorderType.BASEBAND), web.getRecorders());
+
+                byte[] xml = PlaylistCodec.writeXml(playlist);
+                String text = new String(xml, StandardCharsets.UTF_8);
+                assertTrue(text.contains("baseband_record_mode=\"" + mode.name() + "\""));
+
+                if(threshold == null)
+                {
+                    assertFalse(text.contains("baseband_squelch_db"));
+                }
+                else
+                {
+                    assertTrue(text.contains("baseband_squelch_db=\"" + threshold + "\""));
+                }
+
+                Channel restored = PlaylistCodec.readXml(xml).getChannels().get(0);
+                assertEquals(mode, restored.getRecordConfiguration().getBasebandRecordMode());
+                assertEquals(threshold, restored.getRecordConfiguration().getBasebandSquelchDb());
+                RecordConfiguration copy = restored.copyOf().getRecordConfiguration();
+                assertEquals(mode, copy.getBasebandRecordMode());
+                assertEquals(threshold, copy.getBasebandSquelchDb());
+                assertEquals(List.of(RecorderType.BASEBAND), copy.getRecorders());
+            }
         }
     }
 }

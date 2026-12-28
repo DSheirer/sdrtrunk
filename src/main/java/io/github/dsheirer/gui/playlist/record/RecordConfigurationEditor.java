@@ -26,10 +26,13 @@ import io.github.dsheirer.gui.control.AccessibleToggleSwitch;
 import io.github.dsheirer.gui.control.IntegerFormatter;
 import io.github.dsheirer.gui.playlist.Editor;
 import io.github.dsheirer.gui.power.PowerMeter;
+import io.github.dsheirer.record.BasebandRecordMode;
 import io.github.dsheirer.record.RecorderType;
 import io.github.dsheirer.record.config.RecordConfiguration;
+import javafx.beans.binding.BooleanBinding;
 import javafx.geometry.HPos;
 import javafx.geometry.Insets;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
@@ -40,12 +43,13 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * Selects channel recorders and the optional power threshold for standard baseband recordings.
+ * Selects channel recorders and the baseband recording mode (automatic, continuous, or manual threshold).
  */
 public class RecordConfigurationEditor extends Editor<RecordConfiguration>
 {
     private final IntegerFormatter mSquelch = new IntegerFormatter((int)PowerMeter.DEFAULT_MINIMUM_POWER,
         (int)PowerMeter.DEFAULT_MAXIMUM_POWER);
+    private ComboBox<BasebandRecordMode> mModeComboBox;
     private TextField mSquelchField;
     private List<RecorderControl> mControls = new ArrayList<>();
 
@@ -68,6 +72,12 @@ public class RecordConfigurationEditor extends Editor<RecordConfiguration>
         }
 
         super.setItem(item);
+
+        if(mModeComboBox != null)
+        {
+            mModeComboBox.setValue(item.getBasebandRecordMode());
+        }
+
         mSquelch.setValue(item.getBasebandSquelchDb());
 
         for(RecorderControl control: mControls)
@@ -89,10 +99,26 @@ public class RecordConfigurationEditor extends Editor<RecordConfiguration>
             config = new RecordConfiguration();
         }
 
-        if(mSquelchField != null)
+        if(mModeComboBox != null)
         {
-            mSquelchField.commitValue();
-            config.setBasebandSquelchDb(mSquelch.getValue());
+            BasebandRecordMode mode = mModeComboBox.getValue();
+
+            if(mode == null)
+            {
+                mode = BasebandRecordMode.AUTOMATIC;
+            }
+
+            config.setBasebandRecordMode(mode);
+
+            if(mode == BasebandRecordMode.MANUAL)
+            {
+                mSquelchField.commitValue();
+                config.setBasebandSquelchDb(mSquelch.getValue());
+            }
+            else
+            {
+                config.setBasebandSquelchDb(null);
+            }
         }
 
         config.clearRecorders();
@@ -137,16 +163,31 @@ public class RecordConfigurationEditor extends Editor<RecordConfiguration>
 
             if(type == RecorderType.BASEBAND)
             {
+                mModeComboBox = new ComboBox<>();
+                mModeComboBox.getItems().addAll(BasebandRecordMode.values());
+                mModeComboBox.setValue(BasebandRecordMode.AUTOMATIC);
+                mModeComboBox.disableProperty().bind(getToggleSwitch().selectedProperty().not());
+                mModeComboBox.valueProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+
                 mSquelchField = new TextField();
                 mSquelchField.setTextFormatter(mSquelch);
-                mSquelchField.setPromptText("Continuous");
+                mSquelchField.setPromptText("-110 to 0");
                 mSquelchField.setPrefColumnCount(8);
                 mSquelchField.disableProperty().bind(getToggleSwitch().selectedProperty().not());
                 mSquelchField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
-                Label squelchLabel = new Label("Power squelch (dB)");
+
+                Label squelchLabel = new Label("Threshold (dB)");
                 squelchLabel.setLabelFor(mSquelchField);
-                add(squelchLabel, 2, 0);
-                add(mSquelchField, 3, 0);
+
+                BooleanBinding manual = mModeComboBox.valueProperty().isEqualTo(BasebandRecordMode.MANUAL);
+                squelchLabel.visibleProperty().bind(manual);
+                squelchLabel.managedProperty().bind(manual);
+                mSquelchField.visibleProperty().bind(manual);
+                mSquelchField.managedProperty().bind(manual);
+
+                add(mModeComboBox, 2, 0);
+                add(squelchLabel, 3, 0);
+                add(mSquelchField, 4, 0);
             }
         }
 
