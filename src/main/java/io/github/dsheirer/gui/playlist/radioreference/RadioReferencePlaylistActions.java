@@ -128,18 +128,24 @@ public class RadioReferencePlaylistActions
         {
             return EnumSet.of(DecoderType.TETRA);
         }
+        else if(protocol.startsWith("opensky") && RadioReferenceDecoder.isSupportedOpenSky(protocol))
+        {
+            //4800 baud OpenSky is not supported
+            return EnumSet.of(DecoderType.OPENSKY);
+        }
 
         //Other control channels aren't supported
         return EnumSet.noneOf(DecoderType.class);
     }
 
     /**
-     * Indicates if the site's system has no control channel, so each repeater has its own channel: LTR, where every
-     * repeater carries its own trunking data
+     * Indicates if each of the site's repeaters has its own channel: LTR, where every repeater carries its own
+     * trunking data, and OpenSky, where the decoder doesn't follow calls to other frequencies
      */
     public static boolean isRepeaterSite(SiteRecord site)
     {
-        return getSiteDecoderTypes(site).contains(DecoderType.LTR);
+        Set<DecoderType> decoderTypes = getSiteDecoderTypes(site);
+        return decoderTypes.contains(DecoderType.LTR) || decoderTypes.contains(DecoderType.OPENSKY);
     }
 
     /**
@@ -484,7 +490,7 @@ public class RadioReferencePlaylistActions
 
     /**
      * Adds playlist channels for the trunked system site and starts them, or starts the site's existing channels.
-     * A site with a control channel gets one channel for its control channels.  A repeater site (LTR) gets a channel
+     * A site with a control channel gets one channel for its control channels.  A repeater site (LTR, OpenSky) gets a channel
      * for each repeater that doesn't have one yet, and all of its channels are started.  Fetches the system details
      * from radio reference in the background.
      */
@@ -570,7 +576,7 @@ public class RadioReferencePlaylistActions
     }
 
     /**
-     * Adds a playlist channel for one repeater of a repeater site (LTR) and starts it, or starts its existing channel
+     * Adds a playlist channel for one repeater of a repeater site (LTR, OpenSky) and starts it, or starts its existing channel
      */
     public void addRepeater(SiteRecord siteRecord, long frequency, Consumer<String> onError)
     {
@@ -578,7 +584,7 @@ public class RadioReferencePlaylistActions
     }
 
     /**
-     * Adds a playlist channel for one repeater of a repeater site (LTR) unless the playlist has one, and optionally
+     * Adds a playlist channel for one repeater of a repeater site (LTR, OpenSky) unless the playlist has one, and optionally
      * starts the channel
      * @param start true to start the new or existing channel
      */
