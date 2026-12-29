@@ -78,6 +78,7 @@ public class PlutoPort2TunerEditor extends TunerEditor<PlutoPort2Tuner, PlutoPor
         gain.addRow("Mode", getGainModeCombo());
         gain.addRow("Gain", getGainSlider());
         gain.addRow("Now", getStreamView().getGainLabel());
+        addOptimizeGainRow(gain);
 
         TunerSection usb = addSection("USB Stream (both ports)");
         usb.addRow("USB Load", getStreamView().getLoadRow());
@@ -175,7 +176,7 @@ public class PlutoPort2TunerEditor extends TunerEditor<PlutoPort2Tuner, PlutoPor
                 if(hasTuner() && !isLoading() && mode != null &&
                     applyToTuner("RX2 gain mode [" + mode + "]", () -> getTuner().getController().setGainMode(mode)))
                 {
-                    save();
+                    saveGain();
                 }
 
                 updateGainSlider();
@@ -198,12 +199,35 @@ public class PlutoPort2TunerEditor extends TunerEditor<PlutoPort2Tuner, PlutoPor
                 if(hasTuner() && !isLoading() &&
                     applyToTuner("RX2 gain", () -> getTuner().getController().setGain(gain)))
                 {
-                    save();
+                    saveGain();
                 }
             });
         }
 
         return mGainSlider;
+    }
+
+    /**
+     * Saves receiver 2's gain settings.  Only the gain controls and a finished gain optimization do this, and not
+     * {@link #save()}, so that saving another setting doesn't save a gain that the optimizer is only trying out.
+     */
+    private void saveGain()
+    {
+        PlutoTunerConfiguration port1 = getPort1Configuration();
+
+        if(port1 != null && hasStartedTuner())
+        {
+            port1.setRx2GainMode(getTuner().getController().getGainMode());
+            port1.setRx2Gain(getTuner().getController().getGain());
+            //Saves every tuner configuration, including port 1's
+            saveConfiguration();
+        }
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        saveGain();
     }
 
     @Override
@@ -220,8 +244,6 @@ public class PlutoPort2TunerEditor extends TunerEditor<PlutoPort2Tuner, PlutoPor
                 PlutoTunerController controller = getTuner().getController().getPort1();
                 port1.setFrequency(controller.getFrequency());
                 port1.setFrequencyCorrection(controller.getFrequencyCorrection());
-                port1.setRx2GainMode(getTuner().getController().getGainMode());
-                port1.setRx2Gain(getTuner().getController().getGain());
             }
 
             //Saves every tuner configuration, including port 1's

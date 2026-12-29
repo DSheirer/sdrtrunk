@@ -32,6 +32,7 @@ import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.source.tuner.manager.UsbDeviceLookup;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioBuffer;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioChannel;
@@ -954,7 +955,7 @@ public class PlutoTunerController extends TunerController
 
             if(port2 != null && port2.isPortInUse() && frequency != getFrequency())
             {
-                throw new SourceException("Can't retune the PlutoSDR: port 2 has active channels or is reserved, and " +
+                throw new SourceException("Can't retune the PlutoSDR: port 2 is in use or reserved, and " +
                         "both ports share one frequency");
             }
 
@@ -979,7 +980,7 @@ public class PlutoTunerController extends TunerController
         {
             if(isPortInUse() && frequency != getFrequency())
             {
-                throw new SourceException("Can't retune the PlutoSDR: port 1 has active channels or is reserved, and " +
+                throw new SourceException("Can't retune the PlutoSDR: port 1 is in use or reserved, and " +
                         "both ports share one frequency");
             }
 
@@ -1032,11 +1033,11 @@ public class PlutoTunerController extends TunerController
 
     /**
      * Indicates if port 1 has channels or its tuner is reserved, such as by a survey, which has no channels while it
-     * steps through its frequencies.
+     * steps through its frequencies, or the gain optimizer is measuring it.
      */
     boolean isPortInUse()
     {
-        return isLockedSampleRate() || mReservation.getAsBoolean();
+        return isLockedSampleRate() || isFrequencyHeld() || mReservation.getAsBoolean();
     }
 
     /**
@@ -1383,11 +1384,38 @@ public class PlutoTunerController extends TunerController
     }
 
     /**
+     * Highest manual gain at the current frequency.
+     */
+    int getMaximumGain()
+    {
+        return getMaximumGain(mFrequencyController.getTunedFrequency());
+    }
+
+    /**
+     * Gain ladder of this tuner's receiver for the gain optimizer, or null when manual gain isn't available.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        return getGainLadder(getPrimaryReceiver());
+    }
+
+    /**
+     * Gain ladder of a receiver (0 = RX1, 1 = RX2), or null before the tuner is started or when the device doesn't
+     * support manual gain.
+     */
+    GainLadder getGainLadder(int receiver)
+    {
+        return getGainMode(receiver) != null && getGainModes().contains(PlutoGainMode.MANUAL) ?
+                new PlutoGainLadder(this, receiver) : null;
+    }
+
+    /**
      * Manual gain that the AD9363 accepts at the current frequency.
      */
     private int getApplicableGain(int gain)
     {
-        return Math.min(gain, getMaximumGain(mFrequencyController.getTunedFrequency()));
+        return Math.min(gain, getMaximumGain());
     }
 
     /**
