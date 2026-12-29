@@ -24,18 +24,19 @@ import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.map.GeoPosition;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Fields that a site broadcasts about itself and about each neighbor site
  */
-public abstract class SiteInformation extends OpenSkyBroadcast
+public abstract class SiteInformation extends Broadcast
 {
     private static final FragmentedIntField SITE = littleEndian16(16);
     private static final int NAME = 32;
     private static final int NAME_LENGTH = 4;
     private static final FragmentedIntField LATITUDE = littleEndian32(72);
     private static final FragmentedIntField LONGITUDE = littleEndian32(104);
-    private static final FragmentedIntField SYSTEM = littleEndian16(136);
+    //Octets 17 and 18 are 11172 for every site of the DART and Centerpoint Energy systems.  The meaning isn't known.
     //Four for each channel
     private static final IntField TIMESLOT_COUNT = IntField.length8(152);
     private static final IntField CHANNEL_COUNT = IntField.length8(160);
@@ -44,6 +45,7 @@ public abstract class SiteInformation extends OpenSkyBroadcast
     private static final int RECORDS_OCTET = 21;
     private static final int RECORD_OCTETS = 9;
     private static final IntField CHANNEL_INDEX = IntField.length8(168);
+    private static final IntField CHANNEL_TYPE = IntField.length8(176);
     private static final FragmentedIntField CHANNEL_NUMBER = littleEndian16(184);
     private static final FragmentedIntField REGION = littleEndian16(224);
 
@@ -67,20 +69,12 @@ public abstract class SiteInformation extends OpenSkyBroadcast
     }
 
     /**
-     * Four character site name, e.g. BOA8 or 18TH.  Neighbor broadcasts have the names in lower case.
+     * Four character site name, e.g. BOA8 or 18TH.  Neighbor broadcasts send the names in lower case, and
+     * they are converted to upper case to match the site's own broadcast.
      */
     public String getSiteName()
     {
-        return getMessage().parseISO8(NAME, NAME_LENGTH).trim();
-    }
-
-    /**
-     * System identifier.  Every DART site broadcasts the same value (11172), but no other system has been observed, so
-     * its meaning is inferred.
-     */
-    public int getSystem()
-    {
-        return getMessage().getInt(SYSTEM);
+        return getMessage().parseISO8(NAME, NAME_LENGTH).trim().toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -123,6 +117,23 @@ public abstract class SiteInformation extends OpenSkyBroadcast
     }
 
     /**
+     * Channel numbers, as above, with their frequencies when those are known
+     */
+    public List<String> getFormattedChannels()
+    {
+        List<String> channels = new ArrayList<>();
+
+        for(int x = 0; x < getMessage().getInt(CHANNEL_COUNT); x++)
+        {
+            int offset = 8 * RECORD_OCTETS * x;
+            channels.add(ChannelPlan.format(ChannelPlan.getBand(getMessage().getInt(CHANNEL_TYPE, offset)),
+                getMessage().getInt(CHANNEL_NUMBER, offset)));
+        }
+
+        return channels;
+    }
+
+    /**
      * Index at the site, from 1, of each of the channels in getChannels()
      */
     public List<Integer> getChannelIndexes()
@@ -139,7 +150,7 @@ public abstract class SiteInformation extends OpenSkyBroadcast
 
     /**
      * Region of the first channel, or zero without a channel.  The value is 214 on DART, which is also the region in every
-     * unit ID, so its meaning is inferred.
+     * unit ID, but it's 17 on Centerpoint Energy, where the unit IDs have region 713.
      */
     public int getRegion()
     {
@@ -151,7 +162,7 @@ public abstract class SiteInformation extends OpenSkyBroadcast
      */
     protected String describe(String label)
     {
-        return label + " " + getSite() + " " + getSiteName() + " SYSTEM " + getSystem() + " REGION " + getRegion() +
-            " CHANNELS " + getChannels() + (getLocation().isEmpty() ? "" : " LOCATION " + getLocation());
+        return label + " " + getSite() + " " + getSiteName() + " REGION " + getRegion() +
+            " CHANNELS " + getFormattedChannels() + (getLocation().isEmpty() ? "" : " LOCATION " + getLocation());
     }
 }

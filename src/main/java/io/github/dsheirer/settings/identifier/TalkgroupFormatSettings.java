@@ -21,6 +21,7 @@ package io.github.dsheirer.settings.identifier;
 
 import io.github.dsheirer.settings.Setting;
 import io.github.dsheirer.identifier.Identifier;
+import io.github.dsheirer.identifier.patch.PatchGroup;
 import io.github.dsheirer.identifier.patch.PatchGroupIdentifier;
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
@@ -44,6 +45,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -402,6 +404,11 @@ public class TalkgroupFormatSettings extends AbstractSettings
             case APCO25:
                 return APCO25TalkgroupFormatter.format(patchGroupIdentifier, getTalkgroupFormat(Protocol.APCO25),
                     isTalkgroupFixedWidth(Protocol.APCO25));
+            case OPENSKY:
+                PatchGroup patchGroup = patchGroupIdentifier.getValue();
+                return "P:" + formatTalkgroupIdentifier(patchGroup.getPatchGroup()) +
+                    patchGroup.getPatchedTalkgroupIdentifiers().stream().map(this::formatTalkgroupIdentifier)
+                        .collect(Collectors.joining(",", "[", "]"));
             default:
                 return patchGroupIdentifier.toString();
         }

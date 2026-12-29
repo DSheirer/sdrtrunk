@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-class OpenSkyPacketCodeTest
+class PacketCodeTest
 {
     // Synthetic information bits with check vectors calculated independently in Python.
     private static int bit(int i)
@@ -63,7 +63,7 @@ class OpenSkyPacketCodeTest
                     bits += 2;
                 }
             }
-            OpenSkyPacketCode.Result result = OpenSkyPacketCode.correct(noisy);
+            PacketCode.Result result = PacketCode.correct(noisy);
             assertEquals(bits, result.corrections());
             assertEquals(length, result.informationBits());
             assertArrayEquals(clean, result.packed());
@@ -81,7 +81,7 @@ class OpenSkyPacketCodeTest
         slot[6] ^= 2;
         slot[77] ^= 1;
         slot[78] ^= 2;
-        OpenSkyPacketCode.Header result = new OpenSkyMessage(0, slot, 0, false).decodePacketHeader();
+        PacketCode.Header result = new OpenSkyMessage(0, slot, 0, false).decodePacketHeader();
         assertEquals(3, result.corrections());
         assertArrayEquals(header, result.levels());
     }
@@ -99,21 +99,21 @@ class OpenSkyPacketCodeTest
         System.arraycopy(packet, 92, current, 79, 31);
         System.arraycopy(packet, 123, current, 113, 32);
         System.arraycopy(packet, 155, current, 147, 33);
-        OpenSkyPacketCode.Result clean = OpenSkyPacketCode.decode(previous, current);
+        PacketCode.Result clean = PacketCode.decode(previous, current);
         assertEquals(0, clean.corrections());
         previous[183] ^= 1;
         current[79] ^= 2;
         current[179] ^= 1;
 
         List<IMessage> messages = new ArrayList<>();
-        OpenSkySlotAssembler assembler = new OpenSkySlotAssembler(messages::add);
+        SlotAssembler assembler = new SlotAssembler(messages::add);
         assembler.start(0, 0);
         feed(assembler, previous);
         assertNull(((OpenSkyMessage)messages.get(0)).decodePacket());
         assembler.start(0, 1);
         feed(assembler, current);
         feed(assembler, previous);
-        OpenSkyPacketCode.Result result = ((OpenSkyMessage)messages.get(1)).decodePacket();
+        PacketCode.Result result = ((OpenSkyMessage)messages.get(1)).decodePacket();
         assertEquals(3, result.corrections());
         assertArrayEquals(clean.packed(), result.packed());
         assembler.receive(0, 2);
@@ -130,12 +130,12 @@ class OpenSkyPacketCodeTest
     void uncorrectableWordIsPreserved()
     {
         byte[] invalid = new byte[47];
-        OpenSkyPacketCode.Result result = OpenSkyPacketCode.correct(invalid);
+        PacketCode.Result result = PacketCode.correct(invalid);
         assertFalse(result.valid());
         assertArrayEquals(invalid, result.packed());
     }
 
-    private static void feed(OpenSkySlotAssembler assembler, int[] levels)
+    private static void feed(SlotAssembler assembler, int[] levels)
     {
         for(int level: levels)
         {

@@ -32,15 +32,15 @@ import io.github.dsheirer.dsp.symbol.Dibit;
  *   14-17 usually 0 0 0 2      header data
  * </pre>
  * Symbols 5 to 74 carry the slot header: data in 5 to 32, which includes the slot type and the sync, and parity in 33
- * to 74 (see OpenSkyHeader).  The slot is laid out as eight 35-symbol blocks from symbol 5, each starting with marker
+ * to 74 (see Header).  The slot is laid out as eight 35-symbol blocks from symbol 5, each starting with marker
  * symbols that depend on the slot type: 40-41, 75-76, 110-112, 145-146, 180-182, 215-216 and 250.
  * The packet ending in this slot starts in the preceding slot.
- * See OpenSkyPacketCode for the protected symbols and the extended header checks at 77-78.
+ * See PacketCode for the protected symbols and the extended header checks at 77-78.
  *
  * Bitstream recordings use the dibit convention of the other 4-level FSK protocols: +3 = 01, +1 = 00, -1 = 10 and
  * -3 = 11.  Messages show the levels as two bits each in level order: -3 = 00, -1 = 01, +1 = 10 and +3 = 11.
  */
-public final class OpenSkySlot
+public final class Slot
 {
     /** Symbols in a slot */
     public static final int LENGTH = 280;
@@ -60,7 +60,7 @@ public final class OpenSkySlot
     static final int[] SYNC_LEVELS = {2, 2, 3, 1, 3, 0, 2, 2, 0, 3, 2, 3};
     private static final Dibit[] DIBITS = {Dibit.D11_MINUS_3, Dibit.D10_MINUS_1, Dibit.D00_PLUS_1, Dibit.D01_PLUS_3};
 
-    private OpenSkySlot()
+    private Slot()
     {
     }
 

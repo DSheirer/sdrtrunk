@@ -27,7 +27,7 @@ import java.util.List;
 /**
  * List of the neighbor sites
  */
-public class NeighborListBroadcast extends OpenSkyBroadcast
+public class NeighborListBroadcast extends Broadcast
 {
     static final int OPCODE = 0x20;
     private static final FragmentedIntField SITE = littleEndian16(16);

@@ -14,9 +14,9 @@ import io.github.dsheirer.edac.BerlekempMassey;
  * This leaves 268 systematic bits and corrects nine symbol errors instead of seven.
  * Larger errors can cause miscorrections.
  */
-public final class OpenSkyPacketCode
+public final class PacketCode
 {
-    private OpenSkyPacketCode() {}
+    private PacketCode() {}
 
     /** Packed MSB first, Use informationBits() for the systematic length. -1 means uncorrected. */
     public record Result(byte[] packed, int corrections)

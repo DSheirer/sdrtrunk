@@ -22,9 +22,9 @@ package io.github.dsheirer.module.decode.opensky;
  * Voice packet: the information field of an alternate packet.  A call sends one packet every fourth slot.
  *
  * The 288 bits are two halves of 144 bits.  Each half has three groups of 6 bits followed by three groups of 42 bits,
- * and each voice frame is one group of each.  Silence frames are all zeros.  See OpenSkyVocoderDetector for the vocoders.
+ * and each voice frame is one group of each.  Silence frames are all zeros.  See VocoderDetector for the vocoders.
  */
-public final class OpenSkyVoicePacket
+public final class VoicePacket
 {
     /** Voice frames in a packet */
     public static final int FRAMES = 6;
@@ -38,7 +38,7 @@ public final class OpenSkyVoicePacket
     private final int mCallNumber;
     private final byte[] mData;
 
-    private OpenSkyVoicePacket(int callNumber, byte[] data)
+    private VoicePacket(int callNumber, byte[] data)
     {
         mCallNumber = callNumber;
         mData = data;
@@ -50,7 +50,7 @@ public final class OpenSkyVoicePacket
      * @param packet to parse, or null
      * @return voice packet, or null if the packet isn't an alternate packet
      */
-    static OpenSkyVoicePacket parse(OpenSkyPacketCode.Result packet)
+    static VoicePacket parse(PacketCode.Result packet)
     {
         if(packet == null || !packet.valid() || !packet.isAlternate())
         {
@@ -60,13 +60,13 @@ public final class OpenSkyVoicePacket
         int prefix = (packet.packed()[0] >>> 4) & 0xF;
         //The low bit pair is sent first
         int number = 15 - (GRAY[prefix & 3] << 2 | GRAY[prefix >>> 2]);
-        return new OpenSkyVoicePacket(number, OpenSkyScrambler.unmask(packet.packed(),
+        return new VoicePacket(number, OpenSkyScrambler.unmask(packet.packed(),
             OpenSkyScrambler.ALTERNATE_OCTETS));
     }
 
     /**
-     * Number, 1 to 15, that the repeater gives the call.  It doesn't change during the call, and the repeater's next call
-     * has the next number.  Slot headers have the same number (see OpenSkyHeader).
+     * Number, 1 to 15, that the site gives the call.  It doesn't change during the call.  Calls on two of the
+     * site's channels can have the same number.  Slot headers have the same number (see Header.isForCall).
      */
     public int getCallNumber()
     {
@@ -116,9 +116,17 @@ public final class OpenSkyVoicePacket
         return bits;
     }
 
+    /** Call number and the voice frames in hexadecimal, as transmitted */
     @Override
     public String toString()
     {
-        return "VOICE CALL:" + mCallNumber;
+        StringBuilder sb = new StringBuilder("VOICE CALL:").append(mCallNumber).append(" FRAMES:");
+
+        for(int frame = 0; frame < FRAMES; frame++)
+        {
+            sb.append(frame == 0 ? "" : " ").append(String.format("%012X", getFrameBits(frame)));
+        }
+
+        return sb.toString();
     }
 }

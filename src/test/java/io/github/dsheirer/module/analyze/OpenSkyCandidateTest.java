@@ -63,7 +63,6 @@ class OpenSkyCandidateTest
         candidate.receive(samples);
         CandidateResult result = candidate.getResult();
         candidate.stop();
-        assertEquals("11172", result.detailValues().get("System"));
         assertEquals("8010 JUP8", result.detailValues().get("Site"));
         assertEquals("32.9068, -96.6835", result.detailValues().get(ProtocolDetails.SITE_LOCATION));
         assertEquals("Harris", result.detailValues().get(ProtocolDetails.VENDOR));

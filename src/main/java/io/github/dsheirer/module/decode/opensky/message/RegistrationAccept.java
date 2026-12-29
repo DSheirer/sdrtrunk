@@ -26,7 +26,7 @@ import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyIpAddress;
  * Accepts the registration of a unit's IP address.  The address is followed by elements that each have a tag, a length
  * and a value.  The lengths of all of the observed messages are consistent, and the meanings of the values are inferred.
  */
-public class RegistrationAccept extends OpenSkyLinkMessage
+public class RegistrationAccept extends LinkMessage
 {
     static final int OPCODE = 0x0003;
     //The address starts with four octets, 07310000, that have always been the same

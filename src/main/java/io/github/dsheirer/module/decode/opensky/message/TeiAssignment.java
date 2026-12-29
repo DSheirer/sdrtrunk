@@ -24,7 +24,7 @@ import io.github.dsheirer.bits.IntField;
 /**
  * Assigns a temporary equipment identifier (TEI) to a unit.  The unit then acknowledges with a UA frame that has the TEI.
  */
-public class TeiAssignment extends OpenSkyLinkMessage
+public class TeiAssignment extends LinkMessage
 {
     static final int OPCODE = 0x0F02;
     //48-bit equipment identifier, as in CDPD.  All DART units have the prefix A401.

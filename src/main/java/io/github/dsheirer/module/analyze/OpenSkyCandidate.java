@@ -23,8 +23,8 @@ import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.opensky.OpenSkyDecoder;
 import io.github.dsheirer.module.decode.opensky.OpenSkyMessage;
 import io.github.dsheirer.module.decode.opensky.message.CallsignBroadcast;
-import io.github.dsheirer.module.decode.opensky.message.OpenSkyBroadcast;
-import io.github.dsheirer.module.decode.opensky.message.OpenSkyLinkMessage;
+import io.github.dsheirer.module.decode.opensky.message.Broadcast;
+import io.github.dsheirer.module.decode.opensky.message.LinkMessage;
 import io.github.dsheirer.module.decode.opensky.message.SiteBroadcast;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDemodulator;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -150,9 +150,9 @@ public class OpenSkyCandidate extends ProtocolCandidate
     {
         if(message instanceof OpenSkyMessage slot)
         {
-            for(OpenSkyLinkMessage linkMessage: slot.getLinkMessages())
+            for(LinkMessage linkMessage: slot.getLinkMessages())
             {
-                if(linkMessage instanceof OpenSkyBroadcast)
+                if(linkMessage instanceof Broadcast)
                 {
                     receiveEvidence(ProtocolDetails.VENDOR, "Harris");
                 }
@@ -160,7 +160,6 @@ public class OpenSkyCandidate extends ProtocolCandidate
                 //Neighbor broadcasts have the same fields for other sites
                 if(linkMessage instanceof SiteBroadcast site)
                 {
-                    getDetails().add("System", Integer.toString(site.getSystem()));
                     getDetails().add("Site", (site.getSite() + " " + site.getSiteName()).trim());
                     getDetails().add(ProtocolDetails.SITE_LOCATION, site.getLocation());
                 }

@@ -6,17 +6,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class OpenSkySequenceDetectorTest
+class SequenceDetectorTest
 {
     @Test
     void tracksAnUnknownInitialPhaseAndResetsBetweenSlots()
     {
         Random rng = new Random(42);
-        OpenSkySequenceDetector detector = new OpenSkySequenceDetector(0.92, 0.05, 0.75);
+        SequenceDetector detector = new SequenceDetector(0.92, 0.05, 0.75);
         for(int trial = 0; trial < 10; trial++)
         {
             double angle = rng.nextDouble() * 2 * Math.PI;
-            int[] levels = rng.ints(OpenSkySlot.LENGTH, 0, 4).toArray();
+            int[] levels = rng.ints(Slot.LENGTH, 0, 4).toArray();
             float[] samples = new float[levels.length * 8];
             for(int i = 0; i < levels.length; i++)
             {
@@ -32,6 +32,6 @@ class OpenSkySequenceDetectorTest
             assertArrayEquals(levels, detector.detect(samples));
         }
         assertThrows(IllegalArgumentException.class, () -> detector.detect(new float[2]));
-        assertThrows(IllegalArgumentException.class, () -> new OpenSkySequenceDetector(1, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new SequenceDetector(1, 0, 1));
     }
 }

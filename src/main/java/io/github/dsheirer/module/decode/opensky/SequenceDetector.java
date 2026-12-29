@@ -6,7 +6,7 @@ package io.github.dsheirer.module.decode.opensky;
  * No sync acquisition or resampling is performed here. Use one instance per stream.
  * This is an alternative hard-decision path for offline tests, independent of OpenSkyFramer.
  */
-public final class OpenSkySequenceDetector
+public final class SequenceDetector
 {
     private static final int STATES = 16; // Last two levels
     private static final int SAMPLES = 4;
@@ -15,14 +15,14 @@ public final class OpenSkySequenceDetector
     private final double[] mRotateI = new double[4];
     private final double[] mRotateQ = new double[4];
     private final double mRetention;
-    private final byte[][] mTrace = new byte[OpenSkySlot.LENGTH][STATES];
+    private final byte[][] mTrace = new byte[Slot.LENGTH][STATES];
 
     /**
      * @param step phase in radians per symbol per unit of the signed level (-3, -1, +1, +3)
      * @param offset carrier phase advance in radians per symbol
      * @param retention fraction of the complex phase estimate retained each symbol
      */
-    public OpenSkySequenceDetector(double step, double offset, double retention)
+    public SequenceDetector(double step, double offset, double retention)
     {
         if(!Double.isFinite(step) || step <= 0 || !Double.isFinite(offset) || !(retention >= 0 && retention < 1))
         {
@@ -46,7 +46,7 @@ public final class OpenSkySequenceDetector
     /** Returns 280 frequency levels from 1120 interleaved complex samples, I then Q. */
     public int[] detect(float[] iq)
     {
-        if(iq.length != 2 * SAMPLES * OpenSkySlot.LENGTH)
+        if(iq.length != 2 * SAMPLES * Slot.LENGTH)
         {
             throw new IllegalArgumentException("Expected four complex samples per slot symbol");
         }
@@ -56,7 +56,7 @@ public final class OpenSkySequenceDetector
         double[] matchI = new double[4];
         double[] matchQ = new double[4];
         int current = 0;
-        for(int symbol = 0; symbol < OpenSkySlot.LENGTH; symbol++)
+        for(int symbol = 0; symbol < Slot.LENGTH; symbol++)
         {
             for(int level = 0; level < 4; level++)
             {
@@ -105,7 +105,7 @@ public final class OpenSkySequenceDetector
                 best = state;
             }
         }
-        int[] levels = new int[OpenSkySlot.LENGTH];
+        int[] levels = new int[Slot.LENGTH];
         for(int symbol = levels.length - 1; symbol >= 0; symbol--)
         {
             levels[symbol] = best % 4;

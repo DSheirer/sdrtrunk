@@ -19,40 +19,53 @@
 package io.github.dsheirer.module.decode.opensky.message;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
-import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.bits.FragmentedIntField;
+import io.github.dsheirer.map.GeoPosition;
+import java.util.List;
 
 /**
- * Broadcast that sites sent every five seconds in 2024 and 2025, and not in 2020.  Its content is the same on all sites
- * in each year's recordings, and the fields aren't known.
+ * The channel that sends the broadcast, with its name
  */
-public class PeriodicBroadcast extends OpenSkyBroadcast
+public class ChannelBroadcast extends ChannelInformation
 {
-    static final int OPCODE = 0x28;
-    private static final int OCTETS = 15;
-    //Differs between 2024 (472BB380) and 2025 (562BBE80)
-    private static final IntField VALUE = IntField.range(16, 47);
+    static final int OPCODE = 0x10;
+    private static final FragmentedIntField SITE = littleEndian16(16);
+    private static final FragmentedIntField LATITUDE = littleEndian32(40);
+    private static final FragmentedIntField LONGITUDE = littleEndian32(72);
+    private static final int RECORDS_OCTET = 14;
 
-    PeriodicBroadcast(CorrectedBinaryMessage message)
+    ChannelBroadcast(CorrectedBinaryMessage message)
     {
         super(message);
     }
 
     static boolean isValid(CorrectedBinaryMessage message)
     {
-        return getOctets(message) == OCTETS;
+        return getOctets(message) >= RECORDS_OCTET &&
+            getOctets(message) == RECORDS_OCTET + RECORD_OCTETS;
     }
 
-    /**
-     * Only field that has changed, in hexadecimal
-     */
-    public String getValue()
+    @Override
+    public int getSite()
     {
-        return getMessage().getHex(VALUE);
+        return getMessage().getInt(SITE);
+    }
+
+    @Override
+    public GeoPosition getPosition()
+    {
+        return getPosition(LATITUDE, LONGITUDE);
+    }
+
+    @Override
+    public List<Channel> getChannels()
+    {
+        return getChannels(RECORDS_OCTET, 1);
     }
 
     @Override
     public String toString()
     {
-        return "PERIODIC BROADCAST " + getValue();
+        return describe("THIS CHANNEL AT SITE");
     }
 }

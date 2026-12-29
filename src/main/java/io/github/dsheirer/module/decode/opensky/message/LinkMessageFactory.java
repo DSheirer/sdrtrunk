@@ -25,13 +25,13 @@ import io.github.dsheirer.bits.IntField;
 /**
  * Creates the messages in data link frames
  */
-public final class OpenSkyLinkMessageFactory
+public final class LinkMessageFactory
 {
     private static final IntField DISCRIMINATOR = IntField.length8(0);
     private static final IntField BROADCAST_OPCODE = IntField.length8(8);
     private static final IntField OPCODE = IntField.length16(0);
 
-    private OpenSkyLinkMessageFactory()
+    private LinkMessageFactory()
     {
     }
 
@@ -41,7 +41,7 @@ public final class OpenSkyLinkMessageFactory
      * @param broadcast true for an unnumbered (UI) frame that is addressed to all units, false for a frame to one unit
      * @return message, which is an UnknownLinkMessage if the type isn't recognized or the length is wrong for the type
      */
-    public static OpenSkyLinkMessage create(byte[] information, boolean broadcast)
+    public static LinkMessage create(byte[] information, boolean broadcast)
     {
         CorrectedBinaryMessage message = new CorrectedBinaryMessage(BinaryMessage.from(information));
 
@@ -50,13 +50,13 @@ public final class OpenSkyLinkMessageFactory
             return new UnknownLinkMessage(message);
         }
 
-        OpenSkyLinkMessage created = broadcast ? createBroadcast(message) : createUnit(message);
+        LinkMessage created = broadcast ? createBroadcast(message) : createUnit(message);
         return created != null ? created : new UnknownLinkMessage(message);
     }
 
-    private static OpenSkyLinkMessage createBroadcast(CorrectedBinaryMessage message)
+    private static LinkMessage createBroadcast(CorrectedBinaryMessage message)
     {
-        if(message.getInt(DISCRIMINATOR) == OpenSkyBroadcast.DISCRIMINATOR)
+        if(message.getInt(DISCRIMINATOR) == Broadcast.DISCRIMINATOR)
         {
             return switch(message.getInt(BROADCAST_OPCODE))
             {
@@ -65,7 +65,13 @@ public final class OpenSkyLinkMessageFactory
                 case NeighborListBroadcast.OPCODE ->
                     NeighborListBroadcast.isValid(message) ? new NeighborListBroadcast(message) : null;
                 case CallsignBroadcast.OPCODE -> CallsignBroadcast.isValid(message) ? new CallsignBroadcast(message) : null;
-                case PeriodicBroadcast.OPCODE -> PeriodicBroadcast.isValid(message) ? new PeriodicBroadcast(message) : null;
+                case TalkgroupSetBroadcast.OPCODE ->
+                    TalkgroupSetBroadcast.isValid(message) ? new TalkgroupSetBroadcast(message) : null;
+                case ChannelBroadcast.OPCODE -> ChannelBroadcast.isValid(message) ? new ChannelBroadcast(message) : null;
+                case OtherChannelBroadcast.OPCODE ->
+                    OtherChannelBroadcast.isValid(message) ? new OtherChannelBroadcast(message) : null;
+                case NeighborChannelBroadcast.OPCODE ->
+                    NeighborChannelBroadcast.isValid(message) ? new NeighborChannelBroadcast(message) : null;
                 default -> null;
             };
         }
@@ -78,7 +84,7 @@ public final class OpenSkyLinkMessageFactory
         };
     }
 
-    private static OpenSkyLinkMessage createUnit(CorrectedBinaryMessage message)
+    private static LinkMessage createUnit(CorrectedBinaryMessage message)
     {
         return switch(message.getInt(OPCODE))
         {

@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 class OpenSkyDecoderTest
 {
     private static final int SAMPLE_RATE = 50000;
-    private static final int SLOT = OpenSkySlot.LENGTH;
+    private static final int SLOT = Slot.LENGTH;
 
     @Test
     void playlistAndChannelState() throws Exception
@@ -164,7 +164,7 @@ class OpenSkyDecoderTest
     {
         int[] slots = OpenSkyTestSignal.slots(6, 8);
         //Change every symbol of the third slot's sync, so that the slot starts where the second slot ended
-        for(int x = 0; x < OpenSkySlot.SYNC_SPAN; x++)
+        for(int x = 0; x < Slot.SYNC_SPAN; x++)
         {
             slots[2 * SLOT + x] = (slots[2 * SLOT + x] + 2) % 4;
         }
@@ -240,12 +240,12 @@ class OpenSkyDecoderTest
     void bitstreamFramerFindsSlots()
     {
         int[] levels = OpenSkyTestSignal.join(OpenSkyTestSignal.random(33, 13), OpenSkyTestSignal.slots(5, 14),
-            OpenSkyTestSignal.random(OpenSkySlot.SYNC_SPAN, 15));
+            OpenSkyTestSignal.random(Slot.SYNC_SPAN, 15));
         //A sync symbol error in the second slot
         levels[33 + SLOT + 7] = (levels[33 + SLOT + 7] + 1) % 4;
         List<IMessage> messages = new ArrayList<>();
-        OpenSkyBitstreamFramer framer = new OpenSkyBitstreamFramer(messages::add, 0);
-        Arrays.stream(levels).forEach(level -> framer.receive(OpenSkySlot.toDibit(level)));
+        BitstreamFramer framer = new BitstreamFramer(messages::add, 0);
+        Arrays.stream(levels).forEach(level -> framer.receive(Slot.toDibit(level)));
         List<OpenSkyMessage> slots = slots(messages);
         assertEquals(5, slots.size());
         assertEquals(5, messages.size(), "No sync loss");
@@ -262,12 +262,12 @@ class OpenSkyDecoderTest
     {
         for(int level = 0; level < 4; level++)
         {
-            assertEquals(level, OpenSkySlot.toLevel(OpenSkySlot.toDibit(level)));
+            assertEquals(level, Slot.toLevel(Slot.toDibit(level)));
         }
 
         //Frequency order matches the other 4-level FSK protocols
-        assertEquals(Dibit.D11_MINUS_3, OpenSkySlot.toDibit(0));
-        assertEquals(Dibit.D01_PLUS_3, OpenSkySlot.toDibit(3));
+        assertEquals(Dibit.D11_MINUS_3, Slot.toDibit(0));
+        assertEquals(Dibit.D01_PLUS_3, Slot.toDibit(3));
     }
 
     private static List<OpenSkyMessage> slots(List<IMessage> messages)
@@ -278,7 +278,7 @@ class OpenSkyDecoderTest
     private static List<IMessage> replay(List<ByteBuffer> buffers)
     {
         List<IMessage> messages = new ArrayList<>();
-        OpenSkyBitstreamFramer framer = new OpenSkyBitstreamFramer(messages::add, 0);
+        BitstreamFramer framer = new BitstreamFramer(messages::add, 0);
 
         for(ByteBuffer buffer : buffers)
         {

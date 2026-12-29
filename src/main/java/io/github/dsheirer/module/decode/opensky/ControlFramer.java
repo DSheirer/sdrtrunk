@@ -8,7 +8,7 @@ import java.util.List;
  * A packet can contain a partial frame, idle flags or several frames. No separate FCS
  * has been established. Only frames with a valid link address and control field are reported.
  */
-public final class OpenSkyControlFramer
+public final class ControlFramer
 {
     // Two octets, the shortest link frame, and the closing flag
     private static final int MINIMUM_BITS = 24;
@@ -24,13 +24,13 @@ public final class OpenSkyControlFramer
     }
 
     /** Indicates that the packet is part of the data link stream. */
-    static boolean isLinkPacket(OpenSkyPacketCode.Result packet)
+    static boolean isLinkPacket(PacketCode.Result packet)
     {
         return packet != null && packet.informationBits() == 268 && (packet.packed()[0] & 0xF0) == 0xA0;
     }
 
     /** Feed every packet in order. Invalid or missing packets break continuity. */
-    public List<OpenSkyLinkFrame> receive(OpenSkyPacketCode.Result packet)
+    public List<LinkFrame> receive(PacketCode.Result packet)
     {
         if(packet == null || !packet.valid())
         {
@@ -42,7 +42,7 @@ public final class OpenSkyControlFramer
             return List.of();
         }
 
-        List<OpenSkyLinkFrame> frames = new ArrayList<>();
+        List<LinkFrame> frames = new ArrayList<>();
         for(byte octet: OpenSkyScrambler.unmask(packet.packed(), OpenSkyScrambler.MAIN_OCTETS))
         {
             for(int bit = 0; bit < 8; bit++)
@@ -53,7 +53,7 @@ public final class OpenSkyControlFramer
         return List.copyOf(frames);
     }
 
-    void receiveBit(int bit, List<OpenSkyLinkFrame> frames)
+    void receiveBit(int bit, List<LinkFrame> frames)
     {
         mWindow = ((mWindow << 1) | bit) & 0xFF;
         if(mCount == mBits.length)
@@ -68,7 +68,7 @@ public final class OpenSkyControlFramer
         {
             if(mCount >= MINIMUM_BITS)
             {
-                OpenSkyLinkFrame frame = decode(mCount - 8);
+                LinkFrame frame = decode(mCount - 8);
                 if(frame != null)
                 {
                     frames.add(frame);
@@ -78,7 +78,7 @@ public final class OpenSkyControlFramer
         }
     }
 
-    private OpenSkyLinkFrame decode(int length)
+    private LinkFrame decode(int length)
     {
         byte[] data = new byte[(length + 7) / 8];
         int ones = 0;
@@ -106,6 +106,6 @@ public final class OpenSkyControlFramer
             size++;
         }
         return ones == 5 || size % 8 != 0 ? null :
-            OpenSkyLinkFrame.parse(java.util.Arrays.copyOf(data, size / 8));
+            LinkFrame.parse(java.util.Arrays.copyOf(data, size / 8));
     }
 }

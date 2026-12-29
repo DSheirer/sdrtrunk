@@ -23,7 +23,7 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 /**
  * Message that isn't recognized
  */
-public class UnknownLinkMessage extends OpenSkyLinkMessage
+public class UnknownLinkMessage extends LinkMessage
 {
     UnknownLinkMessage(CorrectedBinaryMessage message)
     {

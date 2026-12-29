@@ -36,18 +36,18 @@ public class OpenSkyFramer
 {
     private static final int SPS = SAMPLES_PER_SYMBOL;
     /** Samples in a slot. */
-    static final int LENGTH = OpenSkySlot.LENGTH * SPS;
+    static final int LENGTH = Slot.LENGTH * SPS;
     /**
      * Symbols, from the start of the slot, over which the levels are measured at a sync: the first 35-symbol block.
      * Syncs are searched this much after the sync span, so that the whole level span has arrived.
      */
     private static final int LEVEL_SPAN = 35;
-    private static final int DELAY = (LEVEL_SPAN - OpenSkySlot.SYNC_SPAN) * SPS;
+    private static final int DELAY = (LEVEL_SPAN - Slot.SYNC_SPAN) * SPS;
     private static final int LAG = (LEVEL_SPAN + 3) * SPS;
     /** Weight of each sync in the average of the pull of neighbouring symbols */
     private static final double PULL_AVERAGING = 0.1;
     /** Sync span samples, from the first to the last sync symbol. */
-    private static final int SPAN = (OpenSkySlot.SYNC_SPAN - 1) * SPS;
+    private static final int SPAN = (Slot.SYNC_SPAN - 1) * SPS;
     /** Correlation and mismatched symbols for a sync anywhere. */
     private static final double SYNC_CORRELATION = 0.85;
     private static final int SYNC_ERRORS = 1;
@@ -64,18 +64,18 @@ public class OpenSkyFramer
         double sum = 0;
         double squares = 0;
 
-        for(int level : OpenSkySlot.SYNC_LEVELS)
+        for(int level : Slot.SYNC_LEVELS)
         {
             sum += value(level);
             squares += value(level) * value(level);
         }
 
         TEMPLATE_SUM = sum;
-        TEMPLATE_VARIANCE = squares - sum * sum / OpenSkySlot.SYNC_LEVELS.length;
+        TEMPLATE_VARIANCE = squares - sum * sum / Slot.SYNC_LEVELS.length;
     }
 
     private final double[] mBuffer = new double[LENGTH];
-    private final OpenSkySlotAssembler mAssembler;
+    private final SlotAssembler mAssembler;
     private final SyncListener mSyncListener;
     private final SymbolListener mSymbolListener;
     private long mPosition;
@@ -100,7 +100,7 @@ public class OpenSkyFramer
      */
     public OpenSkyFramer(Listener<IMessage> messages, SyncListener syncListener, SymbolListener symbolListener)
     {
-        mAssembler = new OpenSkySlotAssembler(messages);
+        mAssembler = new SlotAssembler(messages);
         mSyncListener = syncListener;
         mSymbolListener = symbolListener;
     }
@@ -184,14 +184,14 @@ public class OpenSkyFramer
         double sum = 0;
         double squares = 0;
         double products = 0;
-        int count = OpenSkySlot.SYNC_POSITIONS.length;
+        int count = Slot.SYNC_POSITIONS.length;
 
         for(int x = 0; x < count; x++)
         {
-            double sample = mBuffer[(int)((start + (long)OpenSkySlot.SYNC_POSITIONS[x] * SPS) % LENGTH)];
+            double sample = mBuffer[(int)((start + (long)Slot.SYNC_POSITIONS[x] * SPS) % LENGTH)];
             sum += sample;
             squares += sample * sample;
-            products += sample * value(OpenSkySlot.SYNC_LEVELS[x]);
+            products += sample * value(Slot.SYNC_LEVELS[x]);
         }
 
         double covariance = products - TEMPLATE_SUM * sum / count;
@@ -264,9 +264,9 @@ public class OpenSkyFramer
         {
             samples[x] = mBuffer[(int)((start + (long)x * SPS) % LENGTH)];
 
-            if(fixed < OpenSkySlot.SYNC_POSITIONS.length && OpenSkySlot.SYNC_POSITIONS[fixed] == x)
+            if(fixed < Slot.SYNC_POSITIONS.length && Slot.SYNC_POSITIONS[fixed] == x)
             {
-                symbols[x] = value(OpenSkySlot.SYNC_LEVELS[fixed++]);
+                symbols[x] = value(Slot.SYNC_LEVELS[fixed++]);
                 reliable[x] = true;
             }
             else
@@ -399,11 +399,11 @@ public class OpenSkyFramer
     {
         int errors = 0;
 
-        for(int x = 0; x < OpenSkySlot.SYNC_POSITIONS.length; x++)
+        for(int x = 0; x < Slot.SYNC_POSITIONS.length; x++)
         {
-            double sample = mBuffer[(int)((start + (long)OpenSkySlot.SYNC_POSITIONS[x] * SPS) % LENGTH)];
+            double sample = mBuffer[(int)((start + (long)Slot.SYNC_POSITIONS[x] * SPS) % LENGTH)];
 
-            if(level((sample - offset) / gain) != OpenSkySlot.SYNC_LEVELS[x])
+            if(level((sample - offset) / gain) != Slot.SYNC_LEVELS[x])
             {
                 errors++;
             }
