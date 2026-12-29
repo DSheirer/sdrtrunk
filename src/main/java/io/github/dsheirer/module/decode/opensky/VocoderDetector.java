@@ -20,13 +20,14 @@ package io.github.dsheirer.module.decode.opensky;
 
 /**
  * Detects which vocoder a call uses.  Calls use AMBE+2 at 2400 bps, or an older vocoder that isn't identified, mostly in
- * recordings from 2020 and 2024.  Nothing in the call header is known to indicate the vocoder.
+ * recordings from 2020 and 2024.
  *
- * The bits for the pitch, voicing and gain change slowly from one voice frame to the next, and they have different
+ * The slot header indicates the vocoder of the active call, which is used when it's the header of this call.  Without
+ * one, the vocoder is detected from the voice frames.  The bits for the pitch, voicing and gain change slowly from one voice frame to the next, and they have different
  * positions in the two frames.  The score is the number of unchanged bits in the positions of the older vocoder, minus
  * those in the positions of AMBE+2.  With three packets it separated all 296 calls of sufficient length in the recordings.
  */
-class OpenSkyVocoderDetector
+class VocoderDetector
 {
     enum Vocoder
     {
@@ -40,6 +41,8 @@ class OpenSkyVocoderDetector
     private long mPrevious;
     private int mComparisons;
     private int mScore;
+    /** Vocoder from the slot header, or unknown */
+    private Vocoder mIndicated = Vocoder.UNKNOWN;
 
     private static long mask(int... bits)
     {
@@ -47,16 +50,25 @@ class OpenSkyVocoderDetector
 
         for(int bit : bits)
         {
-            mask |= 1L << (OpenSkyVoicePacket.FRAME_BITS - 1 - bit);
+            mask |= 1L << (VoicePacket.FRAME_BITS - 1 - bit);
         }
 
         return mask;
     }
 
-    /** Adds the call's next voice packet. */
-    void add(OpenSkyVoicePacket packet)
+    /**
+     * Adds the call's next voice packet.
+     * @param packet to add
+     * @param header of the slot with the packet, which can be for another call, or null
+     */
+    void add(VoicePacket packet, Header header)
     {
-        for(int x = 0; x < OpenSkyVoicePacket.FRAMES; x++)
+        if(header != null && header.isForCall(packet.getCallNumber()))
+        {
+            mIndicated = header.isAmbePlus2() ? Vocoder.AMBE_PLUS_2 : Vocoder.OLDER;
+        }
+
+        for(int x = 0; x < VoicePacket.FRAMES; x++)
         {
             add(packet.getFrameBits(x));
         }
@@ -79,12 +91,17 @@ class OpenSkyVocoderDetector
     /** Vocoder of the call, or unknown before there is enough speech. */
     Vocoder getVocoder()
     {
-        return mComparisons < MINIMUM_COMPARISONS ? Vocoder.UNKNOWN : getLikely();
+        return mIndicated == Vocoder.UNKNOWN && mComparisons < MINIMUM_COMPARISONS ? Vocoder.UNKNOWN : getLikely();
     }
 
     /** Most likely vocoder from the speech so far, for a call that ended before getVocoder() decided. */
     Vocoder getLikely()
     {
+        if(mIndicated != Vocoder.UNKNOWN)
+        {
+            return mIndicated;
+        }
+
         return mComparisons == 0 ? Vocoder.UNKNOWN : mScore > 0 ? Vocoder.OLDER : Vocoder.AMBE_PLUS_2;
     }
 
@@ -93,5 +110,6 @@ class OpenSkyVocoderDetector
         mPrevious = 0;
         mComparisons = 0;
         mScore = 0;
+        mIndicated = Vocoder.UNKNOWN;
     }
 }

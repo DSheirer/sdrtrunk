@@ -28,14 +28,14 @@ import io.github.dsheirer.sample.Listener;
  * starts without a sync, for a limited number of slots, so that a missed sync doesn't lose a slot.  A sync always
  * starts a new slot.  Symbols that aren't part of a slot are reported with a sync loss message.
  */
-class OpenSkySlotAssembler
+class SlotAssembler
 {
     /** Slots that can start without a sync, before the assembler waits for a sync. */
     static final int PREDICTED_SLOTS = 3;
     private final Listener<IMessage> mMessages;
-    private final int[] mLevels = new int[OpenSkySlot.LENGTH];
+    private final int[] mLevels = new int[Slot.LENGTH];
     private OpenSkyMessage mPrevious;
-    private final OpenSkyControlFramer mControl = new OpenSkyControlFramer();
+    private final ControlFramer mControl = new ControlFramer();
     private int mCount;
     private int mTimeslot;
     private int mSyncErrors;
@@ -47,7 +47,7 @@ class OpenSkySlotAssembler
      * Constructs an instance
      * @param messages listener for slot and sync loss messages
      */
-    OpenSkySlotAssembler(Listener<IMessage> messages)
+    SlotAssembler(Listener<IMessage> messages)
     {
         mMessages = messages;
     }
@@ -114,12 +114,12 @@ class OpenSkySlotAssembler
 
         mLevels[mCount++] = level;
 
-        if(mCount == OpenSkySlot.LENGTH)
+        if(mCount == Slot.LENGTH)
         {
-            int errors = mPredicted == 0 ? mSyncErrors : OpenSkySlot.countSyncErrors(mLevels, 0);
+            int errors = mPredicted == 0 ? mSyncErrors : Slot.countSyncErrors(mLevels, 0);
             //Four timeslots, in slot order.  The first after a loss of sync is arbitrary, except for the slot type.
             mTimeslot = mPrevious != null ? (mTimeslot + 1) % OpenSkyMessage.TIMESLOTS :
-                mLevels[OpenSkySlot.TYPE] == 3 ? 1 : 0;
+                mLevels[Slot.TYPE] == 3 ? 1 : 0;
             mPrevious = new OpenSkyMessage(timestamp, mLevels, errors, mPredicted > 0, mPrevious, mControl, mTimeslot);
             mMessages.receive(mPrevious);
             mCount = 0;

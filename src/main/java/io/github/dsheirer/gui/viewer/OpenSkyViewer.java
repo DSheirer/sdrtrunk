@@ -22,7 +22,7 @@ package io.github.dsheirer.gui.viewer;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.Decoder;
-import io.github.dsheirer.module.decode.opensky.OpenSkyBitstreamFramer;
+import io.github.dsheirer.module.decode.opensky.BitstreamFramer;
 import io.github.dsheirer.module.decode.opensky.OpenSkyDecoder;
 import io.github.dsheirer.module.decode.opensky.OpenSkyDecoderState;
 import io.github.dsheirer.sample.Broadcaster;
@@ -58,7 +58,7 @@ public class OpenSkyViewer extends RecordingViewer
     static class Processor extends RecordingProcessor
     {
         private final List<OpenSkyDecoderState> mDecoderStates = new ArrayList<>();
-        private final OpenSkyBitstreamFramer mFramer;
+        private final BitstreamFramer mFramer;
 
         /**
          * Constructs an instance
@@ -80,7 +80,7 @@ public class OpenSkyViewer extends RecordingViewer
                 mDecoderStates.add(decoderState);
             }
 
-            mFramer = new OpenSkyBitstreamFramer(this::receive, getStartTimestamp());
+            mFramer = new BitstreamFramer(this::receive, getStartTimestamp());
         }
 
         @Override

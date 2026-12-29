@@ -23,7 +23,7 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 /**
  * Removes a unit's temporary equipment identifier (TEI).  Sent after the unit doesn't answer several DISC frames.
  */
-public class TeiRemoval extends OpenSkyLinkMessage
+public class TeiRemoval extends LinkMessage
 {
     static final int OPCODE = 0x0F06;
     private static final int TEI_OCTET = 2;

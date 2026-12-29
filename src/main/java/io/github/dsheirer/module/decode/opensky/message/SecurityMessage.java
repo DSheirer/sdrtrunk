@@ -25,7 +25,7 @@ import io.github.dsheirer.bits.IntField;
  * Segment of the message that the network sends when a unit's data link starts.  CDPD exchanges encryption keys at this
  * point, so this is probably the key exchange.  On DART the content is zeros, which suggests that the data isn't encrypted.
  */
-public class SecurityMessage extends OpenSkyLinkMessage
+public class SecurityMessage extends LinkMessage
 {
     static final int PROTOCOL_ID = 1;
     private static final int MORE_SEGMENTS = 0;

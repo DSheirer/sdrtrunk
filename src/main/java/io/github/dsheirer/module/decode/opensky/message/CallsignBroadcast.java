@@ -26,11 +26,12 @@ import io.github.dsheirer.map.GeoPosition;
 /**
  * FCC callsign and location of the site.  Sites send it only every several minutes.
  */
-public class CallsignBroadcast extends OpenSkyBroadcast
+public class CallsignBroadcast extends Broadcast
 {
     static final int OPCODE = 0x21;
     private static final FragmentedIntField LATITUDE = littleEndian32(16);
     private static final FragmentedIntField LONGITUDE = littleEndian32(48);
+    private static final IntField CHANNEL_TYPE = IntField.length8(80);
     private static final FragmentedIntField CHANNEL_NUMBER = littleEndian16(88);
     //Includes the zero that ends the callsign
     private static final IntField CALLSIGN_LENGTH = IntField.length8(120);
@@ -80,7 +81,8 @@ public class CallsignBroadcast extends OpenSkyBroadcast
     @Override
     public String toString()
     {
-        return "CALLSIGN " + getCallsign() + " CHANNEL " + getChannel() +
+        return "CALLSIGN " + getCallsign() + " CHANNEL " +
+            ChannelPlan.format(ChannelPlan.getBand(getMessage().getInt(CHANNEL_TYPE)), getChannel()) +
             (getLocation().isEmpty() ? "" : " LOCATION " + getLocation());
     }
 }

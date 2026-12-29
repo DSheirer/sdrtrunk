@@ -40,23 +40,23 @@ public class OpenSkyTestSignal
     public static int[] slots(int slots, long seed)
     {
         Random random = new Random(seed);
-        int[] levels = new int[slots * OpenSkySlot.LENGTH];
+        int[] levels = new int[slots * Slot.LENGTH];
 
         for(int slot = 0; slot < slots; slot++)
         {
-            int start = slot * OpenSkySlot.LENGTH;
+            int start = slot * Slot.LENGTH;
 
-            for(int x = 0; x < OpenSkySlot.LENGTH; x++)
+            for(int x = 0; x < Slot.LENGTH; x++)
             {
                 levels[start + x] = random.nextInt(4);
             }
 
-            for(int x = 0; x < OpenSkySlot.SYNC_POSITIONS.length; x++)
+            for(int x = 0; x < Slot.SYNC_POSITIONS.length; x++)
             {
-                levels[start + OpenSkySlot.SYNC_POSITIONS[x]] = OpenSkySlot.SYNC_LEVELS[x];
+                levels[start + Slot.SYNC_POSITIONS[x]] = Slot.SYNC_LEVELS[x];
             }
 
-            levels[start + OpenSkySlot.TYPE] = slot % 2 == 0 ? 0 : 3;
+            levels[start + Slot.TYPE] = slot % 2 == 0 ? 0 : 3;
         }
 
         return levels;
@@ -149,7 +149,7 @@ public class OpenSkyTestSignal
 
         for(int x = 0; x < bytes.length * 4; x++)
         {
-            bytes[x / 4] |= (byte)(OpenSkySlot.toDibit(levels[x]).getValue() << (6 - 2 * (x % 4)));
+            bytes[x / 4] |= (byte)(Slot.toDibit(levels[x]).getValue() << (6 - 2 * (x % 4)));
         }
 
         return bytes;
@@ -163,7 +163,7 @@ public class OpenSkyTestSignal
      */
     public static String hex(int[] levels, int start)
     {
-        int[] slot = new int[OpenSkySlot.LENGTH];
+        int[] slot = new int[Slot.LENGTH];
         System.arraycopy(levels, start, slot, 0, slot.length);
         return new OpenSkyMessage(0, slot, 0, false).getHex();
     }

@@ -39,7 +39,7 @@ import java.util.List;
  * @param unitId ten digits
  * @param alias of the unit, or an empty string
  */
-public record OpenSkyCallHeader(int group, String unitId, String alias)
+public record CallHeader(int group, String unitId, String alias)
 {
     private static final int PREFIX = 0xE0;
     private static final int LENGTH = 16;
@@ -54,7 +54,7 @@ public record OpenSkyCallHeader(int group, String unitId, String alias)
      * @param packet to parse, or null
      * @return call header, or null if the packet isn't one
      */
-    static OpenSkyCallHeader parse(OpenSkyPacketCode.Result packet)
+    static CallHeader parse(PacketCode.Result packet)
     {
         if(packet == null || !packet.valid() || (packet.packed()[0] & 0xF0) != PREFIX || packet.isAlternate())
         {
@@ -83,7 +83,7 @@ public record OpenSkyCallHeader(int group, String unitId, String alias)
             unit.append(high).append(low);
         }
 
-        return new OpenSkyCallHeader((data[0] & 0xFF) << 8 | (data[1] & 0xFF), unit.toString(), alias(data));
+        return new CallHeader((data[0] & 0xFF) << 8 | (data[1] & 0xFF), unit.toString(), alias(data));
     }
 
     private static String alias(byte[] data)

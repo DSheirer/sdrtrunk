@@ -28,14 +28,14 @@ import io.github.dsheirer.sample.Listener;
  * The recorded symbols are delayed by a sync span, so that a sync is found before its first symbol goes to the slot
  * assembler.
  */
-public class OpenSkyBitstreamFramer
+public class BitstreamFramer
 {
-    private static final int SPAN = OpenSkySlot.SYNC_SPAN;
+    private static final int SPAN = Slot.SYNC_SPAN;
     /** Mismatched sync symbols for a sync anywhere.  Random symbols have 37 matches in 4^12 positions. */
     private static final int MAX_ERRORS = 1;
     /** Mismatched sync symbols for a sync where the previous slot ends.  Random symbols average 9. */
     private static final int MAX_PREDICTED_ERRORS = 3;
-    private final OpenSkySlotAssembler mAssembler;
+    private final SlotAssembler mAssembler;
     private final long mStartTimestamp;
     private final int[] mHistory = new int[2 * SPAN];
     private long mPosition;
@@ -46,9 +46,9 @@ public class OpenSkyBitstreamFramer
      * @param messages listener
      * @param startTimestamp of the recording
      */
-    public OpenSkyBitstreamFramer(Listener<IMessage> messages, long startTimestamp)
+    public BitstreamFramer(Listener<IMessage> messages, long startTimestamp)
     {
-        mAssembler = new OpenSkySlotAssembler(messages);
+        mAssembler = new SlotAssembler(messages);
         mStartTimestamp = startTimestamp;
     }
 
@@ -57,7 +57,7 @@ public class OpenSkyBitstreamFramer
     {
         //Keep the last sync span of symbols twice, so that the span is always contiguous
         int index = (int)(mPosition % SPAN);
-        int level = OpenSkySlot.toLevel(dibit);
+        int level = Slot.toLevel(dibit);
         mHistory[index] = level;
         mHistory[index + SPAN] = level;
         mPosition++;
@@ -69,7 +69,7 @@ public class OpenSkyBitstreamFramer
 
         //The oldest symbol in the history is the first symbol of the span
         long start = mPosition - SPAN;
-        int errors = OpenSkySlot.countSyncErrors(mHistory, (int)(mPosition % SPAN));
+        int errors = Slot.countSyncErrors(mHistory, (int)(mPosition % SPAN));
         boolean predicted = mAssembler.isActive() && mAssembler.getCount() == 0;
 
         if(start - mLastStart >= SPAN && (errors <= MAX_ERRORS || (predicted && errors <= MAX_PREDICTED_ERRORS)))

@@ -24,25 +24,31 @@ import io.github.dsheirer.bits.IntField;
 /**
  * OpenSky slot header, decoded from slot symbols 5 to 74: the first two 35-symbol blocks of the slot.
  *
- * The header is one systematic linear block code, observed on DART recordings from 2020, 2024 and 2025 (March and October).  Data is in
- * symbols 5 to 32, which include the slot type (symbol 5) and the fixed sync symbols, and parity fills symbols 33 to
- * 74.  The data bits that change in the recordings are:
+ * The header is one systematic code word.  Data is in symbols 6 to 32, which include the fixed sync symbols, and parity
+ * fills symbols 33 to 74 and 77 to 78.  Each level is Gray mapped, low bit first, and each group of three symbols is a
+ * 6-bit unit of the code, least significant bit first.  The fields, as observed on the DART and Centerpoint Energy
+ * systems, with l and h for the low and high Gray bits of a symbol:
  * <pre>
- *   symbols 5, 40, 41  slot type: A = -3, -3, +3 and B = +3, +3, -3.  The type changes only these three symbols, so
- *                      it is outside the parity.
+ *   symbols 5, 40, 41  slot type: A = -3, -3, +3 and B = +3, +3, -3.  The type is outside of the code.
  *   symbol 11          slot format: -1 for the main format, -3 for the alternate format (about 1 slot in 9)
- *   symbols 30-31      superframe slot counter, 1 to 15 (see getSuperframeSlot)
- *   17 other bits      shown as getHeaderValue.  They include a call number and the call's group, see getCallNumber.
- *                      Without a call, they have a value that depends on the site.  In October 2025 about half the idle
- *                      slots on every channel have a second value that is the same at all sites.
+ *   14l                vocoder of the active call: 1 for AMBE+2 and 0 for the older vocoder
+ *   15l                unknown.  Set during some calls, on a channel that doesn't carry the call.
+ *   15h                unknown.  Set in half of the DART idle slots in October 2025.
+ *   16-23              group of the active call, 16 bits.  Without a call: 1024 plus a number that identifies the site.
+ *   24h, 25, 26        index of the channel that carries the active call, or 31 without a call
+ *   28h, 29, 24l       number of the active call, or 0 without a call
+ *   30-31              superframe slot counter, 1 to 15 (see getSuperframeSlot)
+ *   32                 index of the channel that sends the header
  * </pre>
- * The other data bits never change in the recordings.  The code is learned from them: a reference codeword plus the
- * change that each changing bit makes.  The decoder reads the data bits from the received symbols, then tries every
- * correction of up to 3 data symbols, to any level, for each slot type, and picks the codeword nearest to the received
- * symbols.  A slot
- * whose unchanging data bits differ, for example from another system, won't match and decodes as invalid.
+ * Every channel of a site announces the site's active calls, so a header can be for a call on another channel.
+ *
+ * The header is decoded with the Reed-Solomon code, for any content.  When that fails, it's decoded with a codebook that
+ * was learned from DART recordings, which corrects more errors: a reference codeword plus the change that each changing
+ * bit makes.  The decoder reads the data bits from the received symbols, then tries every correction of up to 3 data
+ * symbols, to any level, for each slot type, and picks the codeword nearest to the received symbols.  Headers with other
+ * content, such as the groups above 8191, aren't in the codebook.
  */
-public final class OpenSkyHeader
+public final class Header
 {
     /** First slot symbol of the header */
     public static final int START = 5;
@@ -51,7 +57,7 @@ public final class OpenSkyHeader
     /** Smallest number of symbols that differ between two codewords of the same slot type */
     public static final int MINIMUM_SPACING = 23;
     /**
-     * Largest distance, in frequency-level steps summed over the header symbols, accepted as a header.  Two codewords of
+     * Largest distance, in frequency-level steps summed over the header symbols, accepted by the codebook.  Two codewords of
      * the same slot type differ by at least MINIMUM_SPACING steps, so up to this many are corrected unambiguously.
      */
     public static final int MAX_DISTANCE = (MINIMUM_SPACING - 1) / 2;
@@ -60,25 +66,24 @@ public final class OpenSkyHeader
     /** Counter digit of each level: levels -3, -1, +3, +1 count 0, 1, 2, 3. */
     private static final int[] COUNTER_DIGIT = {0, 1, 3, 2};
     private static final int TYPE = 5;
+    /** First of the two marker symbols that also have the slot type */
+    private static final int MARKER = 40;
     private static final int FORMAT = 11;
+    private static final int VOCODER = 14;
     private static final int COUNTER_HIGH = 31;
     private static final int COUNTER_LOW = 30;
     /**
-     * Header bits of the header value, as {symbol, bit} with bit 1 = high bit of the level (0 to 3) and bit 0 = low
-     * bit, from the most significant bit of the value.
+     * Header bits of the call number, call channel, group and own channel, most significant first, as 2 x symbol + 0 for
+     * the low Gray bit or 1 for the high Gray bit
      */
-    private static final int[][] VALUE_BITS = {{32, 1}, {29, 0}, {29, 1}, {28, 0}, {26, 1}, {25, 0}, {24, 1}, {24, 0},
-        {23, 1}, {23, 0}, {22, 1}, {22, 0}, {21, 1}, {21, 0}, {18, 0}, {15, 0}, {14, 0}};
-
-    /**
-     * Header bits of the call number and group, most significant first, as 2 x symbol + 0 for the low Gray bit or 1 for
-     * the high Gray bit
-     */
-    private static final int[] CALL_BITS = {48, 59, 58, 57, 32, 41, 40, 39, 38, 37, 36, 47, 46, 45, 44, 43, 42};
+    private static final int[] FIELD_BITS = {48, 59, 58, 57, 53, 52, 51, 50, 49, 35, 34, 33, 32, 41, 40, 39, 38, 37, 36, 47,
+        46, 45, 44, 43, 42, 65, 64};
     /** Mask of each of the bits */
-    private static final int[] CALL_MASK = {0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1};
+    private static final int[] FIELD_MASK = {0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1};
     private static final IntField CALL_NUMBER = IntField.length4(0);
-    private static final IntField CALL_GROUP = IntField.range(4, 16);
+    private static final IntField CALL_CHANNEL = IntField.range(4, 8);
+    private static final IntField CALL_GROUP = IntField.range(9, 24);
+    private static final IntField CHANNEL = IntField.range(25, 26);
 
     /** Type B codeword with every changing data bit at its most common value */
     private static final int[] REFERENCE = levels("3022031230002321213032223130310311030111312320100301021000023030300020");
@@ -124,11 +129,14 @@ public final class OpenSkyHeader
 
     private final int[] mCodeword;
     private final int mDistance;
+    private final boolean mValid;
+    private CorrectedBinaryMessage mFields;
 
-    private OpenSkyHeader(int[] codeword, int distance)
+    private Header(int[] codeword, int distance, boolean valid)
     {
         mCodeword = codeword;
         mDistance = distance;
+        mValid = valid;
     }
 
     /**
@@ -136,7 +144,33 @@ public final class OpenSkyHeader
      * @param levels of the 280 slot symbols, 0 to 3
      * @return nearest header, valid or not
      */
-    public static OpenSkyHeader decode(int[] levels)
+    public static Header decode(int[] levels)
+    {
+        PacketCode.Header corrected = PacketCode.decodeHeader(levels);
+        return corrected.valid() ? create(levels, corrected.levels()) : decodeCodebook(levels);
+    }
+
+    /**
+     * Creates a header from the corrected code word, which doesn't include the three slot type symbols.
+     * @param levels received
+     * @param corrected levels of symbols 6 to 39, 42 to 74, and 77 to 78
+     */
+    private static Header create(int[] levels, int[] corrected)
+    {
+        int[] codeword = new int[LENGTH];
+        System.arraycopy(corrected, 0, codeword, TYPE + 1 - START, MARKER - TYPE - 1);
+        System.arraycopy(corrected, MARKER - TYPE - 1, codeword, MARKER + 2 - START, START + LENGTH - MARKER - 2);
+        //The distance to type A, of 9, is more than half for type B
+        int distance = levels[TYPE] + levels[MARKER] + 3 - levels[MARKER + 1];
+        int type = 2 * distance > 9 ? 3 : 0;
+        codeword[TYPE - START] = type;
+        codeword[MARKER - START] = type;
+        codeword[MARKER + 1 - START] = 3 - type;
+        return new Header(codeword, distance(levels, codeword, new int[0], Integer.MAX_VALUE), true);
+    }
+
+    /** Decodes the header with the codebook. */
+    private static Header decodeCodebook(int[] levels)
     {
         int[] best = null;
         int bestDistance = Integer.MAX_VALUE;
@@ -178,13 +212,13 @@ public final class OpenSkyHeader
             }
         }
 
-        return new OpenSkyHeader(best, bestDistance);
+        return new Header(best, bestDistance, bestDistance <= MAX_DISTANCE);
     }
 
-    /** Indicates the slot header matches a header codeword within MAX_DISTANCE. */
+    /** Indicates the header was decoded. */
     public boolean isValid()
     {
-        return mDistance <= MAX_DISTANCE;
+        return mValid;
     }
 
     /** Distance, in frequency-level steps, from the received header to the decoded codeword: 0 if no errors. */
@@ -219,58 +253,85 @@ public final class OpenSkyHeader
         return 4 * COUNTER_DIGIT[getLevel(COUNTER_HIGH)] + COUNTER_DIGIT[getLevel(COUNTER_LOW)];
     }
 
-    /**
-     * Header data bits from symbols 14 to 31, with the field mask removed and the most significant bit first.  Each
-     * level is Gray mapped, low bit first, and each group of three symbols is a 6-bit unit of the header code, least
-     * significant bit first.  Only the bits of the call number and group have known mask values.
-     */
-    private CorrectedBinaryMessage getCallFields()
+    /** Call number, call channel, group and own channel, with the field mask removed. */
+    private CorrectedBinaryMessage getFields()
     {
-        CorrectedBinaryMessage message = new CorrectedBinaryMessage(CALL_BITS.length);
-
-        for(int x = 0; x < CALL_BITS.length; x++)
+        if(mFields == null)
         {
-            int level = getLevel(CALL_BITS[x] / 2);
-            int bit = CALL_BITS[x] % 2 == 0 ? (level ^ level >>> 1) & 1 : level >>> 1;
+            CorrectedBinaryMessage fields = new CorrectedBinaryMessage(FIELD_BITS.length);
 
-            if((bit ^ CALL_MASK[x]) == 1)
+            for(int x = 0; x < FIELD_BITS.length; x++)
             {
-                message.set(x);
+                int level = getLevel(FIELD_BITS[x] / 2);
+                int bit = FIELD_BITS[x] % 2 == 0 ? (level ^ level >>> 1) & 1 : level >>> 1;
+
+                if((bit ^ FIELD_MASK[x]) == 1)
+                {
+                    fields.set(x);
+                }
             }
+
+            mFields = fields;
         }
 
-        return message;
+        return mFields;
     }
 
     /**
-     * Number of the call that is active in this timeslot or in the other timeslot with the same slot type.
+     * Number of an active call at the site.  The call can be in this timeslot, in the other timeslot with the same slot
+     * type, or on another channel (see getCallChannel).
      * @return 1 to 15, the same number as in the call's voice packets, or 0 without a call
      */
     public int getCallNumber()
     {
-        return getCallFields().getInt(CALL_NUMBER);
+        return getFields().getInt(CALL_NUMBER);
     }
 
     /**
-     * Group of the active call.  Only meaningful when there is a call number.  The bits for values above 4095 are
-     * inferred from two groups, 4201 and 4202.
+     * Indicates that the header is for a call on the channel that sends it.  Calls on two of a site's channels can have the
+     * same number at the same time.
+     * @param callNumber of the call, from its voice packets
+     */
+    public boolean isForCall(int callNumber)
+    {
+        return isValid() && callNumber > 0 && getCallNumber() == callNumber && getCallChannel() == getChannel();
+    }
+
+    /**
+     * Indicates that the active call uses the AMBE+2 vocoder, instead of the older vocoder.  Only meaningful when there is
+     * a call number.
+     */
+    public boolean isAmbePlus2()
+    {
+        int level = getLevel(VOCODER);
+        return ((level ^ level >>> 1) & 1) == 1;
+    }
+
+    /**
+     * Index at the site, from 1, of the channel that carries the active call, as in the site broadcast (see
+     * SiteInformation).  Only meaningful when there is a call number.  Indexes 1 and 2 have been observed.
+     */
+    public int getCallChannel()
+    {
+        return getFields().getInt(CALL_CHANNEL);
+    }
+
+    /**
+     * Group of the active call.  Only meaningful when there is a call number.  This is a talkgroup, or a talkgroup set (see
+     * TalkgroupSetBroadcast).
      */
     public int getGroup()
     {
-        return getCallFields().getInt(CALL_GROUP);
+        return getFields().getInt(CALL_GROUP);
     }
 
-    /** The 17 other changing header bits, including the call number and group. */
-    public int getHeaderValue()
+    /**
+     * Index at the site, from 1, of the channel that sends the header.  A channel occasionally sends a single header with
+     * another channel's index when a call starts, changes or ends.
+     */
+    public int getChannel()
     {
-        int value = 0;
-
-        for(int[] bit : VALUE_BITS)
-        {
-            value = (value << 1) | ((getLevel(bit[0]) >> bit[1]) & 1);
-        }
-
-        return value;
+        return getFields().getInt(CHANNEL);
     }
 
     /**

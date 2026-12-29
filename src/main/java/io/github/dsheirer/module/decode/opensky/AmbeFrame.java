@@ -27,7 +27,7 @@ import jmbe.edac.Golay24;
  * OpenSky sends 48 bits without error correction, since the packet code protects them.  They are the 49 bits of the
  * 2450 bps frame, in the same order, without the final bit.  The first six bits on the air are the end of the frame.
  */
-final class OpenSkyAmbeFrame
+final class AmbeFrame
 {
     private static final int BYTES = 9;
     //Pitch values from here are not voice
@@ -38,7 +38,7 @@ final class OpenSkyAmbeFrame
     private static final int[] C2 = {46, 50, 54, 58, 62, 66, 70, 3, 7, 11, 15};
     private static final int[] C3 = {19, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59, 63, 67, 71};
 
-    private OpenSkyAmbeFrame()
+    private AmbeFrame()
     {
     }
 

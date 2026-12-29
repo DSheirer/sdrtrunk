@@ -20,7 +20,7 @@ package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.message.SyncLossMessage;
 import io.github.dsheirer.module.decode.opensky.OpenSkyMessage;
-import io.github.dsheirer.module.decode.opensky.message.OpenSkyBroadcast;
+import io.github.dsheirer.module.decode.opensky.message.Broadcast;
 import java.io.File;
 import java.util.List;
 import java.util.Map;
@@ -242,7 +242,7 @@ class OpenSkyRecordingTest
 
                 voice += slot.getVoicePacket() != null ? 1 : 0;
                 link += slot.getLinkFrames().size();
-                broadcast += slot.getLinkMessages().stream().filter(OpenSkyBroadcast.class::isInstance).count();
+                broadcast += slot.getLinkMessages().stream().filter(Broadcast.class::isInstance).count();
             }
         }
 

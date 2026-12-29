@@ -41,10 +41,10 @@ public class OpenSkyAudioModule extends AmbeAudioModule
     private static final Logger LOG = LoggerFactory.getLogger(OpenSkyAudioModule.class);
     private static final int SILENCE_SAMPLES = 160;
     private final SquelchStateListener mSquelchStateListener = new SquelchStateListener();
-    private final OpenSkyVocoderDetector mDetector = new OpenSkyVocoderDetector();
-    private final List<OpenSkyVoicePacket> mQueue = new ArrayList<>();
+    private final VocoderDetector mDetector = new VocoderDetector();
+    private final List<VoicePacket> mQueue = new ArrayList<>();
     //Most recent packet while the squelch was closed.  A call without a header is confirmed by its second packet.
-    private OpenSkyVoicePacket mUnconfirmed;
+    private VoicePacket mUnconfirmed;
     private long mUnconfirmedTime;
     private int mCallNumber;
     private boolean mUnsquelched;
@@ -93,7 +93,7 @@ public class OpenSkyAudioModule extends AmbeAudioModule
             mUnconfirmed = null;
         }
 
-        OpenSkyVoicePacket voice = slot.getVoicePacket();
+        VoicePacket voice = slot.getVoicePacket();
 
         if(voice == null || slot.getTimeslot() != getTimeslot())
         {
@@ -102,17 +102,17 @@ public class OpenSkyAudioModule extends AmbeAudioModule
 
         if(mUnsquelched && (mCallNumber == 0 || mCallNumber == voice.getCallNumber()))
         {
-            OpenSkyVoicePacket previous = mUnconfirmed;
+            VoicePacket previous = mUnconfirmed;
             mUnconfirmed = null;
 
             if(mCallNumber == 0 && previous != null && previous.getCallNumber() == voice.getCallNumber() &&
                 slot.getTimestamp() - mUnconfirmedTime <= OpenSkyDecoderState.CALL_TIMEOUT)
             {
-                process(previous);
+                process(previous, null);
             }
 
             mCallNumber = voice.getCallNumber();
-            process(voice);
+            process(voice, slot.getHeader());
         }
         else
         {
@@ -122,9 +122,9 @@ public class OpenSkyAudioModule extends AmbeAudioModule
         }
     }
 
-    private void process(OpenSkyVoicePacket voice)
+    private void process(VoicePacket voice, Header header)
     {
-        mDetector.add(voice);
+        mDetector.add(voice, header);
 
         switch(mDetector.getVocoder())
         {
@@ -139,16 +139,16 @@ public class OpenSkyAudioModule extends AmbeAudioModule
 
     private void playQueue()
     {
-        for(OpenSkyVoicePacket voice : mQueue)
+        for(VoicePacket voice : mQueue)
         {
-            for(int x = 0; x < OpenSkyVoicePacket.FRAMES; x++)
+            for(int x = 0; x < VoicePacket.FRAMES; x++)
             {
                 long frame = voice.getFrameBits(x);
 
                 try
                 {
-                    addAudio(OpenSkyAmbeFrame.isSilence(frame) ? new float[SILENCE_SAMPLES] :
-                        getAudio(OpenSkyAmbeFrame.convert(frame), null));
+                    addAudio(AmbeFrame.isSilence(frame) ? new float[SILENCE_SAMPLES] :
+                        getAudio(AmbeFrame.convert(frame), null));
                     //The packet code corrected any errors
                     addVoiceFrameErrors(0);
                 }
@@ -165,7 +165,7 @@ public class OpenSkyAudioModule extends AmbeAudioModule
     /** Ends the audio of the call, after playing a call that was too short to be certain of the vocoder. */
     private void endCall()
     {
-        if(!mQueue.isEmpty() && mDetector.getLikely() == OpenSkyVocoderDetector.Vocoder.AMBE_PLUS_2)
+        if(!mQueue.isEmpty() && mDetector.getLikely() == VocoderDetector.Vocoder.AMBE_PLUS_2)
         {
             playQueue();
         }

@@ -20,15 +20,15 @@ package io.github.dsheirer.module.decode.opensky;
 
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.Message;
-import io.github.dsheirer.module.decode.opensky.message.OpenSkyLinkMessage;
+import io.github.dsheirer.module.decode.opensky.message.LinkMessage;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * One OpenSky slot, in transmission order.  The message shows the decoded slot header (see OpenSkyHeader), the content
+ * One OpenSky slot, in transmission order.  The message shows the decoded slot header (see Header), the content
  * after the sync in hexadecimal, and the call header, voice packet or link frames of the packet that ends in the slot.
- * See OpenSkySlot for the structure and bit convention.
+ * See Slot for the structure and bit convention.
  */
 public class OpenSkyMessage extends Message
 {
@@ -40,11 +40,11 @@ public class OpenSkyMessage extends Message
     private final int[] mLevels;
     private final int mSyncErrors;
     private final boolean mPredicted;
-    private OpenSkyHeader mHeader;
-    private final OpenSkyPacketCode.Result mPacket;
-    private final OpenSkyCallHeader mCallHeader;
-    private final OpenSkyVoicePacket mVoicePacket;
-    private final List<OpenSkyLinkFrame> mLinkFrames;
+    private Header mHeader;
+    private final PacketCode.Result mPacket;
+    private final CallHeader mCallHeader;
+    private final VoicePacket mVoicePacket;
+    private final List<LinkFrame> mLinkFrames;
     private final int mPacketTimeslot;
 
     /**
@@ -60,13 +60,13 @@ public class OpenSkyMessage extends Message
     }
 
     OpenSkyMessage(long timestamp, int[] levels, int syncErrors, boolean predicted, OpenSkyMessage previous,
-                   OpenSkyControlFramer control, int packetTimeslot)
+                   ControlFramer control, int packetTimeslot)
     {
         super(timestamp);
 
-        if(levels.length != OpenSkySlot.LENGTH)
+        if(levels.length != Slot.LENGTH)
         {
-            throw new IllegalArgumentException("OpenSky slot needs " + OpenSkySlot.LENGTH + " symbols");
+            throw new IllegalArgumentException("OpenSky slot needs " + Slot.LENGTH + " symbols");
         }
 
         mLevels = levels.clone();
@@ -74,32 +74,32 @@ public class OpenSkyMessage extends Message
         mPredicted = predicted;
         mPacketTimeslot = packetTimeslot;
         //The previous message isn't kept, to avoid retaining a chain of messages.
-        mPacket = previous == null ? null : OpenSkyPacketCode.decode(previous.mLevels, mLevels);
-        mCallHeader = OpenSkyCallHeader.parse(mPacket);
-        mVoicePacket = OpenSkyVoicePacket.parse(mPacket);
+        mPacket = previous == null ? null : PacketCode.decode(previous.mLevels, mLevels);
+        mCallHeader = CallHeader.parse(mPacket);
+        mVoicePacket = VoicePacket.parse(mPacket);
         mLinkFrames = control == null ? List.of() : control.receive(mPacket);
     }
 
     /** Messages in the link frames whose closing flag arrived in this slot. */
-    public List<OpenSkyLinkMessage> getLinkMessages()
+    public List<LinkMessage> getLinkMessages()
     {
-        return mLinkFrames.stream().map(OpenSkyLinkFrame::getMessage).filter(Objects::nonNull).toList();
+        return mLinkFrames.stream().map(LinkFrame::getMessage).filter(Objects::nonNull).toList();
     }
 
     /** Link frames, including the site broadcasts, whose closing flag arrived in this slot. */
-    public List<OpenSkyLinkFrame> getLinkFrames()
+    public List<LinkFrame> getLinkFrames()
     {
         return mLinkFrames;
     }
 
     /** Call header in the packet that ends in this slot, or null. */
-    public OpenSkyCallHeader getCallHeader()
+    public CallHeader getCallHeader()
     {
         return mCallHeader;
     }
 
     /** Voice in the packet that ends in this slot, or null. */
-    public OpenSkyVoicePacket getVoicePacket()
+    public VoicePacket getVoicePacket()
     {
         return mVoicePacket;
     }
@@ -130,15 +130,15 @@ public class OpenSkyMessage extends Message
      * Packet ending in this slot. Returns null without a contiguous previous slot.
      * Check valid() and informationBits() before reading the payload. Predicted slots can participate in a packet.
      */
-    public OpenSkyPacketCode.Result decodePacket()
+    public PacketCode.Result decodePacket()
     {
         return mPacket;
     }
 
     /** Checks the shortened header code including symbols 77 and 78 independently of getHeader(). */
-    public OpenSkyPacketCode.Header decodePacketHeader()
+    public PacketCode.Header decodePacketHeader()
     {
-        return OpenSkyPacketCode.decodeHeader(mLevels);
+        return PacketCode.decodeHeader(mLevels);
     }
 
     /**
@@ -147,7 +147,7 @@ public class OpenSkyMessage extends Message
      */
     public char getSlotType()
     {
-        return switch(mLevels[OpenSkySlot.TYPE])
+        return switch(mLevels[Slot.TYPE])
         {
             case 0 -> 'A';
             case 3 -> 'B';
@@ -180,11 +180,11 @@ public class OpenSkyMessage extends Message
     /**
      * Slot header, decoded with error correction on first use.
      */
-    public OpenSkyHeader getHeader()
+    public Header getHeader()
     {
         if(mHeader == null)
         {
-            mHeader = OpenSkyHeader.decode(mLevels);
+            mHeader = Header.decode(mLevels);
         }
 
         return mHeader;
@@ -200,7 +200,7 @@ public class OpenSkyMessage extends Message
         int nibble = 0;
         int count = 0;
 
-        for(int x = CONTENT_START; x < OpenSkySlot.LENGTH; x++)
+        for(int x = CONTENT_START; x < Slot.LENGTH; x++)
         {
             nibble = (nibble << 2) | mLevels[x];
 
@@ -219,7 +219,7 @@ public class OpenSkyMessage extends Message
     public String toString()
     {
         StringBuilder sb = new StringBuilder("OPENSKY SLOT ").append(getSlotType());
-        OpenSkyHeader header = getHeader();
+        Header header = getHeader();
 
         if(header.isValid())
         {
@@ -234,10 +234,6 @@ public class OpenSkyMessage extends Message
         {
             sb.append(" HEADER NOT DECODED");
         }
-        else if(header.getDistance() > 0)
-        {
-            sb.append(" HEADER CORRECTED:").append(header.getDistance());
-        }
 
         if(mPredicted)
         {
@@ -250,7 +246,8 @@ public class OpenSkyMessage extends Message
 
         if(header.isValid() && header.getCallNumber() > 0)
         {
-            sb.append(" ACTIVE CALL:").append(header.getCallNumber()).append(" GROUP:").append(header.getGroup());
+            sb.append(" ACTIVE CALL:").append(header.getCallNumber()).append(" GROUP:").append(header.getGroup())
+                .append(" CHANNEL INDEX:").append(header.getCallChannel());
         }
 
         if(mCallHeader != null)
@@ -263,7 +260,7 @@ public class OpenSkyMessage extends Message
             sb.append(' ').append(mVoicePacket);
         }
 
-        for(OpenSkyLinkFrame frame: mLinkFrames)
+        for(LinkFrame frame: mLinkFrames)
         {
             sb.append(' ').append(frame);
         }
@@ -276,7 +273,7 @@ public class OpenSkyMessage extends Message
         else if(mCallHeader == null && mVoicePacket == null && mLinkFrames.isEmpty())
         {
             //Data link packets are often idle, or part of a frame that ends in a later packet
-            sb.append(OpenSkyControlFramer.isLinkPacket(mPacket) ? " DATA LINK" : " UNKNOWN MSG:" + getHex());
+            sb.append(ControlFramer.isLinkPacket(mPacket) ? " DATA LINK" : " UNKNOWN MSG:" + getHex());
         }
 
         return sb.toString();

@@ -153,7 +153,7 @@ public class OpenSkyDecoder extends FeedbackDecoder implements IByteBufferProvid
 
     private void symbolDecided(int level, double value)
     {
-        mDibitAssembler.receive(OpenSkySlot.toDibit(level));
+        mDibitAssembler.receive(Slot.toDibit(level));
         broadcast((float)Math.clamp(value * SYMBOL_VIEW_SCALE, -Math.PI, Math.PI));
     }
 

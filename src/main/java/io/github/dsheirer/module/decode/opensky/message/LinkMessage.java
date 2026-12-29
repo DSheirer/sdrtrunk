@@ -26,7 +26,7 @@ import io.github.dsheirer.bits.IntField;
  * Message in the information field of a data link frame.  The fields are as observed on the DART system.  Site
  * broadcasts send the least significant octet of a number first, and the other messages send it last.
  */
-public abstract class OpenSkyLinkMessage
+public abstract class LinkMessage
 {
     private static final IntField OCTET = IntField.length8(0);
     private static final int MAX_TEI_OCTETS = 4;
@@ -36,7 +36,7 @@ public abstract class OpenSkyLinkMessage
      * Constructs an instance
      * @param message with the information field
      */
-    protected OpenSkyLinkMessage(CorrectedBinaryMessage message)
+    protected LinkMessage(CorrectedBinaryMessage message)
     {
         mMessage = message;
     }

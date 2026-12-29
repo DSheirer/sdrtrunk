@@ -23,7 +23,7 @@ import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
 
 /**
- * Group that an OpenSky call header is addressed to
+ * Talkgroup, or the group of a talkgroup set (see OpenSkyPatchGroup), that an OpenSky call is addressed to
  */
 public class OpenSkyTalkgroupIdentifier extends TalkgroupIdentifier
 {

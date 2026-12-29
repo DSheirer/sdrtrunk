@@ -1,0 +1,282 @@
+/*
+ * *****************************************************************************
+ * Copyright (C) 2014-2026 Dennis Sheirer
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
+ * ****************************************************************************
+ */
+package io.github.dsheirer.module.decode.opensky;
+
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.Random;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class HeaderTest
+{
+    /** Header symbols 5 to 74 of a type B slot on DART 856.0625 MHz */
+    private static final String HEADER_B = "3022031230002321213032223130310311030111312320100301021000023030300020";
+    /** Header symbols 5 to 74 of a type A slot in the alternate format, with sync symbol 11 at -3 */
+    private static final String HEADER_A_ALTERNATE =
+        "0022030231002223000110223320031232303121213012210020322332023103121101";
+
+    //Voice packet, and symbols 0 to 79 of slots, from Centerpoint Energy
+    private static final String VOICE_CALL_5 =
+        "fa0fb1fa134d9934db238532fbcd6aefbfc37de0252fcc57d2499fa51024b63d543ca85f071ab684" +
+            "f24c8ea1a6a2cd";
+    private static final String CENTERPOINT_VOICE =
+        "22313302203023103031222301021010021213123023310020133013202200231321103321133111";
+    private static final String CENTERPOINT_ANNOUNCEMENT =
+        "22313002203123113031222301021011232022010313030100203312231211102323221100000111";
+    private static final String CENTERPOINT_IDLE =
+        "22313002203123000222130203222303222320200301121110310230022320321210303013300100";
+
+    private static int[] slot(String header)
+    {
+        int[] levels = OpenSkyTestSignal.slots(1, 5);
+
+        for(int x = 0; x < header.length(); x++)
+        {
+            levels[Header.START + x] = header.charAt(x) - '0';
+        }
+
+        return levels;
+    }
+
+    private static void assertHeader(String expected, Header header)
+    {
+        for(int x = 0; x < expected.length(); x++)
+        {
+            assertEquals(expected.charAt(x) - '0', header.getLevel(Header.START + x), "symbol " +
+                (Header.START + x));
+        }
+    }
+
+    @Test
+    void decodesReceivedHeader()
+    {
+        Header header = Header.decode(slot(HEADER_B));
+        assertTrue(header.isValid());
+        assertEquals(0, header.getDistance());
+        assertEquals('B', header.getSlotType());
+        assertFalse(header.isAlternateFormat());
+        //Symbol 31 is +1 (digit 2) and symbol 30 is -1 (digit 1)
+        assertEquals(9, header.getSuperframeSlot());
+        assertHeader(HEADER_B, header);
+    }
+
+    @Test
+    void decodesSlotType()
+    {
+        //A type A slot differs only at symbols 5, 40 and 41
+        char[] a = HEADER_B.toCharArray();
+
+        for(int position : new int[]{5, 40, 41})
+        {
+            a[position - Header.START] = (char)('0' + (3 - (a[position - Header.START] - '0')));
+        }
+
+        Header header = Header.decode(slot(new String(a)));
+        assertTrue(header.isValid());
+        assertEquals(0, header.getDistance());
+        assertEquals('A', header.getSlotType());
+        assertEquals(9, header.getSuperframeSlot());
+    }
+
+    @Test
+    void decodesAlternateFormat()
+    {
+        Header header = Header.decode(slot(HEADER_A_ALTERNATE));
+        assertTrue(header.isValid());
+        assertEquals(0, header.getDistance());
+        assertEquals('A', header.getSlotType());
+        assertTrue(header.isAlternateFormat());
+        //Symbol 31 is +1 (digit 3) and symbol 30 is +3 (digit 2)
+        assertEquals(14, header.getSuperframeSlot());
+    }
+
+    @Test
+    void correctsSymbolErrors()
+    {
+        Random random = new Random(7);
+        //Data symbols that carry changing bits
+        int[] data = {11, 14, 15, 18, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
+
+        for(int trial = 0; trial < 50; trial++)
+        {
+            int[] levels = slot(HEADER_B);
+            Set<Integer> changed = new HashSet<>();
+
+            //One level step of error in each of MAX_DISTANCE symbols: 2 in data symbols with changing bits, the rest in
+            //other symbols, since the decoder corrects at most 3 data symbols
+            while(changed.size() < Header.MAX_DISTANCE)
+            {
+                int position = changed.size() < 2 ? data[random.nextInt(data.length)] :
+                    Header.START + random.nextInt(Header.LENGTH);
+
+                if(changed.size() >= 2 && java.util.Arrays.stream(data).anyMatch(d -> d == position))
+                {
+                    continue;
+                }
+
+                if(changed.add(position))
+                {
+                    int level = levels[position];
+                    levels[position] = level == 0 || (level < 3 && random.nextBoolean()) ? level + 1 : level - 1;
+                }
+            }
+
+            Header header = Header.decode(levels);
+            assertTrue(header.isValid(), "trial " + trial);
+            assertEquals(Header.MAX_DISTANCE, header.getDistance(), "trial " + trial);
+            assertHeader(HEADER_B, header);
+        }
+    }
+
+    @Test
+    void rejectsRandomContent()
+    {
+        for(int seed = 0; seed < 20; seed++)
+        {
+            assertFalse(Header.decode(OpenSkyTestSignal.slots(1, seed)).isValid());
+        }
+    }
+
+    @Test
+    void activeCall()
+    {
+        //Headers of voice slots, each with a voice packet that has the same call number
+        assertCall("0022030231002223000010213300303202203102312020303132300310210232200012", 1, 2101, 1);
+        assertCall("0022030230002223000200222022112013003122112300301013010221030120000211", 10, 2101, 2);
+        assertEquals(0, Header.decode(slot(HEADER_B)).getCallNumber(), "Idle");
+    }
+
+    /** Headers of site 7 of Centerpoint Energy, which has two channels, during a call on the first channel */
+    @Test
+    void activeCallOnOtherChannel()
+    {
+        Header header = Header.decode(received(CENTERPOINT_VOICE));
+        assertTrue(header.isValid());
+        assertEquals(0, header.getDistance());
+        assertEquals('B', header.getSlotType());
+        assertEquals(5, header.getCallNumber());
+        assertEquals(61018, header.getGroup());
+        assertEquals(1, header.getCallChannel());
+        assertEquals(1, header.getChannel());
+
+        //The second channel announces the same call
+        header = Header.decode(received(CENTERPOINT_ANNOUNCEMENT));
+        assertTrue(header.isValid());
+        assertEquals('A', header.getSlotType());
+        assertEquals(5, header.getCallNumber());
+        assertEquals(61018, header.getGroup());
+        assertEquals(1, header.getCallChannel());
+        assertEquals(2, header.getChannel());
+
+        header = Header.decode(received(CENTERPOINT_IDLE));
+        assertTrue(header.isValid());
+        assertEquals(0, header.getCallNumber());
+        assertEquals(31, header.getCallChannel());
+        assertEquals(1024 + 7, header.getGroup());
+        assertEquals(2, header.getChannel());
+    }
+
+    /** The vocoder is in the header of the call's channel.  The other channel can have a call with the same number. */
+    @Test
+    void vocoder()
+    {
+        Header header = Header.decode(received(CENTERPOINT_VOICE));
+        assertTrue(header.isAmbePlus2());
+        assertTrue(header.isForCall(5));
+        assertFalse(header.isForCall(6));
+        Header announcement = Header.decode(received(CENTERPOINT_ANNOUNCEMENT));
+        assertFalse(announcement.isForCall(5));
+        assertFalse(Header.decode(received(CENTERPOINT_IDLE)).isForCall(0));
+
+        //The first voice packet of the call
+        VoicePacket voice = VoicePacket.parse(PacketCode.correct(HexFormat.of().parseHex(VOICE_CALL_5)));
+        VocoderDetector detector = new VocoderDetector();
+        detector.add(voice, null);
+        assertEquals(VocoderDetector.Vocoder.UNKNOWN, detector.getVocoder());
+        detector.add(voice, announcement);
+        assertEquals(VocoderDetector.Vocoder.UNKNOWN, detector.getVocoder());
+        detector.add(voice, header);
+        assertEquals(VocoderDetector.Vocoder.AMBE_PLUS_2, detector.getVocoder());
+        detector.reset();
+        assertEquals(VocoderDetector.Vocoder.UNKNOWN, detector.getVocoder());
+    }
+
+    /** The codebook doesn't have this group, so the errors are corrected by the header code, and the type by majority. */
+    @Test
+    void correctsOtherGroups()
+    {
+        for(int position : new int[]{5, 40, 41})
+        {
+            int[] levels = received(CENTERPOINT_VOICE);
+            levels[position] = 3 - levels[position];
+
+            //Seven symbols of the code, which are three levels each
+            for(int x = 0; x < 7; x++)
+            {
+                levels[43 + 3 * x] ^= 3;
+            }
+
+            Header header = Header.decode(levels);
+            assertTrue(header.isValid());
+            assertEquals('B', header.getSlotType());
+            assertEquals(61018, header.getGroup());
+
+            for(int x = 0; x < Header.LENGTH; x++)
+            {
+                assertEquals(CENTERPOINT_VOICE.charAt(Header.START + x) - '0',
+                    header.getLevel(Header.START + x));
+            }
+        }
+    }
+
+    private static int[] received(String symbols)
+    {
+        int[] levels = OpenSkyTestSignal.slots(1, 5);
+
+        for(int x = 0; x < symbols.length(); x++)
+        {
+            levels[x] = symbols.charAt(x) - '0';
+        }
+
+        return levels;
+    }
+
+    private static void assertCall(String levels, int number, int group, int channel)
+    {
+        Header header = Header.decode(slot(levels));
+        assertTrue(header.isValid());
+        assertEquals(number, header.getCallNumber());
+        assertEquals(group, header.getGroup());
+        assertEquals(channel, header.getCallChannel());
+        assertEquals(channel, header.getChannel());
+    }
+
+    @Test
+    void messageShowsHeader()
+    {
+        OpenSkyMessage message = new OpenSkyMessage(0, slot(HEADER_B), 0, false);
+        assertTrue(message.toString().startsWith("OPENSKY SLOT B SF:09 "), message.toString());
+        assertFalse(message.toString().contains("HEADER"), message.toString());
+    }
+}
