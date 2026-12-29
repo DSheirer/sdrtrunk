@@ -52,6 +52,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.LinkedTransferQueue;
 import java.util.concurrent.ScheduledFuture;
@@ -72,6 +73,8 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
     private static final String MULTIPART_TYPE = "multipart";
     private static final String DEFAULT_SUBTYPE = "form-data";
     private static final String MULTIPART_FORM_DATA = MULTIPART_TYPE + "/" + DEFAULT_SUBTYPE;
+    private static final int MAX_UPLOAD_ATTEMPTS = 3;
+    private static final long UPLOAD_RETRY_PAUSE_MS = 1000;
     private ScheduledFuture<?> mBroadcastifyTestFuture;
     private Queue<AudioRecording> mAudioRecordingQueue = new LinkedTransferQueue<>();
     private ScheduledFuture<?> mAudioRecordingProcessorFuture;
@@ -319,7 +322,7 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
                         .POST(bodyBuilder.build())
                         .build();
 
-                    mHttpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                    sendWithRetry(mHttpClient, request, MAX_UPLOAD_ATTEMPTS)
                         .whenComplete((stringHttpResponse, throwable) -> {
                             if(throwable != null || stringHttpResponse.statusCode() != 200)
                             {
@@ -365,7 +368,7 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
                                             .PUT(filePublisher)
                                             .build();
 
-                                        mHttpClient.sendAsync(fileRequest, HttpResponse.BodyHandlers.ofString())
+                                        sendWithRetry(mHttpClient, fileRequest, MAX_UPLOAD_ATTEMPTS)
                                             .whenComplete((fileResponse, throwable1) -> {
                                                 if(throwable1 != null || fileResponse.statusCode() != 200)
                                                 {
@@ -476,6 +479,25 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
         return "Waited longer than the maximum recording age of " +
             (getBroadcastConfiguration().getMaximumRecordingAge() / 1000) + " seconds (stream " + getBroadcastState() +
             ")";
+    }
+
+    /**
+     * Sends a Broadcastify calls request, retrying HTTP 503 (slow down) responses up to three total attempts with a
+     * short pause between attempts.
+     */
+    private static CompletableFuture<HttpResponse<String>> sendWithRetry(HttpClient httpClient, HttpRequest request,
+                                                                          int attemptsRemaining)
+    {
+        return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenCompose(response -> {
+            if(response.statusCode() != 503 || attemptsRemaining <= 1)
+            {
+                return CompletableFuture.completedFuture(response);
+            }
+
+            CompletableFuture<Void> pause = new CompletableFuture<>();
+            ThreadPool.SCHEDULED.schedule(() -> pause.complete(null), UPLOAD_RETRY_PAUSE_MS, TimeUnit.MILLISECONDS);
+            return pause.thenCompose(ignored -> sendWithRetry(httpClient, request, attemptsRemaining - 1));
+        });
     }
 
     /**
