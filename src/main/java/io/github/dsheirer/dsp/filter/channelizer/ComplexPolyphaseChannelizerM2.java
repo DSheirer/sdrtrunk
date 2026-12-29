@@ -218,6 +218,15 @@ public class ComplexPolyphaseChannelizerM2 extends AbstractComplexPolyphaseChann
     {
         mLatestSamplesTimestamp = complexSamples.timestamp();
 
+        //A full batch is always dispatched before this method returns.  If an error interrupted that, start a new batch,
+        //otherwise every block that follows would be written past the end of the batch.
+        if(mBatchBlockCount >= PROCESSED_CHANNEL_RESULTS_THRESHOLD)
+        {
+            mBatchBlockCount = 0;
+            mSampleBufferPointer = 0;
+            mTopBlockIndicator = (mTapsPerChannel % 2 == 0);
+        }
+
         float[] samples = complexSamples.samples();
 
         int samplesPointer = 0;

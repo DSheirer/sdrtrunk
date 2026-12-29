@@ -25,6 +25,7 @@ import io.github.dsheirer.sample.complex.InterleavedComplexSamples;
 import io.github.dsheirer.vector.calibrate.CalibrationManager;
 import io.github.dsheirer.vector.calibrate.CalibrationType;
 import io.github.dsheirer.vector.calibrate.Implementation;
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
@@ -116,6 +117,27 @@ public class ComplexPolyphaseChannelizerM2Test
                 manager.setImplementationOverride(CalibrationType.FFT_COMPLEX, null);
             }
         }
+    }
+
+    /**
+     * Test: when an error leaves a full batch behind, the channelizer starts a new batch with the next samples, instead of
+     * failing on every buffer that follows.
+     */
+    @Test
+    void recoversFromFullBatchLeftByError() throws Exception
+    {
+        int channelCount = 8;
+        Harness harness = new Harness(channelCount, TAPS_PER_CHANNEL, new Random(0xC0FFEEL));
+        ComplexPolyphaseChannelizerM2 channelizer = new ComplexPolyphaseChannelizerM2(harness.getCoefficients(),
+            25000 * channelCount, channelCount);
+        Field batchBlockCount = ComplexPolyphaseChannelizerM2.class.getDeclaredField("mBatchBlockCount");
+        batchBlockCount.setAccessible(true);
+        batchBlockCount.setInt(channelizer, 1024);
+
+        //One block is one sample per channel divided by the 2x oversampling, as I/Q pairs
+        channelizer.receive(new InterleavedComplexSamples(new float[channelCount * 3], 0));
+
+        assertEquals(3, batchBlockCount.getInt(channelizer));
     }
 
     /**
