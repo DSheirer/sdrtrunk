@@ -20,6 +20,7 @@
 package io.github.dsheirer.controller.channel;
 
 import io.github.dsheirer.gui.ApplicationIcons;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.gui.theme.ThemeManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.sample.Listener;
@@ -94,6 +95,7 @@ public class ChannelAutoStartWindow
             column("Name", 180, Channel::getName),
             column("Decoder", 100, channel -> channel.getDecodeConfiguration().getDecoderType()
                 .getShortDisplayString())));
+        TableColumnWidthMonitor.monitor(table, "channel.auto.start");
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         VBox.setVgrow(table, Priority.ALWAYS);
 

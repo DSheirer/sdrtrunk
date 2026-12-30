@@ -23,6 +23,7 @@ import com.google.common.base.Joiner;
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.gui.control.AccessibilityUtil;
 import io.github.dsheirer.gui.playlist.IAliasListRefreshListener;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.playlist.PlaylistManager;
@@ -500,6 +501,7 @@ public class ChannelEditor extends SplitPane implements IFilterProcessor, IAlias
 
             mChannelTableView.getColumns().addAll(systemColumn, siteColumn, nameColumn, frequencyColumn, protocolColumn,
                     playingColumn, autoStartColumn, aliaslistColumn);
+            TableColumnWidthMonitor.monitor(mChannelTableView, "playlist.channel");
             mChannelTableView.setPlaceholder(getPlaceholderLabel());
 
             //Sorting and filtering for the table

@@ -26,6 +26,7 @@ import io.github.dsheirer.gui.control.IntegerTextField;
 import io.github.dsheirer.controller.channel.map.ChannelMapEvent;
 import io.github.dsheirer.gui.playlist.Editor;
 import io.github.dsheirer.gui.playlist.ExternalChangeGuard;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.web.playlist.ChannelMapService;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
@@ -643,6 +644,7 @@ public class ChannelMapEditor extends SplitPane
                 stepColumn.setCellValueFactory(new PropertyValueFactory<ChannelRange,Integer>("stepSize"));
 
                 mChannelRangeTableView.getColumns().addAll(firstColumn, lastColumn, baseColumn, stepColumn);
+                TableColumnWidthMonitor.monitor(mChannelRangeTableView, "playlist.channel.map");
 
                 mChannelRangeTableView.getSelectionModel().selectedItemProperty()
                     .addListener((observable, oldValue, selected) -> {

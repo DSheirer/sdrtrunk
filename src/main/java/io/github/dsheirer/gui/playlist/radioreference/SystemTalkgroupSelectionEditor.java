@@ -27,6 +27,7 @@ import io.github.dsheirer.alias.id.AliasID;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.gui.control.MaxLengthUnaryOperator;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.identifier.ITimeslotDependentIdentifier;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
 import io.github.dsheirer.playlist.PlaylistManager;
@@ -652,6 +653,7 @@ public class SystemTalkgroupSelectionEditor extends GridPane
             aliasColumn.setCellValueFactory(new PropertyValueFactory<>("alias"));
 
             mTalkgroupTableView.getColumns().addAll(talkgroupColumn, descriptionColumn, aliasColumn);
+            TableColumnWidthMonitor.monitor(mTalkgroupTableView, "radioreference.talkgroup");
             mTalkgroupTableView.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, selected) -> {
 

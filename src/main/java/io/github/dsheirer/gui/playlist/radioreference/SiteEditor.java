@@ -27,6 +27,7 @@ import io.github.dsheirer.eventbus.MyEventBus;
 import io.github.dsheirer.gui.control.AccessibilityUtil;
 import io.github.dsheirer.gui.control.MaxLengthUnaryOperator;
 import io.github.dsheirer.gui.playlist.channel.ViewChannelRequest;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.module.decode.DecoderFactory;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
@@ -1197,6 +1198,7 @@ public class SiteEditor extends GridPane
             frequencyColumn.setCellValueFactory(new FrequencyCellValueFactory());
 
             mSiteFrequencyTableView.getColumns().addAll(mTypeColumn, lcnColumn, frequencyColumn);
+            TableColumnWidthMonitor.monitor(mSiteFrequencyTableView, "radioreference.site.frequency");
         }
 
         return mSiteFrequencyTableView;

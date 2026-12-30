@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.viewer;
 
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierCollection;
 import javafx.beans.property.SimpleStringProperty;
@@ -98,6 +99,7 @@ public class IdentifierCollectionViewer extends VBox
             });
 
             mIdentifierTableView.getColumns().addAll(classColumn, formColumn, roleColumn, valueColumn, textColumn);
+            TableColumnWidthMonitor.monitor(mIdentifierTableView, "viewer.identifier");
         }
 
         return mIdentifierTableView;

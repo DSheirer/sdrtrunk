@@ -25,6 +25,7 @@ package io.github.dsheirer.gui.playlist.streaming;
 import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.id.broadcast.BroadcastChannel;
 import io.github.dsheirer.audio.broadcast.BroadcastConfiguration;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import javafx.collections.ListChangeListener;
 import javafx.collections.transformation.FilteredList;
@@ -235,6 +236,7 @@ public class StreamAliasSelectionEditor extends VBox
             nameColumn.setCellValueFactory(new PropertyValueFactory<Alias,String>("name"));
 
             mAvailableAliasTableView.getColumns().addAll(aliasListNameColumn, groupColumn, nameColumn);
+            TableColumnWidthMonitor.monitor(mAvailableAliasTableView, "playlist.stream.alias.available");
             mAvailableAliasTableView.setPlaceholder(new Label("No aliases available"));
             mAvailableAliasTableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<Alias>)c -> {
                 int selectedCount = mAvailableAliasTableView.getSelectionModel().getSelectedItems().size();
@@ -280,6 +282,7 @@ public class StreamAliasSelectionEditor extends VBox
             nameColumn.setCellValueFactory(new PropertyValueFactory<Alias,String>("name"));
 
             mSelectedAliasTableView.getColumns().addAll(aliasListNameColumn, groupColumn, nameColumn);
+            TableColumnWidthMonitor.monitor(mSelectedAliasTableView, "playlist.stream.alias.selected");
             mSelectedAliasTableView.setPlaceholder(new Label("No aliases selected"));
             mSelectedAliasTableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<Alias>)c -> {
                 int selectedCount = mSelectedAliasTableView.getSelectionModel().getSelectedItems().size();

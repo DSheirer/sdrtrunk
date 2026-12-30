@@ -27,6 +27,7 @@ import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyField;
 import io.github.dsheirer.gui.playlist.source.SourceConfigurationEditor;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
@@ -339,6 +340,7 @@ public class NXDNConfigurationEditor extends ChannelConfigurationEditor
             downlinkColumn.setCellValueFactory(cellData -> cellData.getValue().downlinkProperty());
             downlinkColumn.setPrefWidth(200);
             mChannelMapTable.getColumns().add(downlinkColumn);
+            TableColumnWidthMonitor.monitor(mChannelMapTable, "playlist.channel.nxdn");
 
             mChannelMapTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> setChannelFrequency(newValue));

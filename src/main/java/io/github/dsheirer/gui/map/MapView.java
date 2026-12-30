@@ -36,6 +36,7 @@ import io.github.dsheirer.map.PlottableEntityModel;
 import io.github.dsheirer.map.TimestampedGeoPosition;
 import io.github.dsheirer.gui.settings.SettingsPageType;
 import io.github.dsheirer.gui.settings.ViewSettingsEditorRequest;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.settings.SettingsType;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.map.MapSettings;
@@ -388,6 +389,7 @@ public class MapView extends SplitPane
         list.setCellValueFactory(cell ->
             new ReadOnlyStringWrapper(PlottableEntityModel.getAliasListName(cell.getValue())));
         mTrackTable.getColumns().addAll(List.of(id, alias, list));
+        TableColumnWidthMonitor.monitor(mTrackTable, "map.tracks");
         mTrackTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         mTrackTable.setPlaceholder(new Label("No tracks"));
         mTrackTable.getSelectionModel().setSelectionMode(SelectionMode.MULTIPLE);
@@ -427,6 +429,7 @@ public class MapView extends SplitPane
         latitude.setPrefWidth(75);
         longitude.setPrefWidth(80);
         mHistoryTable.getColumns().addAll(List.of(time, latitude, longitude));
+        TableColumnWidthMonitor.monitor(mHistoryTable, "map.track.history");
         mHistoryTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         mHistoryTable.setPlaceholder(new Label("Select a track"));
         mHistoryTable.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {

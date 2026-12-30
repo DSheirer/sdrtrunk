@@ -23,6 +23,7 @@
 package io.github.dsheirer.gui.playlist.radioreference;
 
 import com.google.common.collect.Ordering;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.rrapi.type.Flavor;
@@ -286,6 +287,7 @@ public class SystemSiteSelectionEditor extends GridPane
 
             mSiteTableView.getColumns().addAll(systemColumn, rfssColumn, siteColumn, countyNameColumn,
                     descriptionColumn);
+            TableColumnWidthMonitor.monitor(mSiteTableView, "radioreference.site");
             mSiteTableView.getSelectionModel().setSelectionMode(SelectionMode.SINGLE);
             mSiteTableView.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, selected) ->

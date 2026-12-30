@@ -21,6 +21,7 @@ package io.github.dsheirer.gui.playlist.alias;
 
 import io.github.dsheirer.alias.Alias;
 import io.github.dsheirer.alias.AliasModel;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import javafx.collections.ListChangeListener;
 import javafx.collections.transformation.FilteredList;
@@ -246,6 +247,7 @@ public class AliasViewByRecordingEditor extends VBox
             groupColumn.setCellValueFactory(new PropertyValueFactory<>("group"));
 
             mNoRecordAliasTableView.getColumns().addAll(nameColumn, groupColumn);
+            TableColumnWidthMonitor.monitor(mNoRecordAliasTableView, "playlist.alias.no.record");
             mNoRecordAliasTableView.setPlaceholder(new Label("No non-recordable aliases available"));
             mNoRecordAliasTableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<Alias>)c -> {
                 int selectedCount = mNoRecordAliasTableView.getSelectionModel().getSelectedItems().size();
@@ -285,6 +287,7 @@ public class AliasViewByRecordingEditor extends VBox
             groupColumn.setCellValueFactory(new PropertyValueFactory<>("group"));
 
             mRecordAliasTableView.getColumns().addAll(nameColumn, groupColumn);
+            TableColumnWidthMonitor.monitor(mRecordAliasTableView, "playlist.alias.record");
             mRecordAliasTableView.setPlaceholder(new Label("No recordable aliases available"));
             mRecordAliasTableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<Alias>)c -> {
                 int selectedCount = mRecordAliasTableView.getSelectionModel().getSelectedItems().size();

@@ -34,6 +34,7 @@ import io.github.dsheirer.alias.id.talkgroup.Talkgroup;
 import io.github.dsheirer.alias.id.talkgroup.TalkgroupRange;
 import io.github.dsheirer.alias.id.talkgroup.TetraTalkgroup;
 import io.github.dsheirer.eventbus.MyEventBus;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.protocol.Protocol;
 import javafx.beans.InvalidationListener;
@@ -250,6 +251,7 @@ public class AliasViewByIdentifierEditor extends VBox
             groupColumn.setPrefWidth(200);
             
             mAliasAndIdentifierTableView.getColumns().addAll(mIdentifierColumn, aliasColumn, groupColumn);
+            TableColumnWidthMonitor.monitor(mAliasAndIdentifierTableView, "playlist.alias.identifier");
             mAliasAndIdentifierTableView.setMaxHeight(Double.MAX_VALUE);
 
             mAliasAndIdentifierTableView.getSelectionModel().selectedItemProperty()
