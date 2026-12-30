@@ -144,6 +144,11 @@ public class AudioModule extends AbstractAudioModule implements ISquelchStateLis
                 if(mSquelchState == SquelchState.SQUELCH)
                 {
                     closeAudioSegment();
+
+                    for(AbstractAudioFilter filter : mAudioFilters)
+                    {
+                        filter.reset();
+                    }
                 }
             }
         }

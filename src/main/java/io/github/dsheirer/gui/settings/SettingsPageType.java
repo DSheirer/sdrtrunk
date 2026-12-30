@@ -30,6 +30,7 @@ import io.github.dsheirer.gui.settings.map.MapSettingsPage;
 import io.github.dsheirer.gui.settings.playback.PlaybackSettingsPage;
 import io.github.dsheirer.gui.settings.radioreference.RadioReferenceSettingsPage;
 import io.github.dsheirer.gui.settings.record.RecordingSettingsPage;
+import io.github.dsheirer.gui.settings.stationalert.StationAlertSettingsPage;
 import io.github.dsheirer.gui.settings.tuner.TunerSettingsPage;
 import io.github.dsheirer.gui.settings.web.WebAccountsSettingsPage;
 import io.github.dsheirer.gui.settings.web.WebServerSettingsPage;
@@ -71,6 +72,9 @@ public enum SettingsPageType
     RECORDING(Group.AUDIO, "Recording", FontAwesome.MICROPHONE,
         "File formats for audio and baseband I/Q recordings, call recording folders, and MP3 encoding.",
         context -> new RecordingSettingsPage(context.settings())),
+    STATION_ALERT(Group.AUDIO, "Station Alert", FontAwesome.BELL,
+        "Where station alert page recordings are kept, how long they are kept, and the alert sound.",
+        context -> new StationAlertSettingsPage(context.settings())),
 
     STORAGE(Group.DATA, "Storage", FontAwesome.FOLDER_OPEN,
         "Where sdrtrunk stores its files, and disk usage limits.",

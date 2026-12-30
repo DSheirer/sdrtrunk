@@ -46,6 +46,9 @@ import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.tonealert.StationAlertEvents;
+import io.github.dsheirer.module.decode.tonealert.StationAlertMessage;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneOutMessage;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.decode.p25.IServiceOptionsProvider;
@@ -187,6 +190,8 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
     private final P25TrafficChannelManager mTrafficChannelManager;
     private ServiceOptions mCurrentServiceOptions;
     private final P25P1NacGate mNacGate;
+    private final StationAlertEvents mStationAlertEvents;
+    private final boolean mToneAlertConfigured;
 
     /**
      * Encryption state of the current call as signalled by the algorithm ID in the HDU header or LDU2 encryption sync
@@ -218,6 +223,8 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         mModulation = config.getModulation();
         mNacGate = new P25P1NacGate(config.getNacFilter());
         mNetworkConfigurationMonitor = new P25P1NetworkConfigurationMonitor(mModulation);
+        mToneAlertConfigured = config.isToneAlertConfigured();
+        mStationAlertEvents = new StationAlertEvents(Protocol.APCO25);
 
         if(trafficChannelManager != null)
         {
@@ -295,6 +302,20 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         //message that did (the LDU/TDULC fragments that they were assembled from).
         if(isNacFiltered(iMessage) && !mNacGate.passes(iMessage))
         {
+            return;
+        }
+
+        if(iMessage instanceof StationAlertMessage stationAlertMessage)
+        {
+            mStationAlertEvents.process(stationAlertMessage, getCurrentChannel(), getIdentifierCollection(),
+                this::broadcast);
+            return;
+        }
+
+        if(iMessage instanceof StationAlertToneOutMessage toneOutMessage)
+        {
+            mStationAlertEvents.process(toneOutMessage, getCurrentChannel(), getIdentifierCollection(),
+                this::broadcast);
             return;
         }
 
@@ -2215,6 +2236,12 @@ public class P25P1DecoderState extends DecoderState implements IChannelEventList
         mNetworkConfigurationMonitor.addActivitySummary(summary);
         mPatchGroupManager.addPatchGroupSummary(summary);
         mTrafficChannelManager.getTalkerAliasManager().addAliasSummary(summary);
+
+        if(mToneAlertConfigured)
+        {
+            mStationAlertEvents.addSummary(summary);
+        }
+
         return summary.toString();
     }
 

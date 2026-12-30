@@ -24,6 +24,7 @@ import io.github.dsheirer.audio.squelch.SquelchState;
 import io.github.dsheirer.audio.squelch.SquelchStateEvent;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.IMessageProvider;
 import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1NacGate;
@@ -40,7 +41,7 @@ import java.util.ArrayList;
 import java.util.List;
 import jmbe.frame.CorrectedIMBEFrame;
 
-public class P25P1AudioModule extends ImbeAudioModule
+public class P25P1AudioModule extends ImbeAudioModule implements IMessageProvider
 {
     private boolean mEncryptedCall = false;
     private boolean mEncryptedCallStateEstablished = false;
@@ -49,6 +50,8 @@ public class P25P1AudioModule extends ImbeAudioModule
     private SquelchStateListener mSquelchStateListener = new SquelchStateListener();
     private List<LDUMessage> mCachedLDUMessages = new ArrayList<>();
     private P25P1NacGate mNacGate = new P25P1NacGate(null);
+    private P25StationAlertAudio mStationAlert;
+    private Listener<IMessage> mMessageListener;
 
     public P25P1AudioModule(Settings settings, AliasList aliasList)
     {
@@ -64,6 +67,77 @@ public class P25P1AudioModule extends ImbeAudioModule
     public void setNacFilter(AccessCodeFilter nacFilter)
     {
         mNacGate = new P25P1NacGate(nacFilter);
+    }
+
+    /**
+     * Station alert for decoded call audio, or null when the channel has no station alert.
+     */
+    public void setStationAlert(P25StationAlertAudio stationAlert)
+    {
+        mStationAlert = stationAlert;
+    }
+
+    @Override
+    public void setMessageListener(Listener<IMessage> listener)
+    {
+        mMessageListener = listener;
+    }
+
+    @Override
+    public void removeMessageListener()
+    {
+        mMessageListener = null;
+    }
+
+    /**
+     * Sends a station alert message to the processing chain.
+     */
+    public void receiveStationAlert(IMessage message)
+    {
+        if(mMessageListener != null)
+        {
+            mMessageListener.receive(message);
+        }
+    }
+
+    @Override
+    public void addAudio(float[] audioBuffer)
+    {
+        if(mStationAlert == null)
+        {
+            super.addAudio(audioBuffer);
+            return;
+        }
+
+        mStationAlert.setTalkgroup(getIdentifierCollection().getToIdentifier());
+        float[] play = mStationAlert.process(audioBuffer);
+
+        if(play != null)
+        {
+            super.addAudio(play);
+        }
+    }
+
+    @Override
+    protected void closeAudioSegment()
+    {
+        if(mStationAlert != null)
+        {
+            mStationAlert.callEnded();
+        }
+
+        super.closeAudioSegment();
+    }
+
+    @Override
+    public void stop()
+    {
+        if(mStationAlert != null)
+        {
+            mStationAlert.finish();
+        }
+
+        super.stop();
     }
 
     @Override

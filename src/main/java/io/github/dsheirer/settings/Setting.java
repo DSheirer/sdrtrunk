@@ -42,6 +42,11 @@ public enum Setting
     APPLICATION_DARK_MODE(Node.APPLICATION, "dark.mode"),
     APPLICATION_GUI_SCALE(Node.APPLICATION, "ui.gui.scale"),
     APPLICATION_THEME(Node.APPLICATION, "ui.theme"),
+    APPLICATION_STATION_ALERT_OPEN(Node.APPLICATION, "station.alert.open"),
+    APPLICATION_STATION_ALERT_DIRECTORY(Node.APPLICATION, "station.alert.directory"),
+    APPLICATION_STATION_ALERT_RETENTION_HOURS(Node.APPLICATION, "station.alert.retention.hours"),
+    APPLICATION_STATION_ALERT_TRANSMISSION_GIGABYTES(Node.APPLICATION, "station.alert.transmission.gigabytes"),
+    APPLICATION_STATION_ALERT_SOUND(Node.APPLICATION, "station.alert.sound"),
 
     //Call management and duplicate call detection
     CALL_DETECT_DUPLICATE_RADIO(Node.CALL_MANAGEMENT, "duplicate.call.detect.radio"),
