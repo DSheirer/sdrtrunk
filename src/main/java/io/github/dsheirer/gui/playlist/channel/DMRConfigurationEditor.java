@@ -26,6 +26,7 @@ import io.github.dsheirer.gui.playlist.record.RecordConfigurationEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyEditor;
 import io.github.dsheirer.gui.playlist.source.FrequencyField;
 import io.github.dsheirer.gui.playlist.source.SourceConfigurationEditor;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.AccessCodeFilter;
 import io.github.dsheirer.module.decode.config.AuxDecodeConfiguration;
@@ -317,6 +318,7 @@ public class DMRConfigurationEditor extends ChannelConfigurationEditor
             lsnColumn.setPrefWidth(225);
             lsnColumn.setCellValueFactory(new PropertyValueFactory<>("description"));
             mTimeslotFrequencyTable.getColumns().addAll(lsnColumn);
+            TableColumnWidthMonitor.monitor(mTimeslotFrequencyTable, "playlist.channel.dmr");
 
 
             mTimeslotFrequencyTable.getSelectionModel().selectedItemProperty()

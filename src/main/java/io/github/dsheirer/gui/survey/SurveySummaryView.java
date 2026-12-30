@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.survey;
 
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.module.survey.SurveyEntry;
 import io.github.dsheirer.module.survey.SurveySummary;
 import java.text.DecimalFormat;
@@ -371,6 +372,8 @@ public class SurveySummaryView extends TreeTableView<SurveySummary.Node>
         {
             column.setSortable(false);
         }
+
+        TableColumnWidthMonitor.monitor(this, "survey.summary");
     }
 
     private static TreeTableColumn<SurveySummary.Node,String> column(String title, double width,

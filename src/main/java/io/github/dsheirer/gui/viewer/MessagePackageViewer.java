@@ -20,6 +20,7 @@
 package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.module.decode.event.DecodeEventSnapshot;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
@@ -175,6 +176,7 @@ public class MessagePackageViewer extends VBox
             frequencyColumn.setCellValueFactory(new PropertyValueFactory<>("frequency"));
 
             mDecoderStateEventTableView.getColumns().addAll(timeslotColumn, stateColumn, eventColumn, frequencyColumn);
+            TableColumnWidthMonitor.monitor(mDecoderStateEventTableView, "viewer.state.event");
         }
 
         return mDecoderStateEventTableView;
@@ -224,6 +226,7 @@ public class MessagePackageViewer extends VBox
 
             mDecodeEventTableView.getColumns().addAll(startTimeColumn, durationColumn, typeColumn, channelDescriptorColumn,
                     frequencyColumn, hashcodeColumn, detailsColumn);
+            TableColumnWidthMonitor.monitor(mDecodeEventTableView, "viewer.decode.event");
 
             mDecodeEventTableView.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) ->
             {

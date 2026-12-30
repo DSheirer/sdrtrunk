@@ -23,6 +23,7 @@ import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.controller.channel.ChannelException;
 import io.github.dsheirer.database.playlist.PlaylistRecord;
 import io.github.dsheirer.eventbus.MyEventBus;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.playlist.PlaylistStore.PlaylistStoreException;
 import io.github.dsheirer.settings.Settings;
@@ -244,6 +245,7 @@ public class PlaylistManagerEditor extends HBox
 
             mPlaylistTableView.getColumns().addAll(selectedColumn, nameColumn, channelsColumn, aliasesColumn,
                 modifiedColumn);
+            TableColumnWidthMonitor.monitor(mPlaylistTableView, "playlist.manager");
             mPlaylistTableView.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> updateButtons());
 

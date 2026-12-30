@@ -20,6 +20,7 @@
 package io.github.dsheirer.gui.icon;
 
 import io.github.dsheirer.gui.playlist.Editor;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.icon.Icon;
 import io.github.dsheirer.icon.IconModel;
 import javafx.beans.binding.Bindings;
@@ -205,6 +206,7 @@ public class IconManager extends Editor<Icon>
             });
 
             mIconTableView.getColumns().addAll(typeColumn, iconColumn, nameColumn);
+            TableColumnWidthMonitor.monitor(mIconTableView, "icon.manager");
             mIconTableView.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
                 getDeleteButton().setDisable(newValue == null || newValue.getDefaultIcon() || newValue.getStandardIcon());
                 getEditButton().setDisable(newValue == null || newValue.getDefaultIcon() || newValue.getStandardIcon());

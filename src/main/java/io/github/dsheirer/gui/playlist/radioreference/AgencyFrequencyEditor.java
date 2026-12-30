@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.gui.playlist.radioreference;
 
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.playlist.PlaylistManager;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.rrapi.RadioReferenceException;
@@ -366,6 +367,7 @@ public class AgencyFrequencyEditor extends GridPane
             modeColumn.setPrefWidth(100);
 
             mFrequencyTableView.getColumns().addAll(descriptionColumn, frequencyColumn, modeColumn);
+            TableColumnWidthMonitor.monitor(mFrequencyTableView, "radioreference.agency");
             mFrequencyTableView.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, selected) -> {
                     if(selected != null)

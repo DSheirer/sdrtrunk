@@ -24,6 +24,7 @@ import io.github.dsheirer.database.account.UserRecord;
 import io.github.dsheirer.gui.settings.SettingsPage;
 import io.github.dsheirer.gui.settings.SettingsPageType;
 import io.github.dsheirer.gui.settings.SettingsSection;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.settings.web.WebServerSettings;
 import io.github.dsheirer.util.ThreadPool;
@@ -234,6 +235,7 @@ public class WebAccountsSettingsPage extends SettingsPage
         mTable.getColumns().add(column("Web Page", 110, row -> ago(row.activity().lastWebTime())));
         mTable.getColumns().add(column("API", 110, row -> ago(row.activity().lastApiTime())));
         mTable.getColumns().add(column("Last Sign-in", 110, row -> ago(row.user().lastLoginTime())));
+        TableColumnWidthMonitor.monitor(mTable, "web.accounts");
     }
 
     private static TableColumn<AccountRow,String> column(String title, double width,
@@ -530,6 +532,7 @@ public class WebAccountsSettingsPage extends SettingsPage
             table.getColumns().add(tokenColumn("Expires", 120, token -> token.expiresTime() == null ? "Never" :
                 (token.isExpired(System.currentTimeMillis()) ? "Expired " : "") + format(token.expiresTime())));
             table.getColumns().add(tokenColumn("Last Used", 110, token -> ago(token.lastUsedTime())));
+            TableColumnWidthMonitor.monitor(table, "web.api.tokens");
 
             Button revoke = new Button("Revoke");
             revoke.disableProperty().bind(table.getSelectionModel().selectedItemProperty().isNull());

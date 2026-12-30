@@ -20,6 +20,7 @@
 package io.github.dsheirer.gui.viewer;
 
 import io.github.dsheirer.channel.state.State;
+import io.github.dsheirer.gui.table.TableColumnWidthMonitor;
 import io.github.dsheirer.settings.Setting;
 import io.github.dsheirer.util.ThreadPool;
 import java.io.File;
@@ -835,6 +836,7 @@ public abstract class RecordingViewer extends VBox
             mMessagePackageTableView.getColumns().addAll(List.of(timestampColumn, bitCounterColumn, elapsedColumn,
                 validColumn, timeslotColumn, stateColumn, messageColumn, decodeEventCountColumn,
                 decoderStateEventCountColumn, channelStartCountColumn, audioSegmentCountColumn));
+            TableColumnWidthMonitor.monitor(mMessagePackageTableView, "viewer.message");
         }
 
         return mMessagePackageTableView;
