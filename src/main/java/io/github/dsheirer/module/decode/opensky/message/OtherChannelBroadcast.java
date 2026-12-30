@@ -29,7 +29,6 @@ import java.util.List;
  */
 public class OtherChannelBroadcast extends ChannelInformation
 {
-    static final int OPCODE = 0x11;
     private static final FragmentedIntField SITE = littleEndian16(16);
     private static final FragmentedIntField LATITUDE = littleEndian32(40);
     private static final FragmentedIntField LONGITUDE = littleEndian32(72);

@@ -43,6 +43,26 @@ final class OpenSkyScrambler
     }
 
     /**
+     * Indicates that octets were sent without the mask, as the same value.
+     * @param data from unmask()
+     * @param first octet
+     * @param end octet, exclusive
+     * @param value of each octet as sent
+     */
+    static boolean isUnmasked(byte[] data, int first, int end, int value)
+    {
+        for(int x = first; x < end; x++)
+        {
+            if(((data[x] ^ MASK[x]) & 0xFF) != value)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Unmasked information field of a packet
      * @param packed levels of the packet, two bits each, most significant first
      * @param octets to convert, up to 36

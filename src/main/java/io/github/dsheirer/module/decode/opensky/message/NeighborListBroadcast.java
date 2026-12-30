@@ -29,7 +29,6 @@ import java.util.List;
  */
 public class NeighborListBroadcast extends Broadcast
 {
-    static final int OPCODE = 0x20;
     private static final FragmentedIntField SITE = littleEndian16(16);
     private static final IntField NEIGHBOR_COUNT = IntField.length8(32);
     private static final int NEIGHBORS_OCTET = 5;
@@ -65,6 +64,24 @@ public class NeighborListBroadcast extends Broadcast
         }
 
         return neighbors;
+    }
+
+    /** Neighbor site and its bias.  The sign and units of the bias are unknown. */
+    public record Neighbor(int site, int rawBias)
+    {
+    }
+
+    public List<Neighbor> getNeighborRecords()
+    {
+        List<Neighbor> records = new ArrayList<>();
+        for(int x = 0; x < getMessage().getInt(NEIGHBOR_COUNT); x++)
+        {
+            int offset = NEIGHBOR_OCTETS * x;
+            records.add(new Neighbor(getMessage().getInt(NEIGHBOR, 8 * offset),
+                getOctet(getMessage(), NEIGHBORS_OCTET + offset + 2)));
+        }
+
+        return records;
     }
 
     @Override

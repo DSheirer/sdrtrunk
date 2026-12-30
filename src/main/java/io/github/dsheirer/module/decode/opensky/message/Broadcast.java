@@ -29,8 +29,7 @@ import java.util.Locale;
  */
 public abstract class Broadcast extends LinkMessage
 {
-    static final int DISCRIMINATOR = 0x2A;
-    private static final IntField OPCODE = IntField.length8(8);
+    private static final IntField OPCODE = IntField.length16(0);
     private static final double DEGREES = 1E4;
 
     protected Broadcast(CorrectedBinaryMessage message)
@@ -41,9 +40,9 @@ public abstract class Broadcast extends LinkMessage
     /**
      * Type of broadcast
      */
-    public int getOpcode()
+    public Opcode getOpcode()
     {
-        return getMessage().getInt(OPCODE);
+        return Opcode.fromValue(getMessage().getInt(OPCODE), true);
     }
 
     /**

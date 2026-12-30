@@ -20,13 +20,13 @@ package io.github.dsheirer.module.decode.opensky.message;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
+import java.util.Optional;
 
 /**
  * Assigns a temporary equipment identifier (TEI) to a unit.  The unit then acknowledges with a UA frame that has the TEI.
  */
 public class TeiAssignment extends LinkMessage
 {
-    static final int OPCODE = 0x0F02;
     //48-bit equipment identifier, as in CDPD.  All DART units have the prefix A401.
     private static final IntField EQUIPMENT_PREFIX = IntField.length16(16);
     private static final IntField EQUIPMENT_ID = IntField.range(32, 63);
@@ -56,12 +56,32 @@ public class TeiAssignment extends LinkMessage
     }
 
     /**
-     * Link parameters that follow the TEI, in hexadecimal.  They've been the same for all units, and the fields aren't known.
+     * Raw parameters following the TEI, including fields with unknown meanings.
      */
     public String getParameters()
     {
         int start = TEI_OCTET + getTeiLength(getMessage(), TEI_OCTET);
         return start < getOctets(getMessage()) ? getMessage().getSubMessage(8 * start, getMessage().size()).toHexString() : "";
+    }
+
+    /** Raw values of the data link timers (T) and counters (N), with their names in the data link protocol. */
+    public record LinkParameters(int t200, int n200, int t203, int n204, int t205)
+    {
+    }
+
+    /** The first three octets after the variable-length TEI precede the five named fields. */
+    public Optional<LinkParameters> getLinkParameters()
+    {
+        int start = TEI_OCTET + getTeiLength(getMessage(), TEI_OCTET);
+        if(getOctets(getMessage()) < start + 10)
+        {
+            return Optional.empty();
+        }
+
+        int t200 = (getOctet(getMessage(), start + 3) << 8) | getOctet(getMessage(), start + 4);
+        int t203 = (getOctet(getMessage(), start + 6) << 8) | getOctet(getMessage(), start + 7);
+        return Optional.of(new LinkParameters(t200, getOctet(getMessage(), start + 5), t203,
+            getOctet(getMessage(), start + 8), getOctet(getMessage(), start + 9)));
     }
 
     @Override

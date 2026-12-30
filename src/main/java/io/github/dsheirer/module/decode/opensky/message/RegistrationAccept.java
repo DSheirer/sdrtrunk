@@ -28,13 +28,14 @@ import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyIpAddress;
  */
 public class RegistrationAccept extends LinkMessage
 {
-    static final int OPCODE = 0x0003;
     //The address starts with four octets, 07310000, that have always been the same
     private static final IntField IP_ADDRESS = IntField.range(48, 79);
     private static final int ELEMENTS_OCTET = 10;
     private static final int TAG_LIFETIME = 0x05;
     private static final int TAG_GATEWAY = 0x64;
     private static final int TAG_PORT = 0x65;
+    //Tag 69 is 0 or 1, and doesn't change for a unit.  Its meaning is unknown.
+    private static final int TAG_LIFETIME_MINUTES = 0x6B;
     private static final int GATEWAY_OCTETS = 8;
     private static final IntField GATEWAY = IntField.range(32, 63);
     private static final IntField VALUE_16 = IntField.length16(0);
@@ -102,11 +103,22 @@ public class RegistrationAccept extends LinkMessage
     }
 
     /**
-     * Registration lifetime, probably in seconds (1200 in 2020 and 2024, and 3600 in 2025), or -1
+     * Registration lifetime in seconds, or -1: 1200 in 2020 and 2024, and 3600 in 2025, on DART, and 600 on Centerpoint
+     * Energy, where units register again every 600 seconds.
      */
     public int getLifetime()
     {
         int offset = find(TAG_LIFETIME, 2);
+        return offset < 0 ? -1 : getMessage().getInt(VALUE_16, offset);
+    }
+
+    /**
+     * Probably the registration lifetime in minutes, or -1 if the message doesn't have it.  This is inferred: it has always
+     * been getLifetime() / 60, in the messages of both DART (60, since 2025) and Centerpoint Energy (10).
+     */
+    public int getLifetimeMinutes()
+    {
+        int offset = find(TAG_LIFETIME_MINUTES, 2);
         return offset < 0 ? -1 : getMessage().getInt(VALUE_16, offset);
     }
 

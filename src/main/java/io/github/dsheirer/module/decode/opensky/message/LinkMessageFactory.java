@@ -27,8 +27,6 @@ import io.github.dsheirer.bits.IntField;
  */
 public final class LinkMessageFactory
 {
-    private static final IntField DISCRIMINATOR = IntField.length8(0);
-    private static final IntField BROADCAST_OPCODE = IntField.length8(8);
     private static final IntField OPCODE = IntField.length16(0);
 
     private LinkMessageFactory()
@@ -50,47 +48,38 @@ public final class LinkMessageFactory
             return new UnknownLinkMessage(message);
         }
 
-        LinkMessage created = broadcast ? createBroadcast(message) : createUnit(message);
+        LinkMessage created = create(message, Opcode.fromValue(message.getInt(OPCODE), broadcast), broadcast);
         return created != null ? created : new UnknownLinkMessage(message);
     }
 
-    private static LinkMessage createBroadcast(CorrectedBinaryMessage message)
+    /** Creates the message, or returns null if the opcode is unknown or the length is wrong for the opcode. */
+    private static LinkMessage create(CorrectedBinaryMessage message, Opcode opcode, boolean broadcast)
     {
-        if(message.getInt(DISCRIMINATOR) == Broadcast.DISCRIMINATOR)
+        return switch(opcode)
         {
-            return switch(message.getInt(BROADCAST_OPCODE))
-            {
-                case SiteBroadcast.OPCODE -> SiteInformation.isValid(message) ? new SiteBroadcast(message) : null;
-                case NeighborBroadcast.OPCODE -> SiteInformation.isValid(message) ? new NeighborBroadcast(message) : null;
-                case NeighborListBroadcast.OPCODE ->
-                    NeighborListBroadcast.isValid(message) ? new NeighborListBroadcast(message) : null;
-                case CallsignBroadcast.OPCODE -> CallsignBroadcast.isValid(message) ? new CallsignBroadcast(message) : null;
-                case TalkgroupSetBroadcast.OPCODE ->
-                    TalkgroupSetBroadcast.isValid(message) ? new TalkgroupSetBroadcast(message) : null;
-                case ChannelBroadcast.OPCODE -> ChannelBroadcast.isValid(message) ? new ChannelBroadcast(message) : null;
-                case OtherChannelBroadcast.OPCODE ->
-                    OtherChannelBroadcast.isValid(message) ? new OtherChannelBroadcast(message) : null;
-                case NeighborChannelBroadcast.OPCODE ->
-                    NeighborChannelBroadcast.isValid(message) ? new NeighborChannelBroadcast(message) : null;
-                default -> null;
-            };
-        }
-
-        return switch(message.getInt(OPCODE))
-        {
-            case TeiAssignment.OPCODE -> TeiAssignment.isValid(message) ? new TeiAssignment(message) : null;
-            case TeiRemoval.OPCODE -> TeiRemoval.isValid(message) ? new TeiRemoval(message) : null;
-            default -> null;
-        };
-    }
-
-    private static LinkMessage createUnit(CorrectedBinaryMessage message)
-    {
-        return switch(message.getInt(OPCODE))
-        {
-            case RegistrationAccept.OPCODE -> RegistrationAccept.isValid(message) ? new RegistrationAccept(message) : null;
-            case ServiceMessage.OPCODE -> ServiceMessage.isValid(message) ? new ServiceMessage(message) : null;
-            default -> SecurityMessage.isValid(message) ? new SecurityMessage(message) : null;
+            case CHANNEL_BROADCAST -> ChannelBroadcast.isValid(message) ? new ChannelBroadcast(message) : null;
+            case OTHER_CHANNEL_BROADCAST ->
+                OtherChannelBroadcast.isValid(message) ? new OtherChannelBroadcast(message) : null;
+            case NEIGHBOR_CHANNEL_BROADCAST ->
+                NeighborChannelBroadcast.isValid(message) ? new NeighborChannelBroadcast(message) : null;
+            case SITE_BROADCAST -> SiteInformation.isValid(message) ? new SiteBroadcast(message) : null;
+            case NEIGHBOR_BROADCAST -> SiteInformation.isValid(message) ? new NeighborBroadcast(message) : null;
+            case NEIGHBOR_LIST_BROADCAST ->
+                NeighborListBroadcast.isValid(message) ? new NeighborListBroadcast(message) : null;
+            case CALLSIGN_BROADCAST -> CallsignBroadcast.isValid(message) ? new CallsignBroadcast(message) : null;
+            case POSITION_RECORD_BROADCAST ->
+                PositionRecordBroadcast.isValid(message) ? new PositionRecordBroadcast(message) : null;
+            case TALKGROUP_SET_BROADCAST ->
+                TalkgroupSetBroadcast.isValid(message) ? new TalkgroupSetBroadcast(message) : null;
+            case TALKGROUP_SET_REMOVAL ->
+                TalkgroupSetShortBroadcast.isValid(message) ? new TalkgroupSetShortBroadcast(message) : null;
+            case TEI_REQUEST, TEI_CHECK, TEI_CHECK_RESPONSE -> TeiManagement.create(message, opcode);
+            case TEI_ASSIGNMENT -> TeiAssignment.isValid(message) ? new TeiAssignment(message) : null;
+            case TEI_REMOVAL -> TeiRemoval.isValid(message) ? new TeiRemoval(message) : null;
+            case REGISTRATION_ACCEPT -> RegistrationAccept.isValid(message) ? new RegistrationAccept(message) : null;
+            case SERVICE_MESSAGE -> ServiceMessage.isValid(message) ? new ServiceMessage(message) : null;
+            //Security messages are sent to one unit, and are recognized by their protocol
+            case UNKNOWN -> !broadcast && SecurityMessage.isValid(message) ? new SecurityMessage(message) : null;
         };
     }
 }

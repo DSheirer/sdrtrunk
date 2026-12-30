@@ -223,7 +223,7 @@ public class OpenSkyMessage extends Message
 
         if(header.isValid())
         {
-            sb.append(String.format(" SF:%02d%s", header.getSuperframeSlot(), header.isAlternateFormat() ? " ALT" : ""));
+            sb.append(String.format(" SF:%02d%s", header.getSuperframeSlot(), header.isVoice() ? " VOICE SLOT" : ""));
         }
         else
         {

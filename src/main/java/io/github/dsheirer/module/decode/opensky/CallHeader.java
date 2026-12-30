@@ -27,13 +27,15 @@ import java.util.List;
 
 /**
  * Call header: a main packet with raw prefix 1110, sent in a call's timeslot before the voice packets, and repeated
- * after them.  Octets, as observed on the DART system:
+ * after them.  Octets, as observed on the DART and Centerpoint Energy systems:
  * <pre>
  *   0-1    group, most significant octet first (inferred: takes few values, eg 2101, shared by many units)
  *   2      zero
  *   3-9    unit alias, eight 7-bit characters, least significant bit first, padded with zeros
  *   10-14  unit ID, ten BCD digits
  *   15     0xF0
+ *   16-23  zero
+ *   24-32  fill of 0xAA, sent without the mask
  * </pre>
  * @param group that is called
  * @param unitId ten digits
@@ -42,12 +44,15 @@ import java.util.List;
 public record CallHeader(int group, String unitId, String alias)
 {
     private static final int PREFIX = 0xE0;
-    private static final int LENGTH = 16;
+    private static final int LENGTH = OpenSkyScrambler.MAIN_OCTETS;
     private static final int ALIAS_OFFSET = 3;
     private static final int ALIAS_LENGTH = 8;
     private static final int UNIT_OFFSET = 10;
     private static final int UNIT_OCTETS = 5;
+    private static final int TERMINATOR_OFFSET = 15;
     private static final int TERMINATOR = 0xF0;
+    private static final int FILL_OFFSET = 24;
+    private static final int FILL = 0xAA;
 
     /**
      * Parses a call header.
@@ -61,11 +66,28 @@ public record CallHeader(int group, String unitId, String alias)
             return null;
         }
 
-        byte[] data = OpenSkyScrambler.unmask(packet.packed(), LENGTH);
+        return parseField(OpenSkyScrambler.unmask(packet.packed(), LENGTH));
+    }
 
-        if((data[LENGTH - 1] & 0xFF) != TERMINATOR)
+    /**
+     * Parses the information field of a call header.
+     * @param data of 33 octets, with the mask removed
+     * @return call header, or null if the constant octets or the unit ID aren't valid
+     */
+    static CallHeader parseField(byte[] data)
+    {
+        if((data[TERMINATOR_OFFSET] & 0xFF) != TERMINATOR ||
+            !OpenSkyScrambler.isUnmasked(data, FILL_OFFSET, LENGTH, FILL))
         {
             return null;
+        }
+
+        for(int x = TERMINATOR_OFFSET + 1; x < FILL_OFFSET; x++)
+        {
+            if(data[x] != 0)
+            {
+                return null;
+            }
         }
 
         StringBuilder unit = new StringBuilder();

@@ -21,6 +21,8 @@ package io.github.dsheirer.module.decode.opensky.identifier;
 import io.github.dsheirer.identifier.patch.PatchGroup;
 import io.github.dsheirer.identifier.patch.PatchGroupIdentifier;
 import io.github.dsheirer.protocol.Protocol;
+import io.github.dsheirer.identifier.Role;
+import io.github.dsheirer.module.decode.opensky.message.TalkgroupSetBroadcast;
 import java.util.List;
 
 /**
@@ -43,6 +45,23 @@ public class OpenSkyPatchGroup extends PatchGroupIdentifier
         PatchGroup patchGroup = new PatchGroup(new OpenSkyTalkgroupIdentifier(group));
         talkgroups.forEach(talkgroup -> patchGroup.addPatchedTalkgroup(new OpenSkyTalkgroupIdentifier(talkgroup)));
         return new OpenSkyPatchGroup(patchGroup);
+    }
+
+    /** Keep individual radio destinations distinct from talkgroups in mixed sets. */
+    public static OpenSkyPatchGroup create(TalkgroupSetBroadcast set)
+    {
+        OpenSkyPatchGroup group = create(set.getGroup(), set.getTalkgroups());
+
+        for(TalkgroupSetBroadcast.Radio radio : set.getRadios())
+        {
+            if(radio.region() <= 999 && radio.agency() <= 999 && radio.unit() <= 9999)
+            {
+                group.getValue().addPatchedRadio(new OpenSkyRadioIdentifier(radio.region(),
+                    radio.agency() * 10000 + radio.unit(), Role.TO));
+            }
+        }
+
+        return group;
     }
 
     @Override

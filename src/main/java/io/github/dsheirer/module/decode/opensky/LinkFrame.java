@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.opensky;
 import io.github.dsheirer.module.decode.opensky.message.Broadcast;
 import io.github.dsheirer.module.decode.opensky.message.LinkMessage;
 import io.github.dsheirer.module.decode.opensky.message.LinkMessageFactory;
+import io.github.dsheirer.module.decode.opensky.message.ServiceDatagram;
 import java.util.Arrays;
 
 /**
@@ -38,7 +39,9 @@ public final class LinkFrame
     public enum Type
     {
         I(true), RR(false), RNR(false), REJ(false), SREJ(true), SABME(false), DM(false), UI(true), DISC(false),
-        UA(false), FRMR(true), XID(true), TEST(true);
+        UA(false), FRMR(true), XID(true), TEST(true),
+        /** Tells the unit to stop transmitting */
+        TRANSMIT_DISABLE(false);
 
         private final boolean mInformation;
 
@@ -68,6 +71,7 @@ public final class LinkFrame
         mReceiveSequence = receiveSequence;
         mInformation = information;
         mMessage = information.length == 0 ? null :
+            type == Type.I && (information[0] & 15) == 3 ? ServiceDatagram.parse(information) :
             LinkMessageFactory.create(information, type == Type.UI && tei == BROADCAST);
     }
 
@@ -119,6 +123,8 @@ public final class LinkFrame
                 case 0x87 -> Type.FRMR;
                 case 0xAF -> Type.XID;
                 case 0xE3 -> Type.TEST;
+                //Only accept the form without information
+                case 0xEF -> Type.TRANSMIT_DISABLE;
                 default -> null;
             };
             pollFinal = (control & 0x10) != 0;
@@ -171,6 +177,30 @@ public final class LinkFrame
     public boolean isCommandResponse()
     {
         return mCommandResponse;
+    }
+
+    /** Protocol of an I frame, from the low nibble of the first information octet.  Header compression is inferred. */
+    public enum Protocol
+    {
+        MOBILE_REGISTRATION, SECURITY_MANAGEMENT, CONNECTIONLESS_NETWORK, INTERNET, HEADER_COMPRESSION, UNKNOWN
+    }
+
+    public Protocol getProtocol()
+    {
+        if(mType != Type.I || mInformation.length == 0)
+        {
+            return Protocol.UNKNOWN;
+        }
+
+        return switch(mInformation[0] & 0x0F)
+        {
+            case 0 -> Protocol.MOBILE_REGISTRATION;
+            case 1 -> Protocol.SECURITY_MANAGEMENT;
+            case 2 -> Protocol.CONNECTIONLESS_NETWORK;
+            case 3 -> Protocol.INTERNET;
+            case 4 -> Protocol.HEADER_COMPRESSION;
+            default -> Protocol.UNKNOWN;
+        };
     }
 
     public Type getType()

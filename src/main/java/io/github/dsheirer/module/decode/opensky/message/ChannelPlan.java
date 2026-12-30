@@ -20,60 +20,25 @@ package io.github.dsheirer.module.decode.opensky.message;
 
 import java.util.Locale;
 
-/**
- * Converts channel numbers to frequencies.  A channel number belongs to one of the radio's RF bands, and band 8 is the
- * rebanded 800 MHz band with the FCC's channel numbers 1 to 830.  The other bands' channels aren't converted, since they
- * haven't been observed.
- *
- * Channels from 231 are verified with recordings of 14 channels.  Lower channels follow the FCC's plan and haven't been
- * observed.
- */
+/** OpenSky forward and reverse frequencies of channel numbers */
 public final class ChannelPlan
 {
-    /** Band 8: 800 MHz rebanded */
-    static final int BAND_800_REBANDED = 8;
-    /** Value of the octet before the channel number in the site and callsign broadcasts, which has always been this */
-    static final int SITE_CHANNEL_TYPE_800_REBANDED = 0x42;
-    private static final int CHANNEL_MAXIMUM = 830;
-    private static final int CHANNEL_FIRST_25_KHZ = 231;
-    private static final long FREQUENCY_FIRST_25_KHZ = 854_012_500;
-    private static final long FREQUENCY_FIRST = 851_012_500;
-    private static final int STEP = 12_500;
-    /** Mutual aid channels, which have 25 kHz to the channels on both sides instead of 12.5 kHz */
-    private static final int[] MUTUAL_AID_CHANNELS = {1, 39, 77, 115, 153};
-
     private ChannelPlan()
     {
     }
 
-    /**
-     * Frequency that the site transmits on
-     * @param band number
-     * @param channel number
-     * @return frequency in Hertz, or zero if it isn't known
-     */
+    /** Site transmit frequency in Hz, or zero for an unknown band or channel. */
     public static long getFrequency(int band, int channel)
     {
-        if(band != BAND_800_REBANDED || channel < 1 || channel > CHANNEL_MAXIMUM)
-        {
-            return 0;
-        }
+        FrequencyBandPlan.Frequencies pair = FrequencyBandPlan.lookup(band, channel);
+        return pair == null ? 0 : pair.forward();
+    }
 
-        if(channel >= CHANNEL_FIRST_25_KHZ)
-        {
-            return FREQUENCY_FIRST_25_KHZ + 2L * STEP * (channel - CHANNEL_FIRST_25_KHZ);
-        }
-
-        int steps = channel - 1;
-
-        for(int mutualAid : MUTUAL_AID_CHANNELS)
-        {
-            //Extra step before the mutual aid channel, except for the first channel, and after it
-            steps += channel >= mutualAid && mutualAid > 1 ? 1 : 0;
-            steps += channel > mutualAid ? 1 : 0;
-        }
-
-        return FREQUENCY_FIRST + (long)STEP * steps;
+    /** Site receive frequency in Hz, or zero for an unknown band or channel. */
+    public static long getReverseFrequency(int band, int channel)
+    {
+        FrequencyBandPlan.Frequencies pair = FrequencyBandPlan.lookup(band, channel);
+        return pair == null ? 0 : pair.reverse();
     }
 
     /**
@@ -81,7 +46,14 @@ public final class ChannelPlan
      */
     static int getBand(int siteChannelType)
     {
-        return siteChannelType == SITE_CHANNEL_TYPE_800_REBANDED ? BAND_800_REBANDED : -1;
+        int count = siteChannelType & 7;
+        return count == 1 || count == 2 ? (siteChannelType >>> 3) & 31 : -1;
+    }
+
+    /** Descriptor plus one or two little-endian channel numbers. Keep the legacy width for unknown layouts. */
+    static int descriptorLength(int type)
+    {
+        return (type & 7) == 1 ? 3 : 5;
     }
 
     /**
@@ -91,6 +63,7 @@ public final class ChannelPlan
     {
         long frequency = getFrequency(band, channel);
         return frequency == 0 ? String.valueOf(channel) :
-            String.format(Locale.US, "%d (%.4f MHz)", channel, frequency / 1E6);
+            String.format(Locale.US, frequency % 100 == 0 ? "%d (%.4f MHz)" : "%d (%.5f MHz)",
+                channel, frequency / 1E6);
     }
 }
