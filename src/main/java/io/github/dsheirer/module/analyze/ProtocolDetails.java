@@ -22,6 +22,18 @@ package io.github.dsheirer.module.analyze;
 import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.module.decode.dmr.message.data.csbk.motorola.ConnectPlusNeighborReport;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.LinkControlWord;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.standard.LCAdjacentSiteStatusBroadcast;
+import io.github.dsheirer.module.decode.p25.phase1.message.lc.standard.LCAdjacentSiteStatusBroadcastExplicit;
+import io.github.dsheirer.module.decode.p25.phase1.message.ldu.LDU1Message;
+import io.github.dsheirer.module.decode.p25.phase1.message.pdu.ambtc.osp.AMBTCAdjacentStatusBroadcast;
+import io.github.dsheirer.module.decode.p25.phase1.message.tdu.TDULCMessage;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.standard.osp.AdjacentStatusBroadcast;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastExplicit;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastExtendedExplicit;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.AdjacentStatusBroadcastImplicit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -96,11 +108,14 @@ public class ProtocolDetails
 
         if(identifiers != null)
         {
+            boolean neighbor = isNeighbor(message);
+
             for(Identifier identifier: identifiers)
             {
                 String label = identifier != null ? FORM_LABELS.get(identifier.getForm()) : null;
 
-                if(label != null && identifier.getValue() != null)
+                if(label != null && identifier.getValue() != null &&
+                   (!neighbor || identifier.getForm() == Form.NETWORK_ACCESS_CODE))
                 {
                     add(label, identifier.toString());
                 }
@@ -111,6 +126,31 @@ public class ProtocolDetails
         {
             mExtractor.accept(message, this);
         }
+    }
+
+    /**
+     * Indicates if the message announces neighbor sites.  Its identifiers are the neighbors', and not those of the site
+     * that sends it, except for the network access code.
+     */
+    private static boolean isNeighbor(IMessage message)
+    {
+        return switch(message)
+        {
+            case ConnectPlusNeighborReport report -> true;
+            case AdjacentStatusBroadcast tsbk -> true;
+            case AMBTCAdjacentStatusBroadcast ambtc -> true;
+            case TDULCMessage tdulc -> isNeighbor(tdulc.getLinkControlWord());
+            case LDU1Message ldu1 -> isNeighbor(ldu1.getLinkControlWord());
+            case MacMessage mac -> mac.getMacStructure() instanceof AdjacentStatusBroadcastImplicit ||
+                mac.getMacStructure() instanceof AdjacentStatusBroadcastExplicit ||
+                mac.getMacStructure() instanceof AdjacentStatusBroadcastExtendedExplicit;
+            default -> false;
+        };
+    }
+
+    private static boolean isNeighbor(LinkControlWord word)
+    {
+        return word instanceof LCAdjacentSiteStatusBroadcast || word instanceof LCAdjacentSiteStatusBroadcastExplicit;
     }
 
     /**
