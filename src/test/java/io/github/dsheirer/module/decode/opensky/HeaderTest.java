@@ -20,6 +20,7 @@ package io.github.dsheirer.module.decode.opensky;
 
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -32,8 +33,8 @@ class HeaderTest
 {
     /** Header symbols 5 to 74 of a type B slot on DART 856.0625 MHz */
     private static final String HEADER_B = "3022031230002321213032223130310311030111312320100301021000023030300020";
-    /** Header symbols 5 to 74 of a type A slot in the alternate format, with sync symbol 11 at -3 */
-    private static final String HEADER_A_ALTERNATE =
+    /** Header symbols 5 to 74 of a type A slot with voice, and sync symbol 11 at -3 */
+    private static final String HEADER_A_VOICE =
         "0022030231002223000110223320031232303121213012210020322332023103121101";
 
     //Voice packet, and symbols 0 to 79 of slots, from Centerpoint Energy
@@ -46,6 +47,18 @@ class HeaderTest
         "22313002203123113031222301021011232022010313030100203312231211102323221100000111";
     private static final String CENTERPOINT_IDLE =
         "22313002203123000222130203222303222320200301121110310230022320321210303013300100";
+
+    //Symbols 0 to 79 of consecutive slots, where the slot counter skips the numbers of active calls: call 7 on Centerpoint
+    //Energy, and calls 14 and 15, in two timeslots, on DART
+    private static final String[] COUNTER_SKIPS_7 = {
+        "22313302203123000222130203222331030123233013313022220233333010220202033313333022",
+        "22313002203123103031212101021103023310320331331010101323131013111020032132000210"};
+    private static final String[] COUNTER_SKIPS_14_15 = {
+        "22313002203123100222300011022112032221130330122130200013101321130210123002000011",
+        "22313302203023100232301211021110000132003020103003131030301310101021223013333023"};
+    /** Voice slot on DART, with symbol 11 at +3 instead of -3 */
+    private static final String VOICE_SLOT_OTHER_LEVEL =
+        "22313302203323100222300001022103013313333011220321331000230020023213233333033110";
 
     private static int[] slot(String header)
     {
@@ -75,7 +88,7 @@ class HeaderTest
         assertTrue(header.isValid());
         assertEquals(0, header.getDistance());
         assertEquals('B', header.getSlotType());
-        assertFalse(header.isAlternateFormat());
+        assertFalse(header.isVoice());
         //Symbol 31 is +1 (digit 2) and symbol 30 is -1 (digit 1)
         assertEquals(9, header.getSuperframeSlot());
         assertHeader(HEADER_B, header);
@@ -100,13 +113,13 @@ class HeaderTest
     }
 
     @Test
-    void decodesAlternateFormat()
+    void decodesVoiceSlot()
     {
-        Header header = Header.decode(slot(HEADER_A_ALTERNATE));
+        Header header = Header.decode(slot(HEADER_A_VOICE));
         assertTrue(header.isValid());
         assertEquals(0, header.getDistance());
         assertEquals('A', header.getSlotType());
-        assertTrue(header.isAlternateFormat());
+        assertTrue(header.isVoice());
         //Symbol 31 is +1 (digit 3) and symbol 30 is +3 (digit 2)
         assertEquals(14, header.getSuperframeSlot());
     }
@@ -195,6 +208,44 @@ class HeaderTest
         assertEquals(31, header.getCallChannel());
         assertEquals(1024 + 7, header.getGroup());
         assertEquals(2, header.getChannel());
+    }
+
+    @Test
+    void voiceSlot()
+    {
+        assertTrue(Header.decode(received(CENTERPOINT_VOICE)).isVoice());
+        assertFalse(Header.decode(received(CENTERPOINT_ANNOUNCEMENT)).isVoice());
+        assertFalse(Header.decode(received(CENTERPOINT_IDLE)).isVoice());
+        Header header = Header.decode(received(VOICE_SLOT_OTHER_LEVEL));
+        assertTrue(header.isValid());
+        assertEquals(3, header.getLevel(11));
+        assertEquals(6, header.getCallNumber());
+        assertTrue(header.isVoice());
+    }
+
+    /** The slot counter skips the numbers of the calls that are active on the channel. */
+    @Test
+    void skippedCallNumbers()
+    {
+        Header previous = Header.decode(received(COUNTER_SKIPS_7[0]));
+        Header header = Header.decode(received(COUNTER_SKIPS_7[1]));
+        assertEquals(6, previous.getSuperframeSlot());
+        assertEquals(8, header.getSuperframeSlot());
+        assertEquals(7, header.getCallNumber());
+        assertEquals(List.of(7), header.getSkippedCallNumbers(previous));
+
+        Header first = Header.decode(received(COUNTER_SKIPS_14_15[0]));
+        Header second = Header.decode(received(COUNTER_SKIPS_14_15[1]));
+        assertEquals(13, first.getSuperframeSlot());
+        assertEquals(14, first.getCallNumber());
+        assertEquals(1, second.getSuperframeSlot());
+        assertEquals(15, second.getCallNumber());
+        assertEquals(List.of(14, 15), second.getSkippedCallNumbers(first));
+
+        assertEquals(List.of(), header.getSkippedCallNumbers(first), "Slots are missing");
+        assertEquals(List.of(), header.getSkippedCallNumbers(header), "The same slot");
+        assertEquals(List.of(), header.getSkippedCallNumbers(null));
+        assertEquals(List.of(), header.getSkippedCallNumbers(Header.decode(OpenSkyTestSignal.slots(1, 3))), "Not valid");
     }
 
     /** The vocoder is in the header of the call's channel.  The other channel can have a call with the same number. */

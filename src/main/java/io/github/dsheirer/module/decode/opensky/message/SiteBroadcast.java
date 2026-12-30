@@ -25,8 +25,6 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
  */
 public class SiteBroadcast extends SiteInformation
 {
-    static final int OPCODE = 0x1E;
-
     SiteBroadcast(CorrectedBinaryMessage message)
     {
         super(message);

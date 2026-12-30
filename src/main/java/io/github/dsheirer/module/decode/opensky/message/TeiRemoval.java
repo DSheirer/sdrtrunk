@@ -25,7 +25,6 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
  */
 public class TeiRemoval extends LinkMessage
 {
-    static final int OPCODE = 0x0F06;
     private static final int TEI_OCTET = 2;
 
     TeiRemoval(CorrectedBinaryMessage message)

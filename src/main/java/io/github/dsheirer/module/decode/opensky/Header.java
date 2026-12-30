@@ -30,14 +30,16 @@ import io.github.dsheirer.bits.IntField;
  * systems, with l and h for the low and high Gray bits of a symbol:
  * <pre>
  *   symbols 5, 40, 41  slot type: A = -3, -3, +3 and B = +3, +3, -3.  The type is outside of the code.
- *   symbol 11          slot format: -1 for the main format, -3 for the alternate format (about 1 slot in 9)
+ *   symbol 11          -1 when the packet that ends in the slot isn't voice, and usually -3 when it is.  In a few voice
+ *                      slots it's +1 or +3, and the reason is unknown.
  *   14l                vocoder of the active call: 1 for AMBE+2 and 0 for the older vocoder
- *   15l                unknown.  Set during some calls, on a channel that doesn't carry the call.
+ *   15l                unknown.  On a channel that doesn't carry the call, it changes from 0 to 1 during some calls, at
+ *                      varying times.  It doesn't select the call's timeslot.
  *   15h                unknown.  Set in half of the DART idle slots in October 2025.
  *   16-23              group of the active call, 16 bits.  Without a call: 1024 plus a number that identifies the site.
  *   24h, 25, 26        index of the channel that carries the active call, or 31 without a call
  *   28h, 29, 24l       number of the active call, or 0 without a call
- *   30-31              superframe slot counter, 1 to 15 (see getSuperframeSlot)
+ *   30-31              slot counter, 1 to 15, without the numbers of the channel's active calls (see getSuperframeSlot)
  *   32                 index of the channel that sends the header
  * </pre>
  * Every channel of a site announces the site's active calls, so a header can be for a call on another channel.
@@ -69,6 +71,9 @@ public final class Header
     /** First of the two marker symbols that also have the slot type */
     private static final int MARKER = 40;
     private static final int FORMAT = 11;
+    /** Level of the format symbol in a slot that doesn't have voice */
+    private static final int FORMAT_MAIN = 1;
+    private static final int TIMESLOTS = 4;
     private static final int VOCODER = 14;
     private static final int COUNTER_HIGH = 31;
     private static final int COUNTER_LOW = 30;
@@ -236,21 +241,52 @@ public final class Header
         return getLevel(TYPE) == 0 ? 'A' : 'B';
     }
 
-    /** Indicates the alternate slot format: sync symbol 11 at -3 instead of -1. */
-    public boolean isAlternateFormat()
+    /**
+     * Indicates that the packet that ends in this slot is voice, even when the packet itself can't be corrected.  This
+     * matched all but 4 of about 28,400 voice packets, and all of the call header and data link packets.
+     */
+    public boolean isVoice()
     {
-        return getLevel(FORMAT) == 0;
+        return getLevel(FORMAT) != FORMAT_MAIN;
     }
 
     /**
-     * Superframe slot counter: steps 1 to 15 from slot to slot, then starts again at 1.  On DART it skips a value
-     * about once every 20 slots, with no slot missing, so it isn't a plain slot index.  Symbol 31 is the high base-4
-     * digit and symbol 30 the low digit, with levels -3, -1, +3, +1 counting 0, 1, 2, 3.
+     * Slot counter: steps 1 to 15 from slot to slot, then starts again at 1.  It skips the number of each call that is
+     * active on the channel that sends the header, but not of the calls on the site's other channels (see
+     * getSkippedCallNumbers).  Its purpose is unknown.  Symbol 31 is the high base-4 digit and symbol 30 the low digit,
+     * with levels -3, -1, +3, +1 counting 0, 1, 2, 3.
      * @return 1 to 15
      */
     public int getSuperframeSlot()
     {
         return 4 * COUNTER_DIGIT[getLevel(COUNTER_HIGH)] + COUNTER_DIGIT[getLevel(COUNTER_LOW)];
+    }
+
+    /**
+     * Numbers of calls that are active on this channel, from the values that the slot counter skipped.  They don't depend
+     * on the header's call number, which can be for another call.  A call's number is only skipped when the counter gets to
+     * it, about once every 14 slots, so no skipped value doesn't mean that there isn't a call.
+     * @param previous header, which must be from the slot directly before this one
+     * @return numbers, 1 to 15, or an empty list if nothing was skipped, either header isn't valid, or more values were
+     * skipped than the channel has timeslots, which means that slots are missing
+     */
+    public java.util.List<Integer> getSkippedCallNumbers(Header previous)
+    {
+        if(previous == null || !previous.isValid() || !isValid())
+        {
+            return java.util.List.of();
+        }
+
+        java.util.List<Integer> skipped = new java.util.ArrayList<>();
+        int expected = previous.getSuperframeSlot() % 15 + 1;
+
+        while(expected != getSuperframeSlot() && skipped.size() <= TIMESLOTS)
+        {
+            skipped.add(expected);
+            expected = expected % 15 + 1;
+        }
+
+        return skipped.size() > TIMESLOTS ? java.util.List.of() : skipped;
     }
 
     /** Call number, call channel, group and own channel, with the field mask removed. */

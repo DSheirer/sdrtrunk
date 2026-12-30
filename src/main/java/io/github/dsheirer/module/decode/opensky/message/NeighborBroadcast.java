@@ -25,8 +25,6 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
  */
 public class NeighborBroadcast extends SiteInformation
 {
-    static final int OPCODE = 0x1F;
-
     NeighborBroadcast(CorrectedBinaryMessage message)
     {
         super(message);

@@ -29,7 +29,6 @@ import java.util.List;
  */
 public class ServiceMessage extends LinkMessage
 {
-    static final int OPCODE = 0x000B;
     static final int TAG_REGISTRATION = 0x67;
     static final int TAG_SERVICE = 0x68;
     /** Follows a registration accept */
@@ -40,8 +39,10 @@ public class ServiceMessage extends LinkMessage
     private static final IntField LENGTH = IntField.length16(24);
     private static final IntField TYPE = IntField.length8(56);
     //Talkgroup sets, in the messages that have them
-    private static final int TYPE_TALKGROUPS = 0x96;
     private static final IntField FORMAT = IntField.length8(48);
+    private static final IntField SEQUENCE = IntField.length8(64);
+    //Follows two octets that have always been zero
+    private static final IntField PROFILE_POSITIONS = IntField.length16(88);
     private static final int FORMAT_TALKGROUP_SETS = 0x08;
     private static final IntField SET_COUNT = IntField.length8(128);
     private static final int SETS_OCTET = 17;
@@ -71,6 +72,12 @@ public class ServiceMessage extends LinkMessage
             getOctets(message) == HEADER_OCTETS + message.getInt(LENGTH);
     }
 
+    /** Meaning of the service type. The raw value remains available via getType(). */
+    public ServiceType getServiceType()
+    {
+        return getOctet(getMessage(), 5) == 0x49 ? ServiceType.fromValue(getType()) : ServiceType.UNKNOWN;
+    }
+
     public int getType()
     {
         return getMessage().getInt(TYPE);
@@ -81,7 +88,32 @@ public class ServiceMessage extends LinkMessage
      */
     public boolean isSignOff()
     {
-        return getType() == TYPE_SIGN_OFF;
+        return getServiceType() == ServiceType.DEREGISTRATION_ACKNOWLEDGE;
+    }
+
+    /** Indicates an acknowledgement that has the sequence number and the profile positions */
+    private boolean hasProfile()
+    {
+        return (getServiceType() == ServiceType.NETWORK_ACKNOWLEDGE || getServiceType() == ServiceType.PROFILE_ACKNOWLEDGE) &&
+            getMessage().size() > PROFILE_POSITIONS.end();
+    }
+
+    /**
+     * Sequence number, 0 to 255, or -1 if the message doesn't have one.  It increases by one for each of these messages to
+     * the unit, and is the same when a message is repeated.  This is inferred.
+     */
+    public int getSequence()
+    {
+        return hasProfile() ? getMessage().getInt(SEQUENCE) : -1;
+    }
+
+    /**
+     * Positions in the unit's selected profile that have a talkgroup, as a mask of up to 16 positions, or -1 if the message
+     * doesn't have it.  This is inferred: the members of the unit's talkgroup sets have always been within the mask.
+     */
+    public int getProfilePositions()
+    {
+        return hasProfile() ? getMessage().getInt(PROFILE_POSITIONS) : -1;
     }
 
     /**
@@ -91,7 +123,7 @@ public class ServiceMessage extends LinkMessage
     {
         List<TalkgroupSet> sets = new ArrayList<>();
 
-        if(getType() == TYPE_TALKGROUPS && getMessage().getInt(FORMAT) == FORMAT_TALKGROUP_SETS &&
+        if(getServiceType() == ServiceType.NETWORK_ACKNOWLEDGE && getMessage().getInt(FORMAT) == FORMAT_TALKGROUP_SETS &&
             getOctets(getMessage()) >= SETS_OCTET &&
             getOctets(getMessage()) == SETS_OCTET + SET_OCTETS * getMessage().getInt(SET_COUNT))
         {
@@ -117,7 +149,8 @@ public class ServiceMessage extends LinkMessage
         }
 
         List<TalkgroupSet> sets = getTalkgroupSets();
-        return String.format("SERVICE MESSAGE TYPE:%02X", getType()) + (sets.isEmpty() ? "" :
+        String label = getServiceType() == ServiceType.UNKNOWN ? "" : " " + getServiceType();
+        return String.format("SERVICE MESSAGE TYPE:%02X", getType()) + label + (sets.isEmpty() ? "" :
             " TALKGROUP SETS " + sets.stream().map(TalkgroupSet::group).toList());
     }
 }

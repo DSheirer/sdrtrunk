@@ -30,7 +30,6 @@ import java.util.List;
  */
 public class NeighborChannelBroadcast extends ChannelInformation
 {
-    static final int OPCODE = 0x16;
     private static final IntField NEIGHBOR_COUNT = IntField.length8(16);
     private static final int NEIGHBORS_OCTET = 3;
     private static final int NEIGHBOR_OCTETS = 2;

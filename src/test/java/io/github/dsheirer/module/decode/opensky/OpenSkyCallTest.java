@@ -38,6 +38,7 @@ import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
 import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyPatchGroup;
+import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyTalkgroupIdentifier;
 import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyRadioIdentifier;
 import io.github.dsheirer.module.decode.opensky.message.NeighborListBroadcast;
 import io.github.dsheirer.module.decode.opensky.message.LinkMessage;
@@ -123,6 +124,21 @@ class OpenSkyCallTest
         assertNull(CallHeader.parse(packet(CONTROL)));
         assertNull(CallHeader.parse(null));
         assertNull(CallHeader.parse(new PacketCode.Result(new byte[47], -1)));
+    }
+
+    /** The octets after the unit ID are the same in every call header. */
+    @Test
+    void callHeaderConstantOctets()
+    {
+        byte[] data = OpenSkyScrambler.unmask(packet(HEADER).packed(), OpenSkyScrambler.MAIN_OCTETS);
+        assertNotNull(CallHeader.parseField(data));
+
+        for(int octet = 15; octet < data.length; octet++)
+        {
+            byte[] changed = data.clone();
+            changed[octet] ^= 1;
+            assertNull(CallHeader.parseField(changed), "octet " + octet);
+        }
     }
 
     @Test
@@ -342,7 +358,152 @@ class OpenSkyCallTest
 
         LinkFrame frame = LinkFrame.parse(HexFormat.of().parseHex(hex));
         assertInstanceOf(TalkgroupSetBroadcast.class, frame.getMessage());
-        return new OpenSkyMessage(1000, OpenSkyTestSignal.slots(1, 5), 0, false)
+        return linkFrame(frame);
+    }
+
+    @Test
+    void mixedPatchDestinations()
+    {
+        Calls calls = new Calls();
+        calls.receive(linkFrame(LinkFrame.parse(HexFormat.of().parseHex("01032A28350821800000020260040100D600C80179"))));
+        calls.feed(HEADER, null, null, null, VOICE);
+        IDecodeEvent event = calls.mEvents.getFirst();
+        assertPatch(event, 2101, 1120);
+        var patch = assertInstanceOf(OpenSkyPatchGroup.class, event.getIdentifierCollection().getToIdentifier());
+        var radios = patch.getValue().getPatchedRadioIdentifiers();
+        assertEquals(1, radios.size());
+        assertEquals(Role.TO, radios.getFirst().getRole());
+        assertEquals("214-200-0377", radios.getFirst().toString());
+    }
+
+    @Test
+    void withdrawOnlyMatchingSetRevision()
+    {
+        Calls calls = new Calls();
+        calls.receive(link(2101, 1120, 1420));
+        calls.feed(HEADER, null, null, null, VOICE);
+        IDecodeEvent event = calls.mEvents.getFirst();
+        assertPatch(event, 2101, 1120, 1420);
+
+        //The current set has control 0x21 (sequence 1). Ignore another group and a stale sequence.
+        calls.receive(linkFrame(LinkFrame.parse(HexFormat.of().parseHex("01032A29360821"))));
+        calls.receive(linkFrame(LinkFrame.parse(HexFormat.of().parseHex("01032A29350820"))));
+        calls.feed(null, null, VOICE);
+        assertPatch(event, 2101, 1120, 1420);
+
+        //Same sequence, different upper flags. Duplicate withdrawals are harmless.
+        calls.receive(linkFrame(LinkFrame.parse(HexFormat.of().parseHex("01032A29350881"))));
+        calls.receive(linkFrame(LinkFrame.parse(HexFormat.of().parseHex("01032A29350881"))));
+        calls.feed(null, null, VOICE);
+        assertEquals(DecodeEventType.CALL_GROUP, event.getEventType());
+        assertInstanceOf(OpenSkyTalkgroupIdentifier.class, event.getIdentifierCollection().getToIdentifier());
+    }
+
+    /** Sets that Centerpoint Energy site 7 replaced and withdrew on December 29, 2026.  Two have the same sequence. */
+    @Test
+    void recordedSetRemovals()
+    {
+        Calls calls = new Calls();
+        receiveBroadcasts(calls,
+            "2A285AEE218000000C02560402820502E605024A0602120702F20302D80402AE06021E0502DA07027607023E08",
+            "2A28A8EE208000000D026004028C0502F00502540602FC03021C0702E20402B80602320A02E407022805028007024808",
+            "2A28A7EE2180000002028913028A13");
+        assertSets(calls, 61018, 61095, 61096);
+        receiveBroadcasts(calls, "2A29A8EE20");
+        assertSets(calls, 61018, 61095);
+        receiveBroadcasts(calls,
+            "2A2861EE228000000D026004028C0502540602F005021C0702FC0302320A02B80602E20402280502E407024808028007");
+        assertSets(calls, 61018, 61025, 61095);
+        receiveBroadcasts(calls, "2A295AEE21");
+        assertSets(calls, 61025, 61095);
+        receiveBroadcasts(calls, "2A2961EE22");
+        assertSets(calls, 61095);
+    }
+
+    private void receiveBroadcasts(Calls calls, String... broadcasts)
+    {
+        for(String broadcast : broadcasts)
+        {
+            calls.receive(linkFrame(LinkFrame.parse(HexFormat.of().parseHex("0103" + broadcast))));
+        }
+    }
+
+    /** Checks the talkgroup sets in the activity summary, which only the first timeslot has */
+    private static void assertSets(Calls calls, Integer... groups)
+    {
+        String summary = calls.mStates.getFirst().getActivitySummary();
+        String sets = summary.substring(summary.indexOf("\nTalkgroup sets") + 1,
+            summary.indexOf("\nLast calls on other channels"));
+        assertEquals(List.of(groups), sets.lines().skip(1).map(set -> Integer.valueOf(set.trim().split(" ")[0]))
+            .toList());
+    }
+
+    /** The site sends a unit's frame again until the unit acknowledges it, which isn't another registration. */
+    @Test
+    void repeatedUnitFrames()
+    {
+        //Frames that Centerpoint Energy sent to TEI 3622: an accept, the next message, and the accept again
+        String accept = "0003073100000A6A400B050202586B02000A690200016A01146408073100000A6A000A65022E2067000100";
+        Calls calls = new Calls();
+        calls.receive(unitFrame(1000, 3622, 28, 28, false, accept));
+        assertRegistrations(calls, 1);
+        calls.receive(unitFrame(1262, 3622, 29, 29, false, "000B6800094907960D00007FFF00"));
+        calls.receive(unitFrame(1554, 3622, 28, 29, false, accept));
+        //Repeats with the poll bit, every five seconds
+        calls.receive(unitFrame(6554, 3622, 28, 29, true, accept));
+        calls.receive(unitFrame(11554, 3622, 28, 29, true, accept));
+        assertRegistrations(calls, 1);
+
+        //Another unit with the same sequence number, and the next registration of the first unit
+        calls.receive(unitFrame(12000, 3623, 28, 28, false, accept));
+        assertRegistrations(calls, 2);
+        calls.receive(unitFrame(601_000, 3622, 30, 30, false, accept));
+        assertRegistrations(calls, 3);
+
+        //The sequence numbers start again with a new data link
+        calls.receive(linkFrame(602_000, frame(3622, "7F")));
+        calls.receive(unitFrame(603_000, 3622, 30, 0, false, accept));
+        assertRegistrations(calls, 4);
+
+        //The same frame long after isn't a repeat, since the sequence numbers wrap
+        calls.receive(unitFrame(603_001 + OpenSkyDecoderState.REPEAT_INTERVAL, 3622, 30, 0, false, accept));
+        assertRegistrations(calls, 5);
+
+        //Sign off
+        calls.receive(unitFrame(640_000, 3622, 31, 1, false, "000B68000449079C00"));
+        calls.receive(unitFrame(645_000, 3622, 31, 1, true, "000B68000449079C00"));
+        assertEquals(1, calls.mEvents.stream().filter(e -> e.getEventType() == DecodeEventType.DEREGISTER).count());
+    }
+
+    private static void assertRegistrations(Calls calls, int count)
+    {
+        assertEquals(count, calls.mEvents.stream().filter(e -> e.getEventType() == DecodeEventType.REGISTER).count());
+        assertTrue(calls.mStates.getFirst().getActivitySummary().contains("\nData registrations " + count + "\n"));
+    }
+
+    /** Frame to a unit, with the control field and information in hexadecimal */
+    private static LinkFrame frame(int tei, String content)
+    {
+        return LinkFrame.parse(HexFormat.of().parseHex(String.format("%02X%02X", tei >> 7 << 2 | 2, (tei & 0x7F) << 1 | 1) +
+            content));
+    }
+
+    private OpenSkyMessage unitFrame(long timestamp, int tei, int send, int receive, boolean poll, String information)
+    {
+        LinkFrame frame = frame(tei, String.format("%02X%02X", send << 1, receive << 1 | (poll ? 1 : 0)) + information);
+        assertEquals(tei, frame.getTei());
+        assertEquals(send, frame.getSendSequence());
+        return linkFrame(timestamp, frame);
+    }
+
+    private OpenSkyMessage linkFrame(LinkFrame frame)
+    {
+        return linkFrame(1000, frame);
+    }
+
+    private OpenSkyMessage linkFrame(long timestamp, LinkFrame frame)
+    {
+        return new OpenSkyMessage(timestamp, OpenSkyTestSignal.slots(1, 5), 0, false)
         {
             @Override
             public List<LinkFrame> getLinkFrames()
@@ -353,7 +514,7 @@ class OpenSkyCallTest
             @Override
             public List<LinkMessage> getLinkMessages()
             {
-                return List.of(frame.getMessage());
+                return frame.getMessage() == null ? List.of() : List.of(frame.getMessage());
             }
 
             @Override

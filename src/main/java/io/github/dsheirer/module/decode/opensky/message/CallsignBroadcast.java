@@ -28,14 +28,16 @@ import io.github.dsheirer.map.GeoPosition;
  */
 public class CallsignBroadcast extends Broadcast
 {
-    static final int OPCODE = 0x21;
     private static final FragmentedIntField LATITUDE = littleEndian32(16);
     private static final FragmentedIntField LONGITUDE = littleEndian32(48);
     private static final IntField CHANNEL_TYPE = IntField.length8(80);
     private static final FragmentedIntField CHANNEL_NUMBER = littleEndian16(88);
-    //Includes the zero that ends the callsign
-    private static final IntField CALLSIGN_LENGTH = IntField.length8(120);
-    private static final int CALLSIGN_OCTET = 16;
+    private static final int DESCRIPTOR = 10;
+
+    private static int lengthOffset(CorrectedBinaryMessage message)
+    {
+        return DESCRIPTOR + ChannelPlan.descriptorLength(message.getInt(CHANNEL_TYPE));
+    }
 
     CallsignBroadcast(CorrectedBinaryMessage message)
     {
@@ -44,14 +46,32 @@ public class CallsignBroadcast extends Broadcast
 
     static boolean isValid(CorrectedBinaryMessage message)
     {
-        return getOctets(message) > CALLSIGN_OCTET &&
-            getOctets(message) == CALLSIGN_OCTET + message.getInt(CALLSIGN_LENGTH) &&
-            getOctet(message, getOctets(message) - 1) == 0;
+        int size = getOctets(message);
+        if(size <= DESCRIPTOR)
+        {
+            return false;
+        }
+        int offset = lengthOffset(message);
+        return size > offset + 1 && size == offset + 1 + getOctet(message, offset) &&
+            getOctet(message, size - 1) == 0;
     }
 
     public String getCallsign()
     {
-        return getMessage().parseISO8(8 * CALLSIGN_OCTET, getMessage().getInt(CALLSIGN_LENGTH) - 1).trim();
+        int offset = lengthOffset(getMessage());
+        return getMessage().parseISO8(8 * (offset + 1), getOctet(getMessage(), offset) - 1).trim();
+    }
+
+    public int getBand()
+    {
+        return ChannelPlan.getBand(getMessage().getInt(CHANNEL_TYPE));
+    }
+
+    /** Second channel number or -1 if absent. */
+    public int getSecondChannel()
+    {
+        return (getMessage().getInt(CHANNEL_TYPE) & 7) == 2 ?
+            getOctet(getMessage(), 13) | (getOctet(getMessage(), 14) << 8) : -1;
     }
 
     /**
@@ -82,7 +102,7 @@ public class CallsignBroadcast extends Broadcast
     public String toString()
     {
         return "CALLSIGN " + getCallsign() + " CHANNEL " +
-            ChannelPlan.format(ChannelPlan.getBand(getMessage().getInt(CHANNEL_TYPE)), getChannel()) +
+            ChannelPlan.format(getBand(), getChannel()) +
             (getLocation().isEmpty() ? "" : " LOCATION " + getLocation());
     }
 }

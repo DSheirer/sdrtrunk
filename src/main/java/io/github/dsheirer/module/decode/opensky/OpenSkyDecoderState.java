@@ -46,9 +46,11 @@ import io.github.dsheirer.module.decode.opensky.message.ServiceMessage;
 import io.github.dsheirer.module.decode.opensky.message.SiteBroadcast;
 import io.github.dsheirer.module.decode.opensky.message.SiteInformation;
 import io.github.dsheirer.module.decode.opensky.message.TalkgroupSetBroadcast;
+import io.github.dsheirer.module.decode.opensky.message.TalkgroupSetShortBroadcast;
 import io.github.dsheirer.module.decode.opensky.message.TeiAssignment;
 import io.github.dsheirer.module.decode.opensky.message.TeiRemoval;
 import io.github.dsheirer.protocol.Protocol;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +66,11 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
     static final long CALL_TIMEOUT = 700;
     /** Interval to send a site's unchanged location again, which restores it after the map's tracks are deleted. */
     static final long LOCATION_INTERVAL = 600_000;
+    /**
+     * Longest time, in milliseconds, between a unit's data link frame and its repeat.  The site repeats a frame every five
+     * seconds until the unit acknowledges it.
+     */
+    static final long REPEAT_INTERVAL = 30_000;
     private Call mCall;
     private VoicePacket mUnconfirmed;
     private long mUnconfirmedTime;
@@ -73,8 +80,10 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
     /** Equipment identifiers and IP addresses of the units with a data link, by temporary equipment identifier (TEI) */
     private final Map<Integer,String> mEquipment = new HashMap<>();
     private final Map<Integer, OpenSkyIpAddress> mAddresses = new HashMap<>();
+    /** Recent I frames to each unit, by TEI and then by send sequence number, to recognize a repeat */
+    private final Map<Integer,Map<Integer,UnitFrame>> mUnitFrames = new HashMap<>();
     /** Talkgroups of each talkgroup set.  Every timeslot's state has them, for its calls. */
-    private final Map<Integer,List<Integer>> mTalkgroupSets = new TreeMap<>();
+    private final Map<Integer,TalkgroupSetBroadcast> mTalkgroupSets = new TreeMap<>();
     /** Channels at the site, with their frequencies, by index, and the index of this channel, from the site broadcasts */
     private final Map<Integer,String> mChannels = new HashMap<>();
     private int mChannelIndex;
@@ -99,6 +108,11 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
         private long mLast;
         /** True when the header arrived after the most recent voice packet, so it can belong to a following call */
         private boolean mHeaderLast;
+    }
+
+    /** I frame that was sent to a unit */
+    private record UnitFrame(byte[] information, long timestamp)
+    {
     }
 
     /**
@@ -186,15 +200,27 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
 
         for(LinkMessage message : slot.getLinkMessages())
         {
+            int group;
             if(message instanceof TalkgroupSetBroadcast set)
             {
-                mTalkgroupSets.put(set.getGroup(), set.getTalkgroups());
+                group = set.getGroup();
+                mTalkgroupSets.put(group, set);
+            }
+            else if(message instanceof TalkgroupSetShortBroadcast removal &&
+                removal.matches(mTalkgroupSets.get(removal.getGroup())))
+            {
+                group = removal.getGroup();
+                mTalkgroupSets.remove(group);
+            }
+            else
+            {
+                continue;
+            }
 
-                //The call started before the set was received
-                if(mCall != null && mCall.mGroup == set.getGroup())
-                {
-                    setGroup(set.getGroup());
-                }
+            //A set can be announced or withdrawn while this call is active.
+            if(mCall != null && mCall.mGroup == group)
+            {
+                setGroup(group);
             }
         }
     }
@@ -210,8 +236,39 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
         }
     }
 
+    /**
+     * Indicates that a frame repeats a recent I frame to the unit: the same send sequence number and information.  The site
+     * can send the unit's next frame before the repeat, and the receive sequence number can be higher in the repeat.
+     */
+    private boolean isRepeat(LinkFrame frame, long timestamp)
+    {
+        switch(frame.getType())
+        {
+            case I ->
+            {
+                Map<Integer,UnitFrame> recent = mUnitFrames.computeIfAbsent(frame.getTei(), tei -> new HashMap<>());
+                recent.values().removeIf(previous -> Math.abs(timestamp - previous.timestamp()) > REPEAT_INTERVAL);
+                UnitFrame current = new UnitFrame(frame.getInformation(), timestamp);
+                UnitFrame previous = recent.put(frame.getSendSequence(), current);
+                return previous != null && Arrays.equals(previous.information(), current.information());
+            }
+            //The sequence numbers start again when a data link starts or ends
+            case SABME, UA, DISC, DM -> mUnitFrames.remove(frame.getTei());
+            default ->
+            {
+            }
+        }
+
+        return false;
+    }
+
     private void process(LinkFrame frame, long timestamp)
     {
+        if(isRepeat(frame, timestamp))
+        {
+            return;
+        }
+
         LinkMessage message = frame.getMessage();
 
         switch(message)
@@ -234,11 +291,13 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
             {
                 mEquipment.put(assignment.getTei(), assignment.getEquipmentId());
                 mAddresses.remove(assignment.getTei());
+                mUnitFrames.remove(assignment.getTei());
             }
             case TeiRemoval removal ->
             {
                 mEquipment.remove(removal.getTei());
                 mAddresses.remove(removal.getTei());
+                mUnitFrames.remove(removal.getTei());
             }
             case RegistrationAccept registration ->
             {
@@ -439,16 +498,16 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
     private void setGroup(int group)
     {
         mCall.mGroup = group;
-        List<Integer> talkgroups = mTalkgroupSets.get(group);
+        TalkgroupSetBroadcast set = mTalkgroupSets.get(group);
 
-        if(talkgroups == null)
+        if(set == null)
         {
             getIdentifierCollection().update(new OpenSkyTalkgroupIdentifier(group));
             getIdentifierCollection().remove(IdentifierClass.USER, Form.PATCH_GROUP, Role.TO);
         }
         else
         {
-            getIdentifierCollection().update(OpenSkyPatchGroup.create(group, talkgroups));
+            getIdentifierCollection().update(OpenSkyPatchGroup.create(set));
             getIdentifierCollection().remove(IdentifierClass.USER, Form.TALKGROUP, Role.TO);
         }
     }
@@ -524,7 +583,7 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
                 .append("\nSites");
             mSites.forEach((id, site) -> sb.append("\n  ").append(id).append(' ').append(site));
             sb.append("\nTalkgroup sets");
-            mTalkgroupSets.forEach((group, talkgroups) -> sb.append("\n  ").append(group).append(' ').append(talkgroups));
+            mTalkgroupSets.forEach((group, set) -> sb.append("\n  ").append(group).append(' ').append(set.getTalkgroups()));
             sb.append("\nLast calls on other channels");
             mOtherCalls.forEach((index, call) -> sb.append("\n  CHANNEL ").append(mChannels.get(index)).append(' ')
                 .append(call));
