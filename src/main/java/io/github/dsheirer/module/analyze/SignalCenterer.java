@@ -105,6 +105,11 @@ public class SignalCenterer
     private final double mBinHz;
     private final int mUsableLow;
     private final int mUsableHigh;
+    /**
+     * Bins where the signal is searched for: the usable bandwidth, or less of it beside a neighboring signal
+     */
+    private final int mSearchLow;
+    private final int mSearchHigh;
     private final ComplexFFT mFFT;
     private final float[] mWindow;
     private final float[] mFrameI;
@@ -122,6 +127,18 @@ public class SignalCenterer
      */
     public SignalCenterer(double sampleRate, double usableBandwidth)
     {
+        this(sampleRate, usableBandwidth, 0.0);
+    }
+
+    /**
+     * Constructs an instance
+     * @param sampleRate of the channel
+     * @param usableBandwidth of the channel in Hertz, centered, where the channel filter passes the signal
+     * @param searchLimit most distance in Hertz from the channel center to search for the signal, so that a stronger
+     * neighboring signal in the channel isn't measured instead, or 0 to search the usable bandwidth
+     */
+    public SignalCenterer(double sampleRate, double usableBandwidth, double searchLimit)
+    {
         mSampleRate = sampleRate;
         int size = 256;
 
@@ -136,6 +153,10 @@ public class SignalCenterer
         int halfUsable = (int)Math.min(size / 2 - 1, Math.floor(usableBandwidth / 2.0 / mBinHz));
         mUsableLow = size / 2 - halfUsable;
         mUsableHigh = size / 2 + halfUsable;
+        int halfSearch = searchLimit > 0 ? (int)Math.min(halfUsable, Math.max(1, Math.floor(searchLimit / mBinHz))) :
+            halfUsable;
+        mSearchLow = size / 2 - halfSearch;
+        mSearchHigh = size / 2 + halfSearch;
         mFFT = ComplexFFTFactory.getComplexFFT(size);
         mWindow = WindowFactory.getWindow(WindowType.BLACKMAN_HARRIS_4, size);
         mFrameI = new float[size];
@@ -244,9 +265,9 @@ public class SignalCenterer
             return Measurement.NONE;
         }
 
-        int peakBin = mUsableLow;
+        int peakBin = mSearchLow;
 
-        for(int x = mUsableLow; x <= mUsableHigh; x++)
+        for(int x = mSearchLow; x <= mSearchHigh; x++)
         {
             if(smoothed[x] > smoothed[peakBin])
             {
@@ -257,26 +278,31 @@ public class SignalCenterer
         double peak = smoothed[peakBin];
 
         int gap = (int)Math.round(REGION_GAP_HZ / mBinHz);
-        int passbandLow = findEdge(smoothed, mSize / 2, -1, floor * PASSBAND_FLOOR_RATIO, gap);
-        int passbandHigh = findEdge(smoothed, mSize / 2, 1, floor * PASSBAND_FLOOR_RATIO, gap);
+        int passbandLow = findEdge(smoothed, mSize / 2, -1, floor * PASSBAND_FLOOR_RATIO, gap,
+            mUsableLow, mUsableHigh);
+        int passbandHigh = findEdge(smoothed, mSize / 2, 1, floor * PASSBAND_FLOOR_RATIO, gap,
+            mUsableLow, mUsableHigh);
         double passband = (passbandHigh - passbandLow + 1) * mBinHz;
 
-        if(peak < floor * SIGNAL_DETECT_RATIO)
+        //A peak at the end of a limited search is the skirt of the neighboring signal
+        boolean skirt = mSearchLow > mUsableLow && (peakBin == mSearchLow || peakBin == mSearchHigh);
+
+        if(skirt || peak < floor * SIGNAL_DETECT_RATIO)
         {
             return new Measurement(false, 0.0, 0.0, 10.0 * Math.log10(peak / floor), passband);
         }
 
         double threshold = Math.max(floor * REGION_FLOOR_RATIO, peak * REGION_PEAK_RATIO);
-        int low = findEdge(smoothed, peakBin, -1, threshold, gap);
-        int high = findEdge(smoothed, peakBin, 1, threshold, gap);
+        int low = findEdge(smoothed, peakBin, -1, threshold, gap, mSearchLow, mSearchHigh);
+        int high = findEdge(smoothed, peakBin, 1, threshold, gap, mSearchLow, mSearchHigh);
 
         //A narrow region can be one line of a line spectrum, e.g. FM with a single tone (paging tones), whose lines are
         //the tone frequency apart.  Bridge the lines, so that the center is the carrier between the outer lines.
         if((high - low + 1) * mBinHz < LINE_REGION_HZ)
         {
             int lineGap = (int)Math.round(LINE_GAP_HZ / mBinHz);
-            int lineLow = findEdge(smoothed, peakBin, -1, threshold, lineGap);
-            int lineHigh = findEdge(smoothed, peakBin, 1, threshold, lineGap);
+            int lineLow = findEdge(smoothed, peakBin, -1, threshold, lineGap, mSearchLow, mSearchHigh);
+            int lineHigh = findEdge(smoothed, peakBin, 1, threshold, lineGap, mSearchLow, mSearchHigh);
 
             if((lineHigh - lineLow + 1) * mBinHz <= LINE_SPECTRUM_MAX_HZ)
             {
@@ -411,12 +437,12 @@ public class SignalCenterer
     /**
      * Finds the last bin above the threshold in the direction from the peak, bridging gaps up to the gap length.
      */
-    private int findEdge(double[] spectrum, int peak, int direction, double threshold, int gap)
+    private static int findEdge(double[] spectrum, int peak, int direction, double threshold, int gap, int low, int high)
     {
         int edge = peak;
         int below = 0;
 
-        for(int x = peak + direction; x >= mUsableLow && x <= mUsableHigh; x += direction)
+        for(int x = peak + direction; x >= low && x <= high; x += direction)
         {
             if(spectrum[x] >= threshold)
             {

@@ -24,10 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.dsheirer.module.analyze.AnalysisSnapshot;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Random;
 import javax.sound.sampled.AudioFileFormat;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
@@ -162,5 +165,86 @@ public class SurveyChunkAnalysisTest
             assertNotSame(first, replay);
             assertArrayEquals(first, replay);
         }
+    }
+
+    /**
+     * Test: a captured signal beside a stronger one 12.5 kHz away is measured itself when its search is limited, not
+     * its neighbor
+     */
+    @Test
+    void searchLimitKeepsAStrongerNeighborOut(@TempDir Path folder) throws Exception
+    {
+        Path file = adjacentSignals(folder, 0.004, 0.012);
+        long frequency = 852_962_500;
+        assertEquals(frequency + 12_500, analyze(file, frequency, 0.0).channelFrequency(), "no limit: the neighbor");
+        assertEquals(frequency, analyze(file, frequency, 6250.0).channelFrequency());
+    }
+
+    /**
+     * Test: with nothing at the center, the retries on nearby channels don't find the neighbor outside the limit either
+     */
+    @Test
+    void searchLimitAppliesToTheRetries(@TempDir Path folder) throws Exception
+    {
+        AnalysisSnapshot snapshot = analyze(adjacentSignals(folder, 0.0, 0.012), 852_962_500, 6250.0);
+        assertTrue(snapshot.channelFrequency() <= 852_962_500 + 6250, "found " + snapshot.channelFrequency());
+    }
+
+    private static AnalysisSnapshot analyze(Path file, long frequency, double searchLimit) throws Exception
+    {
+        return SurveyChunkAnalysis.analyze(file, frequency, 0.0, searchLimit, 0, null, () -> false, null);
+    }
+
+    /**
+     * Two seconds of noise with two 9 kHz wide signals: one at the center, and one 12.5 kHz above
+     */
+    private static Path adjacentSignals(Path folder, double centerAmplitude, double neighborAmplitude) throws Exception
+    {
+        Random random = new Random(1);
+        int frames = 100_000;
+        double[] i = new double[frames];
+        double[] q = new double[frames];
+
+        for(int x = 0; x < frames; x++)
+        {
+            i[x] = random.nextGaussian() * 0.004;
+            q[x] = random.nextGaussian() * 0.004;
+        }
+
+        for(double tone = -4500.0; tone <= 4500.0; tone += 50.0)
+        {
+            double centerPhase = random.nextDouble() * 2.0 * Math.PI;
+            double neighborPhase = random.nextDouble() * 2.0 * Math.PI;
+
+            for(int x = 0; x < frames; x++)
+            {
+                double center = centerPhase + 2.0 * Math.PI * tone / 50000.0 * x;
+                double neighbor = neighborPhase + 2.0 * Math.PI * (tone + 12500.0) / 50000.0 * x;
+                i[x] += centerAmplitude * Math.cos(center) + neighborAmplitude * Math.cos(neighbor);
+                q[x] += centerAmplitude * Math.sin(center) + neighborAmplitude * Math.sin(neighbor);
+            }
+        }
+
+        byte[] bytes = new byte[frames * 4];
+
+        for(int x = 0; x < frames; x++)
+        {
+            short left = (short)Math.clamp(Math.round(i[x] * Short.MAX_VALUE), -32767, 32767);
+            short right = (short)Math.clamp(Math.round(q[x] * Short.MAX_VALUE), -32767, 32767);
+            bytes[4 * x] = (byte)left;
+            bytes[4 * x + 1] = (byte)(left >> 8);
+            bytes[4 * x + 2] = (byte)right;
+            bytes[4 * x + 3] = (byte)(right >> 8);
+        }
+
+        Path path = folder.resolve("adjacent.wav");
+        AudioFormat format = new AudioFormat(50000, 16, 2, true, false);
+
+        try(AudioInputStream audio = new AudioInputStream(new ByteArrayInputStream(bytes), format, frames))
+        {
+            AudioSystem.write(audio, AudioFileFormat.Type.WAVE, path.toFile());
+        }
+
+        return path;
     }
 }

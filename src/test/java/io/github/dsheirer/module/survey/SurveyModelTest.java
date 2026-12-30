@@ -830,4 +830,28 @@ public class SurveyModelTest
         configuration.setSource(SurveyConfiguration.Source.LIVE);
         assertFalse(configuration.isTakingOpcodeInventory());
     }
+
+    private static AnalysisSnapshot measured(long channelFrequency)
+    {
+        return new AnalysisSnapshot(AnalysisState.COMPLETE, 10_000, 0.0, 9700.0, 27.0, List.of(), List.of(), null,
+            channelFrequency);
+    }
+
+    @Test
+    void neighboringSignalDoesNotReplaceAnEntry() throws Exception
+    {
+        //The signals of a survey whose weaker signal was analyzed as the stronger one, and merged into it, 26 times
+        SurveyModel model = SurveyModel.create(mFolder.resolve("neighbors"), new SurveyConfiguration());
+        List<Integer> ids = model.addDetections(List.of(
+            new BandActivityDetector.DetectedSignal(852_962_732, 10547, 26, 20, 1.0),
+            new BandActivityDetector.DetectedSignal(852_975_000, 9692, 34, 30, 1.0),
+            new BandActivityDetector.DetectedSignal(852_825_000, 9448, 35, 30, 1.0)),
+            851_000_000, 853_000_000, 30_000, 1000);
+
+        SurveyEntry weaker = model.getEntry(ids.get(0));
+        assertEquals(6134.0, model.getSearchLimit(weaker), 1.0, "halfway to the neighbor");
+        assertEquals(0.0, model.getSearchLimit(model.getEntry(ids.get(2))), "no neighbor");
+        assertTrue(SurveyModel.isNeighbor(weaker, measured(852_975_000)));
+        assertFalse(SurveyModel.isNeighbor(weaker, measured(852_962_500)));
+    }
 }

@@ -121,7 +121,19 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
      */
     public SignalAnalyzer(double sampleRate, double usableBandwidth)
     {
-        this(sampleRate, usableBandwidth, false);
+        this(sampleRate, usableBandwidth, 0.0);
+    }
+
+    /**
+     * Constructs an instance
+     * @param sampleRate of the channel samples
+     * @param usableBandwidth in Hertz of the channel, centered, where the channel filter passes the signal
+     * @param searchLimit most distance in Hertz from the channel center to search for the signal, or 0 to search the
+     * usable bandwidth
+     */
+    public SignalAnalyzer(double sampleRate, double usableBandwidth, double searchLimit)
+    {
+        this(sampleRate, usableBandwidth, searchLimit, false, SnapshotMode.PERIODIC);
     }
 
     /** Enables experimental staged identification for recorded surveys. */
@@ -133,10 +145,21 @@ public class SignalAnalyzer implements Listener<ComplexSamples>
     /** Recorded chunks can skip periodic UI results without changing the decoder decision cadence. */
     public SignalAnalyzer(double sampleRate, double usableBandwidth, boolean staged, SnapshotMode mode)
     {
+        this(sampleRate, usableBandwidth, 0.0, staged, mode);
+    }
+
+    /**
+     * Constructs an instance for a recorded chunk
+     * @param searchLimit most distance in Hertz from the channel center to search for the signal, or 0 to search the
+     * usable bandwidth
+     */
+    public SignalAnalyzer(double sampleRate, double usableBandwidth, double searchLimit, boolean staged,
+                          SnapshotMode mode)
+    {
         mSnapshotMode = mode;
         mStaged = staged;
         mSampleRate = sampleRate;
-        mCenterer = new SignalCenterer(sampleRate, usableBandwidth);
+        mCenterer = new SignalCenterer(sampleRate, usableBandwidth, searchLimit);
         mSnapshot = createSnapshot();
     }
 

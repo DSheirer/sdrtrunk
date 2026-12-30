@@ -1978,6 +1978,9 @@ public class SurveyEngine
             return;
         }
 
+        //Before the lock: this locks the model
+        double searchLimit = mModel.getSearchLimit(entry);
+
         synchronized(mChunkAnalyses)
         {
             if(mChunkAnalyses.containsKey(target))
@@ -1990,7 +1993,7 @@ public class SurveyEngine
             WidebandSurvey.Result wideband = capture.getWideband();
             String previous = previousProtocol(entry, frequency, chunk.start());
             Future<AnalysisSnapshot> future = mAnalysisExecutor.submit(() -> SurveyChunkAnalysis.analyze(chunk.file(),
-                frequency, searchBandwidth, chunk.start(), wideband,
+                frequency, searchBandwidth, searchLimit, chunk.start(), wideband,
                 () -> mStopped || Thread.currentThread().isInterrupted(), previous));
             //A signal that a short chunk or a discovery visit doesn't identify still gets all its analyses
             boolean provisional = chunk.durationMillis() < FULL_ANALYSIS_MILLIS ||
@@ -2341,7 +2344,7 @@ public class SurveyEngine
                         {
                             result.compareAndSet(null, snapshot);
                         }
-                    });
+                    }, mModel.getSearchLimit(entry));
                 mAnalyses.put(entry.getId(), new RunningAnalysis(analysis, System.currentTimeMillis(), result));
                 mModel.updateEntry(entry.getId(), e -> e.setStatus(SurveyEntry.Status.ANALYZING));
                 analysis.start();
@@ -2395,7 +2398,8 @@ public class SurveyEngine
     /**
      * Applies an analysis result to its entry, or to the entry at its frequency when the entry was merged into another
      * row during the analysis.  An analysis that doesn't identify the signal by itself does when it adds enough to the
-     * evidence of the analyses before it.
+     * evidence of the analyses before it.  An entry with a search bandwidth accepts a signal anywhere within it; any
+     * other entry refuses a result that measured a neighboring signal, which doesn't count as evidence either.
      * @param start time of the first sample analyzed
      * @param durationMillis of the samples analyzed
      * @param provisional true when the analysis only counts if it identifies the signal.  Its evidence counts anyway.
@@ -2405,7 +2409,7 @@ public class SurveyEngine
     {
         java.util.function.Consumer<SurveyEntry> change = e -> {
             boolean usable = snapshot != null && snapshot.state() == AnalysisState.COMPLETE &&
-                isWithinSearch(e, snapshot);
+                isWithinSearch(e, snapshot) && (e.getSearchBandwidth() > 0 || !SurveyModel.isNeighbor(e, snapshot));
             AnalysisSnapshot combined = usable ? SurveyEvidence.accumulate(e, snapshot, start, durationMillis) : null;
 
             if(provisional && (combined == null || !SurveyChunkAnalysis.isIdentified(combined)))

@@ -61,6 +61,7 @@ public class LiveSignalAnalysis
     private final long mFrequency;
     private final long mDurationMillis;
     private final Listener<AnalysisSnapshot> mListener;
+    private final double mSearchLimit;
     private TunerChannelSource mSource;
     private SignalAnalyzer mAnalyzer;
     private boolean mEnded;
@@ -76,6 +77,22 @@ public class LiveSignalAnalysis
      */
     public LiveSignalAnalysis(Tuner tuner, long frequency, long durationMillis, Listener<AnalysisSnapshot> listener)
     {
+        this(tuner, frequency, durationMillis, listener, 0.0);
+    }
+
+    /**
+     * Constructs an instance
+     * @param tuner to obtain the channel from
+     * @param frequency to analyze in Hertz
+     * @param durationMillis of the analysis, in time of signal processed
+     * @param listener for analysis snapshots
+     * @param searchLimit most distance in Hertz from the frequency to search for the signal, so that a neighboring
+     * signal isn't analyzed instead, or 0 for no limit
+     */
+    public LiveSignalAnalysis(Tuner tuner, long frequency, long durationMillis, Listener<AnalysisSnapshot> listener,
+                              double searchLimit)
+    {
+        mSearchLimit = searchLimit;
         mTuner = tuner;
         mFrequency = frequency;
         mDurationMillis = durationMillis;
@@ -133,7 +150,7 @@ public class LiveSignalAnalysis
             if(!mEnded)
             {
                 mSource = source;
-                mAnalyzer = new SignalAnalyzer(sampleRate, sampleRate * USABLE_BANDWIDTH_SHARE);
+                mAnalyzer = new SignalAnalyzer(sampleRate, sampleRate * USABLE_BANDWIDTH_SHARE, mSearchLimit);
                 mAnalyzer.setSnapshotListener(mListener);
                 mAnalyzer.setFrequency(mFrequency);
                 source.setSourceEventListener(this::receiveSourceEvent);
