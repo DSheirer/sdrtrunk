@@ -61,7 +61,8 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
     private final ReentrantLock mAudioChannelsLock = new ReentrantLock();
     private final Settings mSettings;
     private AudioPlaybackDeviceDescriptor mAudioPlaybackDevice;
-    private AudioOutput mAudioOutput;
+    //Null while the output device changes, and after a change that failed.  Changed with the audio channels lock held.
+    private volatile AudioOutput mAudioOutput;
     private ScheduledFuture<?> mProcessingTask;
     private final TalkgroupHold[] mHolds = new TalkgroupHold[2];
     private final long[] mHoldActivity = new long[2];
@@ -203,7 +204,8 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
 
                         try
                         {
-                            for(AudioChannel audioOutput: mAudioOutput.getAudioProvider().getAudioChannels())
+                            //Uses the current output: it may have changed while waiting for the lock
+                            for(AudioChannel audioOutput: getAudioChannels())
                             {
                                 if(audioOutput.isLinkedTo(audioSegment))
                                 {
@@ -240,7 +242,12 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
 
                 try
                 {
-                    assignAudioSegments(mAudioSegments, mAudioOutput.getAudioProvider().getAudioChannels());
+                    List<AudioChannel> channels = getAudioChannels();
+
+                    if(!channels.isEmpty())
+                    {
+                        assignAudioSegments(mAudioSegments, channels);
+                    }
                 }
                 finally
                 {
@@ -592,9 +599,9 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
                 }
             }
 
-            if(!active && mAudioOutput != null)
+            if(!active)
             {
-                List<AudioChannel> channels = mAudioOutput.getAudioProvider().getAudioChannels();
+                List<AudioChannel> channels = getAudioChannels();
                 active = x < channels.size() && channels.get(x).isPlayingHeldTalkgroup();
             }
 
@@ -664,9 +671,11 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
     @Subscribe
     public void playTestAudio(PlayTestAudioRequest request)
     {
-        if(mAudioOutput != null)
+        AudioOutput audioOutput = mAudioOutput;
+
+        if(audioOutput != null)
         {
-            mAudioOutput.playTestAudio(request);
+            audioOutput.playTestAudio(request);
         }
     }
 
@@ -715,8 +724,22 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
             {
                 if(mAudioOutput != null)
                 {
-                    mAudioOutput.dispose();
+                    AudioOutput previous = mAudioOutput;
+                    //Clear the reference first so a failure below can't leave the disposed output in use, which
+                    //blocked every later device change and left playback silent.
+                    mAudioOutput = null;
+
+                    try
+                    {
+                        previous.dispose();
+                    }
+                    catch(Exception e)
+                    {
+                        mLog.error("Error disposing previous audio output", e);
+                    }
                 }
+
+                mLog.info("Changing audio playback device to [" + audioDevice.getMixerInfo().getName() + "]");
 
                 int channelCount = audioDevice.getAudioFormat().getChannels();
 
@@ -802,9 +825,11 @@ public class AudioPlaybackManager implements Listener<AudioSegment>, IAudioContr
     @Override
     public List<AudioChannel> getAudioChannels()
     {
-        if(mAudioOutput != null)
+        AudioOutput audioOutput = mAudioOutput;
+
+        if(audioOutput != null)
         {
-            return mAudioOutput.getAudioProvider().getAudioChannels();
+            return audioOutput.getAudioProvider().getAudioChannels();
         }
 
         return Collections.emptyList();
