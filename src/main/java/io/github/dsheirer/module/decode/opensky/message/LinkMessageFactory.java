@@ -52,6 +52,16 @@ public final class LinkMessageFactory
         return created != null ? created : new UnknownLinkMessage(message);
     }
 
+    /**
+     * Creates the message in a frame reject
+     * @param information field of the frame, with at least one octet
+     * @return message, which is an UnknownLinkMessage if the length is wrong
+     */
+    public static LinkMessage createFrameReject(byte[] information)
+    {
+        return FrameReject.create(new CorrectedBinaryMessage(BinaryMessage.from(information)));
+    }
+
     /** Creates the message, or returns null if the opcode is unknown or the length is wrong for the opcode. */
     private static LinkMessage create(CorrectedBinaryMessage message, Opcode opcode, boolean broadcast)
     {
@@ -60,6 +70,8 @@ public final class LinkMessageFactory
             case CHANNEL_BROADCAST -> ChannelBroadcast.isValid(message) ? new ChannelBroadcast(message) : null;
             case OTHER_CHANNEL_BROADCAST ->
                 OtherChannelBroadcast.isValid(message) ? new OtherChannelBroadcast(message) : null;
+            case NETWORK_PARAMETERS_1_BROADCAST, NETWORK_PARAMETERS_2_BROADCAST ->
+                NetworkParametersBroadcast.isValid(message) ? new NetworkParametersBroadcast(message) : null;
             case NEIGHBOR_CHANNEL_BROADCAST ->
                 NeighborChannelBroadcast.isValid(message) ? new NeighborChannelBroadcast(message) : null;
             case SITE_BROADCAST -> SiteInformation.isValid(message) ? new SiteBroadcast(message) : null;

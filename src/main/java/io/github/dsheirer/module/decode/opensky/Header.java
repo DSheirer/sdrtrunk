@@ -30,19 +30,25 @@ import io.github.dsheirer.bits.IntField;
  * systems, with l and h for the low and high Gray bits of a symbol:
  * <pre>
  *   symbols 5, 40, 41  slot type: A = -3, -3, +3 and B = +3, +3, -3.  The type is outside of the code.
+ *   6-10               echo of a radio's uplink transmission, 10 bits, or the sync levels (see hasUplinkEcho)
  *   symbol 11          -1 when the packet that ends in the slot isn't voice, and usually -3 when it is.  In a few voice
  *                      slots it's +1 or +3, and the reason is unknown.
  *   14l                vocoder of the active call: 1 for AMBE+2 and 0 for the older vocoder
- *   15l                unknown.  On a channel that doesn't carry the call, it changes from 0 to 1 during some calls, at
- *                      varying times.  It doesn't select the call's timeslot.
+ *   15l                1 when this channel has announced the active call, or from the start of a call that has its
+ *                      talker at this site (see isCallAnnounced)
  *   15h                unknown.  Set in half of the DART idle slots in October 2025.
  *   16-23              group of the active call, 16 bits.  Without a call: 1024 plus a number that identifies the site.
  *   24h, 25, 26        index of the channel that carries the active call, or 31 without a call
  *   28h, 29, 24l       number of the active call, or 0 without a call
- *   30-31              slot counter, 1 to 15, without the numbers of the channel's active calls (see getSuperframeSlot)
- *   32                 index of the channel that sends the header
+ *   30-31              slot counter, 1 to 15, without the numbers of the channel's active calls (see getSuperframeSlot),
+ *                      or the call number in an announcement
+ *   32                 index of the channel that sends the header, or of the call's channel in an announcement
  * </pre>
- * Every channel of a site announces the site's active calls, so a header can be for a call on another channel.
+ * Every channel of a site sends the site's active calls, so a header can be for a call on another channel.
+ *
+ * A channel also announces the calls on the other channels, with a header that has the call's channel and number in place
+ * of its own index and the slot counter (see isCallAnnouncement).  It repeats that about every 10.3 seconds, on a timer
+ * that is independent of the calls and of the other channels.  When a call ends, it sends such a header without a call.
  *
  * The header is decoded with the Reed-Solomon code, for any content.  When that fails, it's decoded with a codebook that
  * was learned from DART recordings, which corrects more errors: a reference codeword plus the change that each changing
@@ -74,7 +80,11 @@ public final class Header
     /** Level of the format symbol in a slot that doesn't have voice */
     private static final int FORMAT_MAIN = 1;
     private static final int TIMESLOTS = 4;
+    /** Symbols of the uplink echo, which have the sync levels without an echo */
+    private static final int[] ECHO = {6, 7, 8, 9, 10};
+    private static final int[] NO_ECHO = {0, 2, 2, 0, 3};
     private static final int VOCODER = 14;
+    private static final int ANNOUNCED = 15;
     private static final int COUNTER_HIGH = 31;
     private static final int COUNTER_LOW = 30;
     /**
@@ -253,8 +263,9 @@ public final class Header
     /**
      * Slot counter: steps 1 to 15 from slot to slot, then starts again at 1.  It skips the number of each call that is
      * active on the channel that sends the header, but not of the calls on the site's other channels (see
-     * getSkippedCallNumbers).  Its purpose is unknown.  Symbol 31 is the high base-4 digit and symbol 30 the low digit,
-     * with levels -3, -1, +3, +1 counting 0, 1, 2, 3.
+     * getSkippedCallNumbers), because the same field has the call number in an announcement of the call (see
+     * isCallAnnouncement).  Symbol 31 is the high base-4 digit and symbol 30 the low digit, with levels -3, -1, +3, +1
+     * counting 0, 1, 2, 3.
      * @return 1 to 15
      */
     public int getSuperframeSlot()
@@ -267,12 +278,14 @@ public final class Header
      * on the header's call number, which can be for another call.  A call's number is only skipped when the counter gets to
      * it, about once every 14 slots, so no skipped value doesn't mean that there isn't a call.
      * @param previous header, which must be from the slot directly before this one
-     * @return numbers, 1 to 15, or an empty list if nothing was skipped, either header isn't valid, or more values were
-     * skipped than the channel has timeslots, which means that slots are missing
+     * @return numbers, 1 to 15, or an empty list if nothing was skipped, either header isn't valid or doesn't have the
+     * slot counter of this channel, or more values were skipped than the channel has timeslots, which means that slots are
+     * missing
      */
     public java.util.List<Integer> getSkippedCallNumbers(Header previous)
     {
-        if(previous == null || !previous.isValid() || !isValid())
+        if(previous == null || !previous.isValid() || !isValid() || previous.getChannel() != getChannel() ||
+            isCallAnnouncement() || previous.isCallAnnouncement())
         {
             return java.util.List.of();
         }
@@ -324,13 +337,81 @@ public final class Header
     }
 
     /**
+     * Indicates that this channel announces a call on another of the site's channels.  The header has the call's channel
+     * in getChannel(), and the call number in place of the slot counter.  A channel's own slot counter never has the
+     * number of a call that is active on the channel.  This matched all but 4 of 1087 announcements, and none of the
+     * 100,170 headers for a call on the sending channel, on Centerpoint Energy.
+     */
+    public boolean isCallAnnouncement()
+    {
+        return isValid() && getCallNumber() > 0 && getCallChannel() == getChannel() &&
+            getSuperframeSlot() == getCallNumber();
+    }
+
+    /**
+     * Indicates that this channel has announced the active call.  It's set in the call's first announcement, and stays set
+     * until the call ends.  When the radio that talks is at this site, it's set from the start of the call, on all of the
+     * site's channels (see LocalTalkerDetector).  Only meaningful when there is a call number.
+     */
+    public boolean isCallAnnounced()
+    {
+        return getLowBit(ANNOUNCED) == 1;
+    }
+
+    /**
+     * Indicates that the site receives a radio's transmission, and echoes a value for it in this slot.  A call with a
+     * talker at this site has the same value in every fourth slot, until the radio stops transmitting, and symbol 10 is
+     * +3.  Each transmission has a new value.  Other echoes have any level in symbol 10, usually in four slots that are
+     * two slots apart, and are probably for data.  A value that matches the sync isn't detected, and the codebook always
+     * has the sync levels.
+     */
+    public boolean hasUplinkEcho()
+    {
+        for(int x = 0; x < ECHO.length; x++)
+        {
+            if(getLevel(ECHO[x]) != NO_ECHO[x])
+            {
+                return isValid();
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Value that the site echoes for a radio's transmission.  It looks random, and doesn't identify the radio.  Only
+     * meaningful with hasUplinkEcho().
+     * @return 0 to 1023
+     */
+    public int getUplinkEcho()
+    {
+        int value = 0;
+
+        for(int x = 0; x < ECHO.length; x++)
+        {
+            int level = getLevel(ECHO[x]);
+            value |= (level ^ level >>> 1) << 2 * x;
+        }
+
+        return value;
+    }
+
+    /** Low Gray bit of a header symbol */
+    private int getLowBit(int symbol)
+    {
+        int level = getLevel(symbol);
+        return (level ^ level >>> 1) & 1;
+    }
+
+    /**
      * Indicates that the header is for a call on the channel that sends it.  Calls on two of a site's channels can have the
      * same number at the same time.
      * @param callNumber of the call, from its voice packets
      */
     public boolean isForCall(int callNumber)
     {
-        return isValid() && callNumber > 0 && getCallNumber() == callNumber && getCallChannel() == getChannel();
+        return isValid() && callNumber > 0 && getCallNumber() == callNumber && getCallChannel() == getChannel() &&
+            !isCallAnnouncement();
     }
 
     /**
@@ -339,13 +420,12 @@ public final class Header
      */
     public boolean isAmbePlus2()
     {
-        int level = getLevel(VOCODER);
-        return ((level ^ level >>> 1) & 1) == 1;
+        return getLowBit(VOCODER) == 1;
     }
 
     /**
      * Index at the site, from 1, of the channel that carries the active call, as in the site broadcast (see
-     * SiteInformation).  Only meaningful when there is a call number.  Indexes 1 and 2 have been observed.
+     * SiteInformation).  Only meaningful when there is a call number.  Indexes 1 to 3 have been observed.
      */
     public int getCallChannel()
     {
@@ -362,8 +442,8 @@ public final class Header
     }
 
     /**
-     * Index at the site, from 1, of the channel that sends the header.  A channel occasionally sends a single header with
-     * another channel's index when a call starts, changes or ends.
+     * Index at the site, from 1, of the channel that sends the header, or of the call's channel when the header announces
+     * a call on another channel or its end (see isCallAnnouncement and OpenSkyMessage.getEndedCallNumber).
      */
     public int getChannel()
     {

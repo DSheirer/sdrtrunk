@@ -28,7 +28,9 @@ import io.github.dsheirer.dsp.symbol.Dibit;
  * <pre>
  *   0-4   2 2 3 1 3            fixed
  *   5     0 or 3               alternates from slot to slot: slot type A (0) or B (3)
- *   6-13  0 2 2 0 3 1 2 3      sync; symbol 11 is 0 in the alternate slot format
+ *   6-13  0 2 2 0 3 1 2 3      sync; symbol 11 is 0 in the alternate slot format, and 6 to 10 change while the site
+ *                              receives a radio (see Header.hasUplinkEcho).  Symbol 3 is then symbol 6 with its
+ *                              lowest bit inverted, as it is in the sync.
  *   14-17 usually 0 0 0 2      header data
  * </pre>
  * Symbols 5 to 74 carry the slot header: data in 5 to 32, which includes the slot type and the sync, and parity in 33
@@ -58,6 +60,11 @@ public final class Slot
     static final int[] SYNC_POSITIONS = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13};
     /** Level, 0 to 3, of each fixed sync symbol */
     static final int[] SYNC_LEVELS = {2, 2, 3, 1, 3, 0, 2, 2, 0, 3, 2, 3};
+    /** First and last of the sync symbols that have an uplink echo */
+    static final int ECHO_START = 6;
+    private static final int ECHO_END = 10;
+    /** Sync symbol that changes with the first echo symbol */
+    private static final int ECHO_CHECK = 3;
     private static final Dibit[] DIBITS = {Dibit.D11_MINUS_3, Dibit.D10_MINUS_1, Dibit.D00_PLUS_1, Dibit.D01_PLUS_3};
 
     private Slot()
@@ -94,7 +101,7 @@ public final class Slot
      * Counts the fixed sync symbols that don't match.
      * @param levels of the slot, or of a longer sequence
      * @param start of the slot in the levels
-     * @return mismatched symbols, 0 to 16
+     * @return mismatched symbols, 0 to 12
      */
     public static int countSyncErrors(int[] levels, int start)
     {
@@ -105,6 +112,31 @@ public final class Slot
             if(levels[start + SYNC_POSITIONS[x]] != SYNC_LEVELS[x])
             {
                 errors++;
+            }
+        }
+
+        return errors;
+    }
+
+    /**
+     * Counts the sync symbols that don't match, in a slot with an uplink echo: the symbols without the echo, and the symbol
+     * that changes with the echo.
+     * @param levels of the slot
+     * @param echo level of the first echo symbol, after error correction
+     * @return mismatched symbols, 0 to 7
+     */
+    static int countEchoSyncErrors(int[] levels, int echo)
+    {
+        int errors = 0;
+
+        for(int x = 0; x < SYNC_POSITIONS.length; x++)
+        {
+            int position = SYNC_POSITIONS[x];
+
+            if(position < ECHO_START || position > ECHO_END)
+            {
+                int expected = position == ECHO_CHECK ? echo ^ 1 : SYNC_LEVELS[x];
+                errors += levels[position] == expected ? 0 : 1;
             }
         }
 

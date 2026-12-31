@@ -18,71 +18,95 @@
  */
 package io.github.dsheirer.module.decode.opensky.message;
 
-import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.bits.IntField;
 
-/** Position report sent with UDP, with an optional source octet. */
+/**
+ * Position report sent with UDP, with an optional source octet.  The fields are relative to the UDP payload.
+ */
 public final class PositionDatagram extends LinkMessage
 {
+    private static final IntField PREFIX = IntField.length32(0);
+    private static final IntField SERVICE = IntField.length16(32);
+    private static final int SERVICE_POSITION = 0x4141;
+    private static final int SERVICE_POSITION_WITH_SOURCE = 0x4142;
+    private static final IntField SOURCE = IntField.length8(48);
+    private static final int RECORD_OCTET = 6;
+    private static final int SOURCE_RECORD_OCTET = 7;
+    private final int mOffset;
+
     public enum Source
     {
-        UNSPECIFIED, PRIMARY, SECONDARY, SITE, UNKNOWN
+        UNSPECIFIED, PRIMARY, SECONDARY, SITE, UNKNOWN;
+
+        static Source fromValue(int value)
+        {
+            return switch(value)
+            {
+                case -1 -> UNSPECIFIED;
+                case 1 -> PRIMARY;
+                case 2 -> SECONDARY;
+                case 3 -> SITE;
+                default -> UNKNOWN;
+            };
+        }
     }
 
-    private final int mSource;
-    private final PositionRecord mRecord;
-
-    private PositionDatagram(byte[] data, int body, int source)
+    PositionDatagram(CorrectedBinaryMessage message, int offset)
     {
-        super(new CorrectedBinaryMessage(BinaryMessage.from(data)));
-        mSource = source;
-        mRecord = new PositionRecord(getMessage().getBytes(), body);
+        super(message);
+        mOffset = offset;
     }
 
-    /** Called only after the complete IPv4 and UDP lengths have been validated. */
-    static PositionDatagram parse(byte[] data, int offset)
+    /**
+     * Indicates if the UDP payload is a position report
+     * @param offset to the first bit of the payload
+     */
+    static boolean isValid(CorrectedBinaryMessage message, int offset)
     {
-        int length = data.length - offset;
-        if(length < 6 || data[offset] != 0 || data[offset + 1] != 0 || data[offset + 2] != 0 ||
-            data[offset + 3] != 0 || data[offset + 4] != 0x41)
+        int octets = getOctets(message) - offset / 8;
+
+        if(octets < RECORD_OCTET || message.getInt(PREFIX, offset) != 0)
         {
-            return null;
+            return false;
         }
 
-        if(data[offset + 5] == 0x41 && length == 6 + PositionRecord.LENGTH)
+        return switch(message.getInt(SERVICE, offset))
         {
-            return new PositionDatagram(data, offset + 6, -1);
-        }
-        if(data[offset + 5] == 0x42 && length == 7 + PositionRecord.LENGTH)
-        {
-            return new PositionDatagram(data, offset + 7, Byte.toUnsignedInt(data[offset + 6]));
-        }
-        return null;
+            case SERVICE_POSITION -> octets == RECORD_OCTET + PositionRecord.LENGTH;
+            case SERVICE_POSITION_WITH_SOURCE -> octets == SOURCE_RECORD_OCTET + PositionRecord.LENGTH;
+            default -> false;
+        };
+    }
+
+    private boolean hasSource()
+    {
+        return getMessage().getInt(SERVICE, mOffset) == SERVICE_POSITION_WITH_SOURCE;
+    }
+
+    /** Raw source, or -1 for the short format, which has no source octet. */
+    private int getSourceCode()
+    {
+        return hasSource() ? getMessage().getInt(SOURCE, mOffset) : -1;
     }
 
     /** Source of the position. The short format has no source octet. */
     public Source getSource()
     {
-        return switch(mSource)
-        {
-            case -1 -> Source.UNSPECIFIED;
-            case 1 -> Source.PRIMARY;
-            case 2 -> Source.SECONDARY;
-            case 3 -> Source.SITE;
-            default -> Source.UNKNOWN;
-        };
+        return Source.fromValue(getSourceCode());
     }
 
     public PositionRecord getPositionRecord()
     {
-        return mRecord;
+        return new PositionRecord(getMessage(), mOffset + 8 * (hasSource() ? SOURCE_RECORD_OCTET : RECORD_OCTET));
     }
 
     @Override
     public String toString()
     {
-        String source = getSource() == Source.UNKNOWN ? "UNKNOWN(" + mSource + ")" : getSource().toString();
-        return "UDP POSITION SOURCE:" + source + mRecord.describe(getSource() == Source.UNSPECIFIED, getSource() == Source.SITE) +
-            " RAW:" + getMessage().toHexString();
+        Source source = getSource();
+        return "UDP POSITION SOURCE:" + (source == Source.UNKNOWN ? "UNKNOWN(" + getSourceCode() + ")" : source) +
+            getPositionRecord().describe(source == Source.UNSPECIFIED, source == Source.SITE) + " RAW:" +
+            getMessage().toHexString();
     }
 }

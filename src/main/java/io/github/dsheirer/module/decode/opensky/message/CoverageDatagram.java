@@ -18,19 +18,35 @@
  */
 package io.github.dsheirer.module.decode.opensky.message;
 
-import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import io.github.dsheirer.bits.FragmentedIntField;
+import io.github.dsheirer.bits.IntField;
 import java.util.Objects;
 import java.util.OptionalInt;
 
-/** Coverage report, service 47 00. Field meanings within the coverage report remain unconfirmed. */
+/**
+ * Coverage report, service 47 00.  Field meanings within the coverage report remain unconfirmed.  The fields are relative
+ * to the UDP payload.
+ */
 public final class CoverageDatagram extends LinkMessage
 {
+    private static final IntField PREFIX = IntField.length32(0);
+    private static final IntField SERVICE = IntField.length16(32);
+    private static final int SERVICE_COVERAGE = 0x4700;
+    private static final FragmentedIntField HEADER_VALUE = littleEndian16(48);
+    private static final FragmentedIntField WORD = littleEndian32(64);
+    private static final int WORDS_OCTET = 8;
+    private static final IntField TRAILER = IntField.length8(64);
+    private final int mOffset;
+
+    /**
+     * Format of the report, which is identified by its length
+     */
     public enum Format
     {
-        STANDARD(18, false), EXTENDED(21, true);
+        STANDARD(18, false),
+        EXTENDED(21, true),
+        UNKNOWN(0, false);
 
         private final int mWords;
         private final boolean mTrailer;
@@ -41,70 +57,76 @@ public final class CoverageDatagram extends LinkMessage
             mTrailer = trailer;
         }
 
-        private int payloadLength()
+        private static Format fromLength(int octets)
         {
-            return 6 + Short.BYTES + mWords * Integer.BYTES + (mTrailer ? 1 : 0);
-        }
-    }
-
-    private final Format mFormat;
-    private final ByteBuffer mBody;
-
-    private CoverageDatagram(byte[] data, int offset, Format format)
-    {
-        super(new CorrectedBinaryMessage(BinaryMessage.from(data)));
-        mFormat = format;
-        mBody = ByteBuffer.wrap(getMessage().getBytes(), offset, data.length - offset).slice()
-            .order(ByteOrder.LITTLE_ENDIAN);
-    }
-
-    /** Only called for complete unfragmented UDP payloads. */
-    static CoverageDatagram parse(byte[] data, int offset)
-    {
-        int length = data.length - offset;
-        if(length >= 6 && data[offset] == 0 && data[offset + 1] == 0 && data[offset + 2] == 0 &&
-            data[offset + 3] == 0 && data[offset + 4] == 0x47 && data[offset + 5] == 0)
-        {
-            for(Format format: Format.values())
+            for(Format format: values())
             {
-                if(length == format.payloadLength())
+                if(format != UNKNOWN && octets == WORDS_OCTET + 4 * format.mWords + (format.mTrailer ? 1 : 0))
                 {
-                    return new CoverageDatagram(data, offset + 6, format);
+                    return format;
                 }
             }
+
+            return UNKNOWN;
         }
-        return null;
+    }
+
+    CoverageDatagram(CorrectedBinaryMessage message, int offset)
+    {
+        super(message);
+        mOffset = offset;
+    }
+
+    /**
+     * Indicates if the UDP payload is a coverage report
+     * @param offset to the first bit of the payload
+     */
+    static boolean isValid(CorrectedBinaryMessage message, int offset)
+    {
+        return getFormat(message, offset) != Format.UNKNOWN && message.getInt(PREFIX, offset) == 0 &&
+            message.getInt(SERVICE, offset) == SERVICE_COVERAGE;
+    }
+
+    private static Format getFormat(CorrectedBinaryMessage message, int offset)
+    {
+        return Format.fromLength(getOctets(message) - offset / 8);
     }
 
     public Format getFormat()
     {
-        return mFormat;
+        return getFormat(getMessage(), mOffset);
     }
 
     public int getHeaderValue()
     {
-        return Short.toUnsignedInt(mBody.getShort(0));
+        return getMessage().getInt(HEADER_VALUE, mOffset);
     }
 
     public int getWordCount()
     {
-        return mFormat.mWords;
+        return getFormat().mWords;
     }
 
     public long getUnsignedWord(int index)
     {
-        return Integer.toUnsignedLong(mBody.getInt(Short.BYTES + Integer.BYTES * Objects.checkIndex(index, getWordCount())));
+        return Integer.toUnsignedLong(getMessage().getInt(WORD,
+            mOffset + 32 * Objects.checkIndex(index, getWordCount())));
     }
 
+    /**
+     * Octet that follows the words, in the extended format
+     */
     public OptionalInt getTrailer()
     {
-        return mFormat.mTrailer ? OptionalInt.of(Byte.toUnsignedInt(mBody.get(mBody.limit() - 1))) : OptionalInt.empty();
+        return getFormat().mTrailer ? OptionalInt.of(getMessage().getInt(TRAILER, mOffset + 32 * getWordCount())) :
+            OptionalInt.empty();
     }
 
     @Override
     public String toString()
     {
-        return "UDP COVERAGE " + mFormat + " HEADER:" + getHeaderValue() + " WORDS:" + getWordCount() +
-            (mFormat.mTrailer ? " TRAILER:" + getTrailer().getAsInt() : "") + " RAW:" + getMessage().toHexString();
+        return "UDP COVERAGE " + getFormat() + " HEADER:" + getHeaderValue() + " WORDS:" + getWordCount() +
+            (getTrailer().isPresent() ? " TRAILER:" + getTrailer().getAsInt() : "") + " RAW:" +
+            getMessage().toHexString();
     }
 }

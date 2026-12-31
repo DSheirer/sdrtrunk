@@ -336,11 +336,17 @@ class LinkMessageFactoryTest
         assertEquals("10.128.58.8", registration.getAddress().toString());
         assertEquals(3600, registration.getLifetime());
         assertEquals(60, registration.getLifetimeMinutes());
+        EmbeddedServiceMessage embedded = registration.getServiceMessage().orElseThrow();
+        assertEquals(ServiceType.NETWORK_ACKNOWLEDGE, embedded.getServiceType());
+        assertEquals(7, embedded.getVersion());
+        assertEquals(0x07FF, embedded.getProfilePositions());
+        assertTrue(registration.toString().endsWith(":11808 SERVICE:NETWORK ACKNOWLEDGE POSITIONS:07FF"));
         //Centerpoint Energy
         registration = unit(RegistrationAccept.class,
             "0003073100000A6A5EB3050202586B02000A690200006A01146408073100000A6A000A65022E2067000100");
         assertEquals(600, registration.getLifetime());
         assertEquals(10, registration.getLifetimeMinutes());
+        assertTrue(registration.getServiceMessage().isEmpty());
     }
 
     @Test
@@ -355,9 +361,19 @@ class LinkMessageFactoryTest
         assertTrue(service.getTalkgroupSets().isEmpty());
         service = unit(ServiceMessage.class,
             "000B6800204908965F00007FFF000000028E0AEEA8008000001AAA8E0AEE5A018000000555");
-        assertEquals(List.of(new ServiceMessage.TalkgroupSet(61096, 0x1AAA), new ServiceMessage.TalkgroupSet(61018, 0x555)),
+        assertEquals(List.of(new ServiceMessage.TalkgroupSet(61096, 0, 0x80, 0x1AAA),
+            new ServiceMessage.TalkgroupSet(61018, 1, 0x80, 0x555)),
             service.getTalkgroupSets());
-        assertEquals("SERVICE MESSAGE TYPE:96 NETWORK ACKNOWLEDGE TALKGROUP SETS [61096, 61018]", service.toString());
+        assertEquals("SERVICE MESSAGE TYPE:96 NETWORK ACKNOWLEDGE TALKGROUP SETS [61096 SEQUENCE:0, 61018 SEQUENCE:1]", service.toString());
+        assertEquals(8, service.getVersion());
+        ServiceMessage later = unit(ServiceMessage.class,
+            "000B6800204909965F00007FFF000000028E0AEEA8008000001AAA8E0AEE5A018000000555");
+        assertEquals(service.getTalkgroupSets(), later.getTalkgroupSets(), "Versions after 8 have the same fields");
+        //The same set's broadcast has the same sequence number and attributes
+        TalkgroupSetBroadcast set = broadcast(TalkgroupSetBroadcast.class, "2A28A8EE2080000001026004");
+        assertEquals(service.getTalkgroupSets().getFirst().group(), set.getGroup());
+        assertEquals(service.getTalkgroupSets().getFirst().sequence(), set.getSequence());
+        assertEquals(service.getTalkgroupSets().getFirst().attributes(), set.getAttributes());
     }
 
     /** Consecutive messages to a unit of Centerpoint Energy, and other forms of the message */
@@ -370,6 +386,7 @@ class LinkMessageFactoryTest
         assertEquals(0xCD, first.getSequence());
         assertEquals(0xCE, second.getSequence());
         assertEquals(0x7FFF, second.getProfilePositions());
+        assertEquals(0, second.getSecondaryProfilePositions());
 
         for(ServiceMessage.TalkgroupSet set: second.getTalkgroupSets())
         {
@@ -405,7 +422,7 @@ class LinkMessageFactoryTest
         assertEquals("SERVICE MESSAGE TYPE:9A PROFILE ACKNOWLEDGE", unit(ServiceMessage.class, "000B68000849079A0000007FFF").toString());
         assertEquals("ASSIGN TEI:8418 EQUIPMENT:A4011A000166", broadcast(TeiAssignment.class,
             "0F02A4011A0001660082C5040F0F0032030000050F00000000").toString());
-        assertEquals("TALKGROUP SET 11094 TALKGROUPS [2101, 2113]",
+        assertEquals("TALKGROUP SET 11094 SEQUENCE:30 TALKGROUPS [2101, 2113]",
             broadcast(TalkgroupSetBroadcast.class, "2A28562BBE80000002023508024108").toString());
         assertEquals("UNKNOWN MSG:2A9901", broadcast(UnknownLinkMessage.class, "2A9901").toString());
     }
@@ -444,7 +461,7 @@ class LinkMessageFactoryTest
             assertEquals(Opcode.UNKNOWN, Opcode.fromValue(opcode.getValue(), !opcode.isBroadcast()), "Other kind of frame");
         }
 
-        assertEquals(Opcode.UNKNOWN, Opcode.fromValue(0x2A14, true));
+        assertEquals(Opcode.UNKNOWN, Opcode.fromValue(0x2A13, true));
         assertEquals(Opcode.TALKGROUP_SET_REMOVAL, broadcast(TalkgroupSetShortBroadcast.class, "2A29A8EE20").getOpcode());
         //A broadcast's opcode in a frame to one unit
         assertInstanceOf(UnknownLinkMessage.class,
@@ -479,5 +496,306 @@ class LinkMessageFactoryTest
         assertTrue(broadcast(TeiAssignment.class, prefix + "0000000123804567FF").getLinkParameters().isEmpty());
         assertEquals(new TeiAssignment.LinkParameters(291, 128, 17767, 255, 254),
             broadcast(TeiAssignment.class, prefix + "0000000123804567FFFE").getLinkParameters().orElseThrow());
+    }
+
+    @Test
+    void callServiceEnvelope()
+    {
+        String hex = "000B68001B4907B680" + "00".repeat(12) + "0001012C138812345678FF";
+        var message = unit(ServiceMessage.class, hex);
+        assertEquals(ServiceType.CALL_REJECT, message.getServiceType());
+        assertEquals(128, message.getSequence());
+        assertEquals(255, message.getCallService().orElseThrow().getReason().orElseThrow());
+        assertTrue(message.toString().contains("RADIO:001-300-5000 REF:305419896 REASON:255"));
+        assertEquals(ServiceType.UNKNOWN, unit(ServiceMessage.class, "000B6800044907B601").getServiceType());
+        assertTrue(unit(ServiceMessage.class, hex.replace("4907", "4A07")).getCallService().isEmpty());
+    }
+
+    @Test
+    void networkCallReasons()
+    {
+        String hex = "000B6800174907BF7F" + "00".repeat(18);
+        String[] labels = {"UNAVAILABLE", "UNAVAILABLE", "UNAVAILABLE", "NETWORK_ERROR", "NETWORK_ERROR",
+            "BUSY", "UNAVAILABLE", "UNAVAILABLE", "NETWORK_ERROR", "NETWORK_ERROR", "UNAVAILABLE_OR_TIMED_OUT",
+            "BUSY", "UNKNOWN", "HANGUP_OR_REJECT", "UNAVAILABLE", "UNAVAILABLE", "UNAVAILABLE", "UNAVAILABLE",
+            "TIMED_OUT_OR_UNAVAILABLE_OR_REJECT", "NETWORK_ERROR", "UNAVAILABLE", "UNAVAILABLE", "NETWORK_ERROR"};
+        for(int code = 0; code <= labels.length; code++)
+        {
+            var message = unit(ServiceMessage.class, hex + "%02X".formatted(code));
+            assertEquals(ServiceType.CALL_SETUP_FAILURE, message.getServiceType());
+            var call = message.getCallService().orElseThrow();
+            assertEquals(code, call.getReason().orElseThrow());
+            assertEquals(code == labels.length ? "UNKNOWN" : labels[code], call.getNetworkReason().orElseThrow().name());
+        }
+        assertEquals(NetworkCallReason.UNKNOWN, NetworkCallReason.fromValue(255));
+        assertTrue(unit(ServiceMessage.class, hex.replace("BF", "B6").replace("0017", "001B") +
+            "0000000005").getCallService().orElseThrow().getNetworkReason().isEmpty());
+    }
+
+    @Test
+    void alertStatus()
+    {
+        String[] progress = {"DELIVERING", "BUSY", "DESTINATION_DOWN", "NOT_REGISTERED", "UNKNOWN_MESSAGE"};
+        String[] result = {"DELIVERED", "BUSY", "UNKNOWN_MESSAGE", "NOT_REGISTERED", "UNREACHABLE", "PARTIAL", "IGNORED"};
+        for(String type: List.of("7B", "7C"))
+        {
+            String[] names = type.equals("7B") ? progress : result;
+            String prefix = "000B6800214907" + type + "FA" + "00".repeat(28);
+            for(int i = 0; i <= names.length; i++)
+            {
+                int code = i == names.length ? 255 : i;
+                var message = unit(ServiceMessage.class, prefix + "%02X".formatted(code));
+                var alert = message.getAlertService().orElseThrow();
+                assertEquals(250, message.getSequence());
+                assertEquals(code, alert.getStatusCode().orElseThrow());
+                assertEquals(i == names.length ? "UNKNOWN" : names[i], alert.getStatus().orElseThrow().name());
+                assertTrue(message.getCallService().isEmpty());
+            }
+            assertEquals(ServiceType.UNKNOWN, unit(ServiceMessage.class, prefix.replace("0021", "0020")).getServiceType());
+        }
+    }
+
+    @Test
+    void emergencyClear()
+    {
+        String body = "4904837F" + "00".repeat(11) + "0001012C1388ABCD";
+        var clear = unit(ServiceMessage.class, "000B680017" + body);
+        assertEquals(127, clear.getSequence());
+        var fields = clear.getEmergencyService().orElseThrow();
+        assertEquals("001-300-5000", fields.getRadio().toString());
+        assertEquals(0xABCD, fields.getCounter());
+        assertTrue(fields.getPosition().isEmpty());
+        assertTrue(clear.toString().contains("COUNTER:43981"));
+        var ack = unit(ServiceMessage.class, "000B6800044904857F");
+        assertEquals(127, ack.getSequence());
+        assertTrue(ack.getEmergencyService().isEmpty());
+        assertTrue(ack.getServiceType().matchesRequest(clear.getServiceType(), clear.getSequence(), ack.getSequence()));
+    }
+
+    @Test
+    void serviceResponses()
+    {
+        int[][] pairs = {{0x82, 0x84}, {0x83, 0x85}, {0xB4, 0xBE}, {0xB4, 0xBF},
+            {0xB5, 0xC1}, {0xB5, 0xC2}, {0xB7, 0xC3}, {0x78, 0x7B}};
+        for(int[] pair: pairs)
+        {
+            ServiceType request = ServiceType.fromValue(pair[0]);
+            ServiceType response = ServiceType.fromValue(pair[1]);
+            assertTrue(response.matchesRequest(request, 255, 255));
+            assertEquals(pair[0] == 0xB5, response.matchesRequest(request, 0, 1));
+            assertFalse(response.matchesRequest(request, -1, -1));
+            assertFalse(response.matchesRequest(request, 256, 256));
+            assertFalse(response.matchesRequest(ServiceType.UNKNOWN, 1, 1));
+            assertFalse(request.matchesRequest(response, 1, 1));
+        }
+        assertFalse(ServiceType.ALERT_RESULT.matchesRequest(ServiceType.ALERT_REQUEST, 1, 1));
+    }
+
+    @Test
+    void registrationFields()
+    {
+        var ack = unit(ServiceMessage.class, "000B68000849079A0A80010002");
+        assertEquals(0x8001, ack.getSecondaryProfilePositions());
+        assertEquals(2, ack.getProfilePositions());
+        assertEquals(-1, unit(ServiceMessage.class, "000B68000749079A0A800100").getSecondaryProfilePositions());
+
+        var nak = unit(ServiceMessage.class, "000B680005490797FE09");
+        assertEquals(254, nak.getSequence());
+        assertEquals(9, nak.getRegistrationReasonCode());
+        assertEquals(RegistrationReason.SERVER_BUSY, nak.getRegistrationReason());
+        assertEquals(RegistrationReason.BAD_PASSWORD, RegistrationReason.fromValue(6));
+        assertEquals(RegistrationReason.BAD_PASSWORD, RegistrationReason.fromValue(13));
+        var unknown = unit(ServiceMessage.class, "000B680005490797FEFF");
+        assertEquals(255, unknown.getRegistrationReasonCode());
+        assertEquals(RegistrationReason.UNKNOWN, unknown.getRegistrationReason());
+        assertEquals(-1, unit(ServiceMessage.class, "000B68000549079BFE09").getRegistrationReasonCode());
+        assertEquals(-1, unit(ServiceMessage.class, "000B680004490797FE").getRegistrationReasonCode());
+        assertEquals(-1, unit(ServiceMessage.class, "000B680003490797").getSequence());
+    }
+
+    @Test
+    void presenceSegment()
+    {
+        var message = unit(ServiceMessage.class, "000B68000F490798FE800512340680010002ABCD");
+        assertEquals(254, message.getSequence());
+        var segment = message.getPresenceService().orElseThrow();
+        assertEquals(128, segment.getSegment());
+        assertEquals(5, segment.getFirstTag());
+        var positions = segment.getPositions().orElseThrow();
+        assertEquals(0x8001, positions.getSecondaryPositions());
+        assertEquals(2, positions.getSelectedPositions());
+        assertEquals(0xABCD, positions.getRawValue());
+        assertTrue(message.toString().contains("SELECTED POSITIONS:0002"));
+        assertTrue(unit(ServiceMessage.class, "000B680004490798FE").getPresenceService().isEmpty());
+        assertTrue(unit(ServiceMessage.class, "000B680005490799FE00").getPresenceService().isEmpty());
+    }
+
+    @Test
+    void presenceEntries()
+    {
+        String payload = "490798FE00" + "09010280011002" + "000102030405060708090A0B0C0D0EFF" +
+            "0A01020304050607FEDCBA988000112233445566778899FAABCD020001FFFF" +
+            "0B06414200434400" + "0600020003ABCD";
+        var segment = unit(ServiceMessage.class, "000B6800%02X%s".formatted(payload.length() / 2, payload))
+            .getPresenceService().orElseThrow();
+        assertEquals(3, segment.getEntries().size());
+        var table = assertInstanceOf(ProfileTable.class, segment.getEntries().get(0));
+        assertEquals(0x8001, table.getProfileMask());
+        assertEquals(16, table.getValues().size());
+        assertEquals(255, table.getValues().getLast());
+        var fields = assertInstanceOf(PresenceParameters.class, segment.getEntries().get(1));
+        assertEquals(0xFEDCBA98L, fields.getValue());
+        assertEquals(0xABCD, fields.getReference());
+        assertEquals(List.of(1, 65535), fields.getValues());
+        var text = assertInstanceOf(PresenceTextList.class, segment.getEntries().get(2));
+        assertEquals(List.of("AB", "CD"), text.getStrings());
+        assertEquals(3, segment.getPositions().orElseThrow().getSelectedPositions());
+    }
+
+    @Test
+    void presenceDefinitions()
+    {
+        String common = "020F4449535041544348444953501234FE00010002";
+        String tail = "0300010000FFFF06000100028000";
+        for(int version: new int[]{5, 6, 7, 8, 9})
+        {
+            String body = "490" + version + "980100" + common + (version == 5 ? "" : "123456789ABC") + tail;
+            var segment = unit(ServiceMessage.class, "000B6800%02X%s".formatted(body.length() / 2, body))
+                .getPresenceService().orElseThrow();
+            var profile = assertInstanceOf(ProfileDefinition.class, segment.getEntries().getFirst());
+            assertEquals(15, profile.getIndex());
+            assertEquals("DISPATCH", profile.getName());
+            assertEquals("DISP", profile.getShortName());
+            assertEquals(EmergencyMode.UNKNOWN, profile.getEmergencyMode());
+            assertEquals(0xFE, profile.getAttribute());
+            assertEquals(0x1234, profile.getEmergencyGroup().orElseThrow());
+            assertTrue(profile.getEmergencyPosition().isEmpty());
+            assertEquals(version == 5 ? List.of() : List.of(0x1234, 0x5678, 0x9ABC), profile.getExtension());
+            assertEquals(List.of(1, 0, 65535), profile.getPositions());
+            assertEquals(version == 5 ? -1 : 0x9ABC, profile.getConfiguredScanMask().orElse(-1));
+            assertEquals(version == 5 ? List.of() : List.of(65535), profile.getConfiguredScanGroups());
+            assertEquals(2, segment.getPositions().orElseThrow().getSelectedPositions());
+        }
+    }
+
+    @Test
+    void presenceGroups()
+    {
+        String fields = "FFFF464952450000000000FE000706000100028000";
+        String body = "4907980100" + "07" + fields + "0D0000" + "0D000101" + fields +
+            "0D12348ABCDEFEDC" + fields + "06000100028000";
+        var segment = unit(ServiceMessage.class, "000B6800%02X%s".formatted(body.length() / 2, body))
+            .getPresenceService().orElseThrow();
+        assertEquals(4, segment.getEntries().size());
+        var group = assertInstanceOf(GroupDefinition.class, segment.getEntries().getFirst());
+        assertEquals("FIRE", group.getName());
+        assertEquals(65535, group.getId());
+        assertEquals(7, group.getBodyLength());
+        assertInstanceOf(EmptyReference.class, segment.getEntries().get(1));
+        var local = assertInstanceOf(GroupDefinition.class, segment.getEntries().get(2));
+        assertEquals(1, local.getAddress().orElseThrow().control());
+        var extended = assertInstanceOf(GroupDefinition.class, segment.getEntries().getLast());
+        assertEquals(new GroupDefinition.Address(0x8A, 0xABCDE, 0xFEDC), extended.getAddress().orElseThrow());
+        assertEquals(2, segment.getPositions().orElseThrow().getSelectedPositions());
+    }
+
+    @Test
+    void presenceGroupSelection()
+    {
+        String profile = "02" + "00".repeat(20) + "0006000100040300000045FFFF";
+        String group = "070045464952450000000000000000";
+        String body = "4907980100" + profile + group;
+        var message = unit(ServiceMessage.class, "000B6800%02X%s".formatted(body.length() / 2, body));
+        var segment = message.getPresenceService().orElseThrow();
+        var definition = assertInstanceOf(ProfileDefinition.class, segment.getEntries().getFirst());
+        assertEquals(69, definition.getFirstGroup().orElseThrow());
+        assertEquals(69, definition.getPriorityGroup(ScanPriority.PRIORITY_1).orElseThrow());
+        assertTrue(definition.getPriorityGroup(ScanPriority.PRIORITY_2).isEmpty());
+        assertEquals("FIRE", segment.getGroupName(69).orElseThrow());
+        assertEquals("All Call", segment.getGroupName(65535).orElseThrow());
+        assertTrue(segment.getGroupName(0).isEmpty());
+        assertTrue(message.toString().contains("PRIORITY 1:69 (FIRE)"));
+
+        for(String extra: List.of(group.replace("46495245", "454D5320"), "0D00018000010002" + group.substring(2)))
+        {
+            String combined = body + extra;
+            var conflict = unit(ServiceMessage.class, "000B6800%02X%s".formatted(combined.length() / 2, combined));
+            assertTrue(conflict.getPresenceService().orElseThrow().getGroupName(69).isEmpty());
+        }
+    }
+
+    @Test
+    void presenceScanPriorities()
+    {
+        String positions = "10" + "004500000046" + "0000".repeat(12) + "1234";
+        String prefix = "490798010002" + "00".repeat(20) + "80000005";
+        for(String mask: List.of("8007", "0000"))
+        {
+            String body = prefix + mask + positions;
+            var message = unit(ServiceMessage.class, "000B6800%02X%s".formatted(body.length() / 2, body));
+            var profile = assertInstanceOf(ProfileDefinition.class,
+                message.getPresenceService().orElseThrow().getEntries().getFirst());
+            assertEquals(0x1234, profile.getPriorityGroup(ScanPriority.PRIORITY_1).orElseThrow());
+            assertEquals(69, profile.getPriorityGroup(ScanPriority.PRIORITY_2).orElseThrow());
+            assertEquals(mask.equals("0000") ? List.of() : List.of(69, 70, 0x1234), profile.getConfiguredScanGroups());
+            assertTrue(message.toString().contains("PRIORITY 2:69"));
+            assertTrue(message.toString().contains("CONFIGURED SCAN MASK:" + mask));
+        }
+    }
+
+    @Test
+    void presenceEmergencyGroups()
+    {
+        String prefix = "490798010002" + "00".repeat(13);
+        String tail = "00".repeat(10) + "040000004500460045" + "070045464952450000000000000000";
+        var modes = List.of(EmergencyMode.DISABLED, EmergencyMode.ALERT_REQUEST,
+            EmergencyMode.PROFILE_GROUP, EmergencyMode.SELECTED_AND_PROFILE_GROUP);
+        for(int code = 0; code < modes.size(); code++)
+        {
+            String body = prefix + (code == 0 ? "0000" : "0045") + "0" + code + tail;
+            var message = unit(ServiceMessage.class, "000B6800%02X%s".formatted(body.length() / 2, body));
+            var profile = assertInstanceOf(ProfileDefinition.class,
+                message.getPresenceService().orElseThrow().getEntries().getFirst());
+            assertEquals(modes.get(code), profile.getEmergencyMode());
+            assertEquals(code == 0 ? -1 : 1, profile.getEmergencyPosition().orElse(-1));
+            assertEquals(code != 0, message.toString().contains("CONFIGURED EMERGENCY GROUP:69 (FIRE)"));
+        }
+    }
+
+    /** Received from sites 14, 15 and 21 of Centerpoint Energy */
+    @Test
+    void networkParameters()
+    {
+        String first = "2A140307020003000946010300646166006401A705050064053C000100640100640103000C1E0004080001020064" +
+            "0064686C006401A709090064053C02040064010064";
+        NetworkParametersBroadcast parameters = broadcast(NetworkParametersBroadcast.class, first);
+        assertEquals(1, parameters.getNumber());
+        assertEquals("NETWORK PARAMETERS 1 MSG:" + first, parameters.toString());
+
+        parameters = broadcast(NetworkParametersBroadcast.class, "2A150002000A6E011404");
+        assertEquals(2, parameters.getNumber());
+        assertEquals("NETWORK PARAMETERS 2 MSG:2A150002000A6E011404", parameters.toString());
+
+        broadcast(UnknownLinkMessage.class, "2A14");
+        unit(UnknownLinkMessage.class, "2A150002000A6E011404");
+    }
+
+    @Test
+    void frameReject()
+    {
+        //Received from site 21: rejects an RR with NR 3 and the final bit
+        LinkMessage message = LinkMessageFactory.createFrameReject(HexFormat.of().parseHex("0107000008"));
+        FrameReject reject = assertInstanceOf(FrameReject.class, message);
+        assertEquals(0x0107, reject.getRejectedControl());
+        assertEquals(0, reject.getSendSequence());
+        assertEquals(0, reject.getReceiveSequence());
+        assertTrue(reject.isInvalidReceiveSequence());
+        assertEquals("FRAME REJECT CONTROL:0107 NEXT NS:0 NEXT NR:0 REASON:INVALID NR", reject.toString());
+
+        message = LinkMessageFactory.createFrameReject(HexFormat.of().parseHex("EF000A0503"));
+        assertEquals("FRAME REJECT CONTROL:EF00 NEXT NS:5 NEXT NR:2 REASON:INVALID CONTROL FIELD, INFORMATION NOT PERMITTED",
+            message.toString());
+        assertInstanceOf(UnknownLinkMessage.class,
+            LinkMessageFactory.createFrameReject(HexFormat.of().parseHex("01070000")));
     }
 }

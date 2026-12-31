@@ -34,36 +34,32 @@ public abstract class SiteInformation extends Broadcast
     private static final FragmentedIntField SITE = littleEndian16(16);
     private static final int NAME = 32;
     private static final int NAME_LENGTH = 4;
+    private static final IntField SITE_PROTOCOL = IntField.length8(64);
     private static final FragmentedIntField LATITUDE = littleEndian32(72);
     private static final FragmentedIntField LONGITUDE = littleEndian32(104);
+    private static final IntField OCTET_17 = IntField.length8(136);
+    private static final IntField OCTET_18 = IntField.length8(144);
     //Four for each channel
     private static final IntField TIMESLOT_COUNT = IntField.length8(152);
     private static final IntField CHANNEL_COUNT = IntField.length8(160);
 
-    //Channel records
+    //Channel records.  The attribute and region follow a descriptor, and its length depends on the type.
     private static final int RECORDS_OCTET = 21;
-    private final List<ChannelRecord> mRecords;
+    private static final int MINIMUM_RECORD_OCTETS = 2;
+    private static final int RECORD_FIXED_OCTETS = 4;
+    private static final IntField RECORD_INDEX = IntField.length8(0);
+    private static final IntField RECORD_TYPE = IntField.length8(8);
+    private static final FragmentedIntField RECORD_NUMBER = littleEndian16(16);
+    private static final FragmentedIntField RECORD_SECOND_CHANNEL = littleEndian16(32);
+    private static final int TYPE_FORMAT_MASK = 7;
+    private static final int TYPE_FORMAT_SECOND_CHANNEL = 2;
+    //Relative to the end of the descriptor
+    private static final IntField RECORD_ATTRIBUTE = IntField.length8(8);
+    private static final FragmentedIntField RECORD_REGION = littleEndian16(16);
 
     protected SiteInformation(CorrectedBinaryMessage message)
     {
         super(message);
-        List<ChannelRecord> records = new ArrayList<>();
-        int start = RECORDS_OCTET;
-        for(int x = 0; x < message.getInt(CHANNEL_COUNT); x++)
-        {
-            int type = getOctet(message, start + 1);
-            int tail = start + 1 + ChannelPlan.descriptorLength(type);
-            boolean second = (type & 7) == 2;
-            records.add(new ChannelRecord(getOctet(message, start), type, word(message, start + 2),
-                second ? word(message, start + 4) : -1, getOctet(message, tail), word(message, tail + 1)));
-            start = tail + 3;
-        }
-        mRecords = List.copyOf(records);
-    }
-
-    private static int word(CorrectedBinaryMessage message, int offset)
-    {
-        return getOctet(message, offset) | (getOctet(message, offset + 1) << 8);
     }
 
     static boolean isValid(CorrectedBinaryMessage message)
@@ -77,11 +73,11 @@ public abstract class SiteInformation extends Broadcast
         int start = RECORDS_OCTET;
         for(int x = 0; x < message.getInt(CHANNEL_COUNT); x++)
         {
-            if(start + 2 > length)
+            if(start + MINIMUM_RECORD_OCTETS > length)
             {
                 return false;
             }
-            start += 4 + ChannelPlan.descriptorLength(getOctet(message, start + 1));
+            start += RECORD_FIXED_OCTETS + ChannelPlan.descriptorLength(message.getInt(RECORD_TYPE, 8 * start));
         }
         return start == length;
     }
@@ -97,26 +93,42 @@ public abstract class SiteInformation extends Broadcast
 
     public List<ChannelRecord> getChannelRecords()
     {
-        return mRecords;
+        List<ChannelRecord> records = new ArrayList<>();
+        int offset = 8 * RECORDS_OCTET;
+
+        for(int x = 0; x < getMessage().getInt(CHANNEL_COUNT); x++)
+        {
+            int type = getMessage().getInt(RECORD_TYPE, offset);
+            int descriptor = 8 * ChannelPlan.descriptorLength(type);
+            boolean second = (type & TYPE_FORMAT_MASK) == TYPE_FORMAT_SECOND_CHANNEL;
+            records.add(new ChannelRecord(getMessage().getInt(RECORD_INDEX, offset), type,
+                getMessage().getInt(RECORD_NUMBER, offset),
+                second ? getMessage().getInt(RECORD_SECOND_CHANNEL, offset) : -1,
+                getMessage().getInt(RECORD_ATTRIBUTE, offset + descriptor),
+                getMessage().getInt(RECORD_REGION, offset + descriptor)));
+            offset += 8 * RECORD_FIXED_OCTETS + descriptor;
+        }
+
+        return records;
     }
 
     /** Protocol value preceding the coordinates. */
     public int getSiteProtocol()
     {
-        return getOctet(getMessage(), 8);
+        return getMessage().getInt(SITE_PROTOCOL);
     }
 
     /** Signed octet following the coordinates. Its units are unknown. */
     public int getSignedOctet17()
     {
-        return (byte)getOctet(getMessage(), 17);
+        return (byte)getMessage().getInt(OCTET_17);
     }
 
     /** Raw site header octets 8, 17 and 18 in transmission order. */
     public String getRawHeaderFields()
     {
-        return String.format("%02X%02X%02X", getOctet(getMessage(), 8), getOctet(getMessage(), 17),
-            getOctet(getMessage(), 18));
+        return String.format("%02X%02X%02X", getSiteProtocol(), getMessage().getInt(OCTET_17),
+            getMessage().getInt(OCTET_18));
     }
 
     public int getSite()
@@ -162,7 +174,7 @@ public abstract class SiteInformation extends Broadcast
      */
     public List<Integer> getChannels()
     {
-        return mRecords.stream().map(ChannelRecord::number).toList();
+        return getChannelRecords().stream().map(ChannelRecord::number).toList();
     }
 
     /**
@@ -170,7 +182,7 @@ public abstract class SiteInformation extends Broadcast
      */
     public List<String> getFormattedChannels()
     {
-        return mRecords.stream().map(record -> ChannelPlan.format(record.band(), record.number())).toList();
+        return getChannelRecords().stream().map(record -> ChannelPlan.format(record.band(), record.number())).toList();
     }
 
     /**
@@ -178,7 +190,7 @@ public abstract class SiteInformation extends Broadcast
      */
     public List<Integer> getChannelIndexes()
     {
-        return mRecords.stream().map(ChannelRecord::index).toList();
+        return getChannelRecords().stream().map(ChannelRecord::index).toList();
     }
 
     /**
@@ -187,7 +199,8 @@ public abstract class SiteInformation extends Broadcast
      */
     public int getRegion()
     {
-        return mRecords.isEmpty() ? 0 : mRecords.getFirst().region();
+        List<ChannelRecord> records = getChannelRecords();
+        return records.isEmpty() ? 0 : records.getFirst().region();
     }
 
     /**

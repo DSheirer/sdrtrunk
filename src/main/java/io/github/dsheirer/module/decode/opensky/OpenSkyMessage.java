@@ -35,6 +35,8 @@ public class OpenSkyMessage extends Message
     private static final String HEX = "0123456789ABCDEF";
     /** First symbol of the content shown in hexadecimal: the symbol that follows the fixed sync symbols. */
     public static final int CONTENT_START = 14;
+    /** Mismatched sync symbols, of the 7 without an uplink echo, for a sync where the previous slot ends */
+    private static final int MAX_ECHO_SYNC_ERRORS = 1;
     /** Timeslots that calls are sent in */
     public static final int TIMESLOTS = 4;
     private final int[] mLevels;
@@ -46,6 +48,8 @@ public class OpenSkyMessage extends Message
     private final VoicePacket mVoicePacket;
     private final List<LinkFrame> mLinkFrames;
     private final int mPacketTimeslot;
+    private final int mChannel;
+    private boolean mLocalTalker;
 
     /**
      * Constructs an instance
@@ -56,11 +60,18 @@ public class OpenSkyMessage extends Message
      */
     public OpenSkyMessage(long timestamp, int[] levels, int syncErrors, boolean predicted)
     {
-        this(timestamp, levels, syncErrors, predicted, null, null, 0);
+        this(timestamp, levels, syncErrors, predicted, null, null, 0, 0);
     }
 
+    /**
+     * Constructs an instance
+     * @param previous slot, or null when it isn't contiguous
+     * @param control framer for the data link
+     * @param packetTimeslot of the packet that ends in the slot, 0 to 3
+     * @param channel index at the site of the channel that sends the slot, or zero when it isn't known
+     */
     OpenSkyMessage(long timestamp, int[] levels, int syncErrors, boolean predicted, OpenSkyMessage previous,
-                   ControlFramer control, int packetTimeslot)
+                   ControlFramer control, int packetTimeslot, int channel)
     {
         super(timestamp);
 
@@ -70,9 +81,21 @@ public class OpenSkyMessage extends Message
         }
 
         mLevels = levels.clone();
-        mSyncErrors = syncErrors;
-        mPredicted = predicted;
+
+        //An uplink echo replaces some of the sync symbols, so a sync is counted with the others
+        if((syncErrors > 0 || predicted) && getHeader().hasUplinkEcho())
+        {
+            mSyncErrors = Slot.countEchoSyncErrors(mLevels, getHeader().getLevel(Slot.ECHO_START));
+            mPredicted = predicted && mSyncErrors > MAX_ECHO_SYNC_ERRORS;
+        }
+        else
+        {
+            mSyncErrors = syncErrors;
+            mPredicted = predicted;
+        }
+
         mPacketTimeslot = packetTimeslot;
+        mChannel = channel;
         //The previous message isn't kept, to avoid retaining a chain of messages.
         mPacket = previous == null ? null : PacketCode.decode(previous.mLevels, mLevels);
         mCallHeader = CallHeader.parse(mPacket);
@@ -165,7 +188,7 @@ public class OpenSkyMessage extends Message
         return mLevels[position];
     }
 
-    /** Fixed sync symbols, of 16, that don't match. */
+    /** Fixed sync symbols, of 12, or of 7 with an uplink echo, that don't match. */
     public int getSyncErrors()
     {
         return mSyncErrors;
@@ -188,6 +211,32 @@ public class OpenSkyMessage extends Message
         }
 
         return mHeader;
+    }
+
+    /** Sets if the header's active call has its talker at this site, from the previous slots. */
+    void setLocalTalker(boolean localTalker)
+    {
+        mLocalTalker = localTalker;
+    }
+
+    /**
+     * Indicates that the radio that talks in the header's active call is at this site, on the call's channel.  False when
+     * that isn't known, such as when the start of the call wasn't received.
+     */
+    public boolean isLocalTalker()
+    {
+        return mLocalTalker;
+    }
+
+    /**
+     * Number of a call that just ended on another of the site's channels, which is the channel index in the header, or zero.
+     * The header has that call's number in place of the slot counter.
+     */
+    public int getEndedCallNumber()
+    {
+        Header header = getHeader();
+        return header.isValid() && header.getCallNumber() == 0 && mChannel > 0 && header.getChannel() != mChannel ?
+            header.getSuperframeSlot() : 0;
     }
 
     /**
@@ -221,18 +270,26 @@ public class OpenSkyMessage extends Message
         StringBuilder sb = new StringBuilder("OPENSKY SLOT ").append(getSlotType());
         Header header = getHeader();
 
-        if(header.isValid())
+        if(header.isCallAnnouncement())
         {
-            sb.append(String.format(" SF:%02d%s", header.getSuperframeSlot(), header.isVoice() ? " VOICE SLOT" : ""));
+            sb.append(" CALL ANNOUNCEMENT");
+        }
+        else if(getEndedCallNumber() > 0)
+        {
+            sb.append(" ENDED CALL:").append(getEndedCallNumber()).append(" CHANNEL INDEX:").append(header.getChannel());
+        }
+        else if(header.isValid())
+        {
+            sb.append(String.format(" SF:%02d", header.getSuperframeSlot()));
         }
         else
         {
-            sb.append(" SF:??");
+            sb.append(" SF:?? HEADER NOT DECODED");
         }
 
-        if(!header.isValid())
+        if(header.isValid() && header.isVoice())
         {
-            sb.append(" HEADER NOT DECODED");
+            sb.append(" VOICE SLOT");
         }
 
         if(mPredicted)
@@ -248,6 +305,16 @@ public class OpenSkyMessage extends Message
         {
             sb.append(" ACTIVE CALL:").append(header.getCallNumber()).append(" GROUP:").append(header.getGroup())
                 .append(" CHANNEL INDEX:").append(header.getCallChannel());
+
+            if(mLocalTalker)
+            {
+                sb.append(" LOCAL TALKER");
+            }
+        }
+
+        if(header.hasUplinkEcho())
+        {
+            sb.append(String.format(" UPLINK ECHO:%03X", header.getUplinkEcho()));
         }
 
         if(mCallHeader != null)

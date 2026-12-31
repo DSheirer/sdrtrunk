@@ -16,6 +16,8 @@ public final class ControlFramer
     private final boolean[] mBits = new boolean[4096];
     private int mWindow = 0xFF;
     private int mCount = -1;
+    /** Not reset with the framer, since the radios stay on the channel through a loss of sync */
+    private final RoamingDetector mRoamingDetector = new RoamingDetector();
 
     public void reset()
     {
@@ -71,6 +73,7 @@ public final class ControlFramer
                 LinkFrame frame = decode(mCount - 8);
                 if(frame != null)
                 {
+                    frame.setRoaming(mRoamingDetector.process(frame));
                     frames.add(frame);
                 }
             }
