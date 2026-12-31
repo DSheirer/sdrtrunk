@@ -34,6 +34,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.TSBKMessage;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.TSBKMessageFactory;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.isp.MotorolaExtendedFunctionResponse;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaAcknowledgeResponse;
+import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaDenyResponse;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaExtendedFunctionCommand;
 import io.github.dsheirer.module.decode.p25.phase1.message.tsbk.motorola.osp.MotorolaQueuedResponse;
 import io.github.dsheirer.module.decode.p25.reference.Direction;
@@ -196,7 +197,10 @@ public class P25P1MotorolaTSBKTest
 
         TalkgroupIdentifier talkgroup = assertInstanceOf(TalkgroupIdentifier.class, efc.getDynamicTalkgroup());
         assertEquals(DYNAMIC_TALKGROUP, talkgroup.getValue());
-        assertEquals(List.of(efc.getTargetAddress(), efc.getDynamicTalkgroup()), efc.getIdentifiers());
+        //The regrouped radio is the only identifier and carries role TO, so the event TO field shows the radio, not
+        //the dynamic talkgroup, which the identifier collection would otherwise prefer.  The talkgroup stays in the
+        //description text.
+        assertEquals(List.of(efc.getTargetAddress()), efc.getIdentifiers());
         assertTrue(efc.toString().contains("INDIVIDUAL REGROUP TO TALKGROUP:" + DYNAMIC_TALKGROUP), efc.toString());
         assertTrue(efc.toString().contains("FOR RADIO:" + TARGET), efc.toString());
 
@@ -205,6 +209,7 @@ public class P25P1MotorolaTSBKTest
         assertEquals(DecodeEventType.COMMAND, events.getFirst().getEventType());
         assertEquals("INDIVIDUAL REGROUP RADIO:" + TARGET + " TO TALKGROUP:" + DYNAMIC_TALKGROUP,
             events.getFirst().getDetails());
+        assertRadio(events.getFirst().getIdentifierCollection().getToIdentifier(), TARGET, Role.TO);
 
         assertEquals(emptyActivitySummary(), activitySummary(tsbk));
     }
@@ -289,6 +294,7 @@ public class P25P1MotorolaTSBKTest
     {
         BitSet bits = motorola(0x06);
         bits.set(16); //Additional information valid
+        bits.set(17); //Standard (non-Motorola) service type
         P25P1DecoderLSMTest.setValue(bits, 18, 6, Opcode.ISP_UNIT_TO_UNIT_VOICE_SERVICE_REQUEST.getCode());
         P25P1DecoderLSMTest.setValue(bits, 24, 8, 0x40); //Channel resources unavailable
         P25P1DecoderLSMTest.setValue(bits, 32, 24, 0xABCDEF);
@@ -315,14 +321,16 @@ public class P25P1MotorolaTSBKTest
     public void acknowledgeResponse()
     {
         BitSet bits = motorola(0x08);
-        P25P1DecoderLSMTest.setValue(bits, 18, 6, Opcode.MOTOROLA_OSP_GROUP_REGROUP_ADD.getCode());
+        //Service type 0x00: the acknowledged service is the inbound group regroup voice request the radio sent, not
+        //the outbound group regroup add, so it resolves in the inbound direction.
+        P25P1DecoderLSMTest.setValue(bits, 18, 6, Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST.getCode());
         P25P1DecoderLSMTest.setValue(bits, 32, 24, SOURCE);
         P25P1DecoderLSMTest.setValue(bits, 56, 24, TARGET);
 
         TSBKMessage tsbk = decode(bits);
         MotorolaAcknowledgeResponse ar = assertInstanceOf(MotorolaAcknowledgeResponse.class, tsbk, tsbk.toString());
         assertMotorola(tsbk, Opcode.MOTOROLA_OSP_ACKNOWLEDGE_RESPONSE);
-        assertEquals(Opcode.MOTOROLA_OSP_GROUP_REGROUP_ADD, ar.getAcknowledgedService());
+        assertEquals(Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST, ar.getAcknowledgedService());
         assertRadio(ar.getSourceAddress(), SOURCE, Role.FROM);
         assertRadio(ar.getTargetAddress(), TARGET, Role.TO);
         assertEquals(List.of(ar.getTargetAddress(), ar.getSourceAddress()), ar.getIdentifiers());
@@ -330,8 +338,45 @@ public class P25P1MotorolaTSBKTest
         List<IDecodeEvent> events = decodeEvents(tsbk);
         assertEquals(1, events.size(), events.toString());
         assertEquals(DecodeEventType.ACKNOWLEDGE, events.getFirst().getEventType());
-        assertEquals("ACKNOWLEDGE " + Opcode.MOTOROLA_OSP_GROUP_REGROUP_ADD.getDescription(),
+        assertEquals("ACKNOWLEDGE " + Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST.getDescription(),
             events.getFirst().getDetails());
+    }
+
+    /**
+     * Queued and deny responses carry the inbound service the radio requested.  The STP flag (bit 17) selects the
+     * service type vendor: clear is a Motorola service type, so service type 0x00 is the group regroup voice request
+     * and not the standard group voice service request it would otherwise read.
+     */
+    @Test
+    public void queuedResponseMotorolaService()
+    {
+        BitSet bits = motorola(0x06);
+        //STP (bit 17) left clear: Motorola service type.
+        P25P1DecoderLSMTest.setValue(bits, 18, 6, Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST.getCode());
+        P25P1DecoderLSMTest.setValue(bits, 56, 24, TARGET);
+
+        TSBKMessage tsbk = decode(bits);
+        MotorolaQueuedResponse qr = assertInstanceOf(MotorolaQueuedResponse.class, tsbk, tsbk.toString());
+        assertEquals(Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST, qr.getQueuedServiceType());
+    }
+
+    @Test
+    public void denyResponseServiceTypeVendor()
+    {
+        //STP clear: Motorola service type, so 0x00 is the group regroup voice request.
+        BitSet motorolaBits = motorola(0x07);
+        P25P1DecoderLSMTest.setValue(motorolaBits, 18, 6, Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST.getCode());
+        P25P1DecoderLSMTest.setValue(motorolaBits, 56, 24, TARGET);
+        MotorolaDenyResponse motorolaDeny = assertInstanceOf(MotorolaDenyResponse.class, decode(motorolaBits));
+        assertEquals(Opcode.MOTOROLA_ISP_GROUP_REGROUP_VOICE_REQUEST, motorolaDeny.getDeniedServiceType());
+
+        //STP set: standard (non-Motorola) service type.
+        BitSet standardBits = motorola(0x07);
+        standardBits.set(17);
+        P25P1DecoderLSMTest.setValue(standardBits, 18, 6, Opcode.ISP_UNIT_TO_UNIT_VOICE_SERVICE_REQUEST.getCode());
+        P25P1DecoderLSMTest.setValue(standardBits, 56, 24, TARGET);
+        MotorolaDenyResponse standardDeny = assertInstanceOf(MotorolaDenyResponse.class, decode(standardBits));
+        assertEquals(Opcode.ISP_UNIT_TO_UNIT_VOICE_SERVICE_REQUEST, standardDeny.getDeniedServiceType());
     }
 
     /**

@@ -91,7 +91,9 @@ public class MotorolaDenyResponse extends VendorOSPMessage
      */
     public Opcode getDeniedServiceType()
     {
-        return Opcode.fromValue(getMessage().getInt(SERVICE_TYPE), Direction.INBOUND, Vendor.STANDARD);
+        //STP selects the service type vendor: false = motorola service type (opcode), true = non-motorola (standard).
+        Vendor vendor = getMessage().get(STP) ? Vendor.STANDARD : Vendor.MOTOROLA;
+        return Opcode.fromValue(getMessage().getInt(SERVICE_TYPE), Direction.INBOUND, vendor);
     }
 
     public DenyReason getDenyReason()

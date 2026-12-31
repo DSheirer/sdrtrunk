@@ -164,12 +164,12 @@ public class MotorolaExtendedFunctionCommand extends VendorOSPMessage
     {
         if(mIdentifiers == null)
         {
+            //Only the target radio is exposed as an identifier, with role TO, so the event TO field shows the radio
+            //being regrouped and not the dynamic talkgroup, which getToIdentifier() would otherwise prefer.  This
+            //matches the Phase 2 individual regroup (MotorolaGroupRegroupExtendedFunctionCommand).  The dynamic
+            //talkgroup remains in the description text.
             mIdentifiers = new ArrayList<>();
             mIdentifiers.add(getTargetAddress());
-            if(isIndividualRegroup())
-            {
-                mIdentifiers.add(getDynamicTalkgroup());
-            }
         }
 
         return mIdentifiers;

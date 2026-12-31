@@ -37,6 +37,9 @@ import java.util.List;
 public class MotorolaQueuedResponse extends VendorOSPMessage
 {
     private static final int ADDITIONAL_INFORMATION_FLAG = 16;
+    //true = non-motorola (standard) service type, false = motorola service type (ie opcode).  Same flag position as
+    //MotorolaDenyResponse STP.
+    private static final int SERVICE_TYPE_STANDARD_FLAG = 17;
     private static final int[] SERVICE_TYPE = {18, 19, 20, 21, 22, 23};
     private static final int[] REASON = {24, 25, 26, 27, 28, 29, 30, 31};
     private static final int[] ADDITIONAL_INFO = {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -93,7 +96,8 @@ public class MotorolaQueuedResponse extends VendorOSPMessage
      */
     public Opcode getQueuedServiceType()
     {
-        return Opcode.fromValue(getMessage().getInt(SERVICE_TYPE), Direction.INBOUND, Vendor.STANDARD);
+        Vendor vendor = getMessage().get(SERVICE_TYPE_STANDARD_FLAG) ? Vendor.STANDARD : Vendor.MOTOROLA;
+        return Opcode.fromValue(getMessage().getInt(SERVICE_TYPE), Direction.INBOUND, vendor);
     }
 
     public QueuedResponseReason getQueuedResponseReason()

@@ -64,11 +64,13 @@ public class MotorolaAcknowledgeResponse extends VendorOSPMessage
     }
 
     /**
-     * The acknowledged motorola (custom) opcode.
+     * The acknowledged motorola (custom) opcode.  The acknowledged service is the inbound (ISP) service the radio
+     * requested, so it is looked up in the inbound direction, as the standard AcknowledgeResponse does: value 0x00 is
+     * the group regroup voice request, not the outbound group regroup add.
      */
     public Opcode getAcknowledgedService()
     {
-        return Opcode.fromValue(getInt(SERVICE_TYPE), Direction.OUTBOUND, Vendor.MOTOROLA);
+        return Opcode.fromValue(getInt(SERVICE_TYPE), Direction.INBOUND, Vendor.MOTOROLA);
     }
 
     public Identifier getSourceAddress()
