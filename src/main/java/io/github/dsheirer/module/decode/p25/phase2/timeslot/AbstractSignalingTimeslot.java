@@ -145,6 +145,16 @@ public abstract class AbstractSignalingTimeslot extends Timeslot
     }
 
     /**
+     * Reliability of the timeslot bit.
+     * @param bitIndex in the timeslot
+     * @return reliability from the soft symbol, or 1 for each bit when soft symbols aren't available.
+     */
+    protected float getBitReliability(int bitIndex)
+    {
+        return hasSoftSymbols() ? getBitReliability(mSoftSymbols[bitIndex / 2], bitIndex % 2 == 0) : 1.0f;
+    }
+
+    /**
      * Loads the hexbit (6-bit symbol) field value into the codeword and the reliability (weakest of the dibits that
      * carry the symbol) into the reliabilities array, when soft symbols are available.
      * @param codeword to load

@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.p25.phase2.message.mac;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.CRC16;
 import io.github.dsheirer.edac.CRCP25;
 import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
@@ -146,6 +147,7 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorol
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupVoiceChannelUserExtended;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaQueuedResponse;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTDMADataChannel;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTDMADataHandleAssignment;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasDataBlock;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTalkerAliasHeader;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaUnknownOpcode135;
@@ -166,7 +168,7 @@ public class MacMessageFactory
     private static final LoggingSuppressor LOGGING_SUPPRESSOR = new LoggingSuppressor(mLog);
 
     /**
-     * Indicates if the message passes the CRC check for the data unit (FACCH, SACCH or LCCH).
+     * Indicates if the message passes the CRC check for the data unit (FACCH, SACCH, LCCH or DATCH).
      * @param dataUnitID that identifies the message type
      * @param message to check
      * @return true if the CRC check passes or the data unit has no CRC.
@@ -184,6 +186,10 @@ public class MacMessageFactory
         else if(dataUnitID.isSACCH())
         {
             return CRCP25.crc12_SACCH(message);
+        }
+        else if(dataUnitID == DataUnitID.SCRAMBLED_DATCH)
+        {
+            return CRC16.check(message);
         }
 
         return true;
@@ -622,6 +628,8 @@ public class MacMessageFactory
                 return new MotorolaGroupRegroupVoiceChannelUpdate(message, offset);
             case MOTOROLA_84_GROUP_REGROUP_EXTENDED_FUNCTION_COMMAND:
                 return new MotorolaGroupRegroupExtendedFunctionCommand(message, offset);
+            case MOTOROLA_86_TDMA_DATA_HANDLE_ASSIGNMENT:
+                return new MotorolaTDMADataHandleAssignment(message, offset);
             case MOTOROLA_87_UNKNOWN_OPCODE_135:
                 return new MotorolaUnknownOpcode135(message, offset);
             case MOTOROLA_89_GROUP_REGROUP_DELETE:

@@ -60,6 +60,7 @@ import io.github.dsheirer.module.decode.p25.phase1.message.lc.motorola.MotorolaT
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.DataUnitID;
 import io.github.dsheirer.module.decode.p25.phase2.enumeration.SuperframeSequence;
 import io.github.dsheirer.module.decode.p25.phase2.message.EncryptionSynchronizationSequence;
+import io.github.dsheirer.module.decode.p25.phase2.message.datch.DatchMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.IP25ChannelGrantDetailProvider;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacMessage;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.MacPduType;
@@ -134,8 +135,9 @@ import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorol
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupVoiceChannelUserAbbreviated;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaGroupRegroupVoiceChannelUserExtended;
 import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaQueuedResponse;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTDMADataChannel;
+import io.github.dsheirer.module.decode.p25.phase2.message.mac.structure.motorola.MotorolaTDMADataHandleAssignment;
 import io.github.dsheirer.module.decode.p25.phase2.timeslot.AbstractVoiceTimeslot;
-import io.github.dsheirer.module.decode.p25.phase2.timeslot.DatchTimeslot;
 import io.github.dsheirer.module.decode.p25.reference.VoiceServiceOptions;
 import io.github.dsheirer.protocol.Protocol;
 import java.util.ArrayList;
@@ -307,7 +309,7 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
                 mTrafficChannelManager.processP2TrafficVoice(getCurrentFrequency(), getTimeslot(), message.getTimestamp());
             }
             //Motorola TDMA data channel.
-            else if(message instanceof DatchTimeslot)
+            else if(message instanceof DatchMessage)
             {
                 broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.DATA, getTimeslot()));
             }
@@ -351,7 +353,15 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
         switch(macPduType)
         {
             case MAC_0_SIGNAL:
-                continueState(State.CONTROL);
+                //Motorola TDMA data channel timeslots also carry MAC signaling, but this isn't a control channel
+                if(message.getDataUnitID() == DataUnitID.SCRAMBLED_DATCH)
+                {
+                    broadcast(new DecoderStateEvent(this, Event.CONTINUATION, State.DATA, getTimeslot()));
+                }
+                else
+                {
+                    continueState(State.CONTROL);
+                }
                 break;
             case MAC_6_HANGTIME:
                 //During hangtime, the from talker is no longer involved in the call ... remove it because sometimes
@@ -599,10 +609,20 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
             case MOTOROLA_84_GROUP_REGROUP_EXTENDED_FUNCTION_COMMAND:
                 processExtendedFunctionCommand(message, mac);
                 break;
+            case MOTOROLA_86_TDMA_DATA_HANDLE_ASSIGNMENT:
+                processDataHandleAssignment(message, mac);
+                break;
             case MOTOROLA_89_GROUP_REGROUP_DELETE:
                 processDynamicRegrouping(message, mac);
                 break;
             case MOTOROLA_8B_TDMA_DATA_CHANNEL:
+                if(mChannel.isStandardChannel() && mac instanceof MotorolaTDMADataChannel tdma)
+                {
+                    for(APCO25Channel channel : tdma.getActiveChannels())
+                    {
+                        mTrafficChannelManager.processP2DataChannel(channel, message.getTimestamp());
+                    }
+                }
                 break;
             case MOTOROLA_91_TALKER_ALIAS_HEADER:
                 //Unknown
@@ -857,6 +877,42 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
                 mTrafficChannelManager.processP2ChannelGrant(cgdp.getChannel(), cgdp.getServiceOptions(), ic, mac.getOpcode(),
                         message.getTimestamp(), mac.toString());
             }
+            //A data channel grant on a traffic channel is for a radio that is leaving to use the granted channel
+            else if(mac.getOpcode().isDataChannelGrant())
+            {
+                boolean encrypted = cgdp.getServiceOptions() != null && cgdp.getServiceOptions().isEncrypted();
+                broadcastDataEvent(encrypted ? DecodeEventType.DATA_CALL_ENCRYPTED : DecodeEventType.DATA_CALL,
+                        cgdp.getChannel(), "DATA CHANNEL GRANT " + cgdp.getServiceOptions(), mac.getIdentifiers(),
+                        message.getTimestamp());
+            }
+        }
+    }
+
+    /**
+     * Broadcasts an event for data activity on a traffic channel.  This doesn't use the duplicate event detector so that
+     * every decoded data event is shown, including repeats for the same radio.
+     */
+    private void broadcastDataEvent(DecodeEventType eventType, IChannelDescriptor channel, String details,
+                                    List<Identifier> identifiers, long timestamp)
+    {
+        getDecodeEventBroadcaster().broadcast(P25DecodeEvent.builder(eventType, timestamp)
+                .channel(channel)
+                .details(details)
+                .identifiers(getIdentifierCollectionForUsers(identifiers, timestamp))
+                .timeslot(getTimeslot())
+                .build());
+    }
+
+    /**
+     * Motorola TDMA data channel handle assignment.  The radio has inbound data to send on this channel.
+     */
+    private void processDataHandleAssignment(MacMessage message, MacStructure mac)
+    {
+        if(mac instanceof MotorolaTDMADataHandleAssignment assignment)
+        {
+            broadcastDataEvent(DecodeEventType.DATA_CALL, getCurrentChannel(),
+                    "TDMA INBOUND DATA - HANDLE:" + String.format("%02X", assignment.getHandle()),
+                    assignment.getIdentifiers(), message.getTimestamp());
         }
     }
 
