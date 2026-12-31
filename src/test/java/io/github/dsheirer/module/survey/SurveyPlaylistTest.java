@@ -21,6 +21,9 @@ package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.analyze.CandidateFactory;
+import io.github.dsheirer.module.analyze.DgpsCandidate;
+import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
+import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
@@ -31,6 +34,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -79,6 +84,30 @@ class SurveyPlaylistTest
         assertNull(channel(entry(852_100_000, SurveyEntry.Status.IDENTIFIED, "DMR", "Data")));
         assertNull(channel(entry(852_200_000, SurveyEntry.Status.IDENTIFIED, "DMR",
             CandidateFactory.ENHANCED_DATA_REVERT)));
+    }
+
+    /**
+     * Test: standalone data protocols are not traffic channels of a trunked system, so each gets a channel
+     */
+    @Test
+    void standaloneDataProtocolsGetPlaylistChannels()
+    {
+        for(String protocol: List.of(DgpsCandidate.NAME, Fsk4BurstCandidate.NAME, HvdSmrCandidate.NAME))
+        {
+            SurveyEntry data = entry(413_000_000, SurveyEntry.Status.IDENTIFIED, protocol, "Data");
+            assertFalse(SurveyPlaylist.isFollowedChannel(data), protocol);
+            assertTrue(SurveyPlaylist.isPlaylistCandidate(data), protocol);
+            assertNotNull(channel(data), protocol);
+        }
+
+        SurveyEntry dgps = entry(413_000_000, SurveyEntry.Status.IDENTIFIED, DgpsCandidate.NAME, "Data");
+        assertEquals(DecoderType.DGPS, channel(dgps).getDecodeConfiguration().getDecoderType());
+        assertEquals(1, SurveyPlaylist.createChannels(new SurveyResults(), List.of(dgps)).size());
+        SurveyPlaylist.PlaylistChannels playlist = SurveyPlaylist.createPlaylistChannels(new SurveyResults(),
+            List.of(dgps));
+        assertEquals(1, playlist.channels().size());
+        assertEquals(1, playlist.conventional());
+        assertEquals(0, playlist.followed());
     }
 
     /**
