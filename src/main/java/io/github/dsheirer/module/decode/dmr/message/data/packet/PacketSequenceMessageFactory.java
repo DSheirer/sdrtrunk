@@ -72,7 +72,7 @@ public class PacketSequenceMessageFactory
             if(packetSequence.hasPacketSequenceHeader())
             {
                 PacketSequenceHeader primaryHeader = packetSequence.getPacketSequenceHeader();
-                CorrectedBinaryMessage packet = getPacket(packetSequence, primaryHeader.isConfirmedData());
+                CorrectedBinaryMessage packet = getPacket(packetSequence, isConfirmedPayload(primaryHeader));
 
                 if(packet != null)
                 {
@@ -94,7 +94,7 @@ public class PacketSequenceMessageFactory
 
                     //A packet that fails its CRC-32 is corrupt or incomplete
                     if(message instanceof DMRPacketMessage packetMessage &&
-                            !checkPacketCRC(packetSequence, primaryHeader.isConfirmedData()))
+                            !checkPacketCRC(packetSequence, isConfirmedPayload(primaryHeader)))
                     {
                         packetMessage.setValid(false);
                     }
@@ -114,6 +114,27 @@ public class PacketSequenceMessageFactory
         }
 
         return null;
+    }
+
+    /**
+     * Indicates if the packet sequence carries confirmed data blocks, which have a serial number and CRC-9 that are
+     * excluded from the packet CRC-32 and from the reassembled packet.  isConfirmedData() recognizes only the confirmed
+     * data packet format; a defined or raw short data header with the response requested bit set also carries confirmed
+     * data blocks, so those must be treated as confirmed too.  Otherwise their serial numbers and CRC-9s are pulled into
+     * the payload and the CRC-32 input, and a clean confirmed short data packet fails the check.
+     * @param header primary packet sequence header
+     * @return true if the data blocks are confirmed.
+     */
+    public static boolean isConfirmedPayload(PacketSequenceHeader header)
+    {
+        if(header.isConfirmedData())
+        {
+            return true;
+        }
+
+        DataPacketFormat format = header.getDataPacketFormat();
+        return (format == DataPacketFormat.DEFINED_SHORT_DATA || format == DataPacketFormat.RAW_OR_STATUS_SHORT_DATA) &&
+                header.isResponseRequested();
     }
 
     /**
@@ -151,6 +172,7 @@ public class PacketSequenceMessageFactory
     {
         CorrectedBinaryMessage prefix = null;
         int skipped = 0;
+        boolean acceptWhenSkippedOctetNonZero = false;
 
         if(sequence.getProprietaryDataHeader() instanceof MNISProprietaryDataHeader mnis)
         {
@@ -161,6 +183,14 @@ public class PacketSequenceMessageFactory
 
             prefix = mnis.getMessage().getSubMessage(MNIS_CRC_PREFIX_START, MNIS_CRC_PREFIX_END);
             skipped = 8;
+            acceptWhenSkippedOctetNonZero = true;
+        }
+        else if(sequence.getProprietaryDataHeader() != null)
+        {
+            //Other proprietary headers (Motorola and Hytera encryption, etc.): the CRC-32 span is not known and may
+            //differ from the plain ETSI span - the vendor may compute the CRC before encryption or cover header octets.
+            //Accept these packets until the span is confirmed against a real capture, as unknown MNIS opcodes are.
+            return true;
         }
 
         List<CorrectedBinaryMessage> fragments = new ArrayList<>();
@@ -203,7 +233,22 @@ public class PacketSequenceMessageFactory
         }
 
         covered.load(prefixLength + dataLength, blocks.getSubMessage(length - 32, length));
-        return CRCDMR.checkPacketCRC32(covered);
+
+        if(CRCDMR.checkPacketCRC32(covered))
+        {
+            return true;
+        }
+
+        //The MNIS compressed span leaves out the octet just before the CRC.  The only known capture has zero there, so
+        //it can't confirm which octet is excluded.  When that octet is non-zero and the CRC fails, the span is
+        //unconfirmed, so accept the packet rather than drop it, until a capture with little or no padding settles it.
+        if(acceptWhenSkippedOctetNonZero &&
+                blocks.getSubMessage(length - 32 - skipped, length - 32).cardinality() > 0)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     /**

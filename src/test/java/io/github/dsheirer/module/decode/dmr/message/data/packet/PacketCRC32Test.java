@@ -33,10 +33,13 @@ import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock1Rate;
 import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock1_2Rate;
 import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock3_4Rate;
 import io.github.dsheirer.module.decode.dmr.message.data.header.ConfirmedDataHeader;
+import io.github.dsheirer.module.decode.dmr.message.data.header.DefinedShortDataHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.PacketSequenceHeader;
+import io.github.dsheirer.module.decode.dmr.message.data.header.ProprietaryDataHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.RawShortDataHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.UnconfirmedDataHeader;
 import io.github.dsheirer.module.decode.dmr.message.data.header.motorola.MNISProprietaryDataHeader;
+import io.github.dsheirer.module.decode.dmr.message.data.header.motorola.MotorolaDataEncryptionHeader;
 import io.github.dsheirer.module.decode.dmr.message.type.DataType;
 import io.github.dsheirer.module.decode.dmr.sync.DMRSyncPattern;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
@@ -290,7 +293,7 @@ public class PacketCRC32Test
     /**
      * Assembles the packet as the message processor does.
      */
-    private static DMRPacketMessage assemble(PacketSequenceHeader header, MNISProprietaryDataHeader mnis,
+    private static DMRPacketMessage assemble(PacketSequenceHeader header, ProprietaryDataHeader proprietary,
                                              List<DataBlock> blocks)
     {
         List<IMessage> messages = new ArrayList<>();
@@ -298,9 +301,9 @@ public class PacketCRC32Test
         assembler.setMessageListener(messages::add);
         assembler.process(header);
 
-        if(mnis != null)
+        if(proprietary != null)
         {
-            assembler.process(mnis);
+            assembler.process(proprietary);
         }
 
         for(DataBlock block: blocks)
@@ -639,5 +642,113 @@ public class PacketCRC32Test
         assertInstanceOf(DefinedShortDataPacket.class, message.getPacket());
         assertEvents(message, DecodeEventType.DATA_PACKET);
         assertEquals(3, header.getBlocksToFollow());
+    }
+
+    /**
+     * Defined short data header: format 13, the SAP, response requested (confirmed) and blocks to follow.
+     */
+    private static DefinedShortDataHeader definedShortDataHeader(boolean responseRequested, int sap, int blocksToFollow)
+    {
+        CorrectedBinaryMessage message = new CorrectedBinaryMessage(96);
+
+        if(responseRequested)
+        {
+            message.set(1); //Response requested = confirmed delivery
+        }
+
+        message.load(4, 4, 13); //Defined short data format
+        message.load(8, 4, sap);
+        int[] blocksToFollowField = new int[]{2, 3, 12, 13, 14, 15};
+
+        for(int i = 0; i < blocksToFollowField.length; i++)
+        {
+            if(((blocksToFollow >> (blocksToFollowField.length - 1 - i)) & 1) == 1)
+            {
+                message.set(blocksToFollowField[i]);
+            }
+        }
+
+        return new DefinedShortDataHeader(PATTERN, message, null, slotType(DataType.DATA_HEADER), 0, TIMESLOT);
+    }
+
+    /**
+     * A confirmed short data packet (a defined short data header with the response requested bit set) carries confirmed
+     * data blocks.  isConfirmedData() recognizes only the confirmed data packet format, so before the fix these blocks
+     * were read as unconfirmed, pulling their serial numbers and CRC-9s into the CRC-32 input, and a clean packet failed
+     * the check and was dropped.  It now extracts them as confirmed and the CRC-32 passes.
+     */
+    @Test
+    void confirmedShortDataPacketPassesAndDecodes()
+    {
+        int rate = 0;
+        int blockCount = 2;
+        BinaryMessage packet = new BinaryMessage(blockCount * CONFIRMED_BLOCK_OCTETS[rate] * 8); //20 octets
+        packet.load(0, BinaryMessage.loadHex("000102030405060708090A0B0C0D0E0F")); //16 octets of user data
+        loadPacketCRC(packet);
+
+        DefinedShortDataHeader header = definedShortDataHeader(true, 10, blockCount);
+        assertTrue(header.isResponseRequested());
+        List<DataBlock> blocks = confirmedBlocks(rate, packet);
+        DMRPacketMessage message = assemble(header, null, blocks);
+
+        assertTrue(message.isValid(), message.toString());
+        assertEquals(packet.size(), message.getMessage().size());
+        assertInstanceOf(DefinedShortDataPacket.class, message.getPacket());
+        assertEvents(message, DecodeEventType.DATA_PACKET);
+    }
+
+    /**
+     * A proprietary header other than a Motorola MNIS compressed header (here a Motorola data encryption header) has an
+     * unknown CRC-32 span, so the packet is accepted until a capture confirms the span, even though the plain ETSI span
+     * fails.
+     */
+    @Test
+    void otherProprietaryHeaderIsAccepted()
+    {
+        CorrectedBinaryMessage encMessage = new CorrectedBinaryMessage(96);
+        encMessage.load(0, 4, 9); //Proprietary data SAP
+        MotorolaDataEncryptionHeader enc = new MotorolaDataEncryptionHeader(PATTERN, encMessage, null,
+            slotType(DataType.DATA_HEADER), 0, TIMESLOT);
+
+        BinaryMessage packet = new BinaryMessage(2 * BLOCK_OCTETS[0] * 8); //2 rate 1/2 blocks
+
+        for(int x = 0; x < packet.size(); x += 2)
+        {
+            packet.set(x); //0x55 pattern so the plain ETSI CRC-32 does not match
+        }
+
+        List<DataBlock> blocks = unconfirmedBlocks(0, packet);
+        DMRPacketMessage message = assemble(header(false, 9, 0, blocks.size() + 1), enc, blocks);
+
+        assertFalse(CRCDMR.checkPacketCRC32(packet)); //The plain ETSI span would fail
+        assertTrue(message.isValid(), message.toString()); //...but the packet is accepted
+    }
+
+    /**
+     * The MNIS compressed span leaves out the octet just before the CRC.  When that octet is non-zero and the check
+     * fails, the span is unconfirmed, so the packet is accepted rather than dropped.  Here the CRC covers that octet, so
+     * the decoder's span fails, and the non-zero octet makes the packet acceptable.
+     */
+    @Test
+    void mnisPacketWithNonZeroSkippedOctetIsAccepted()
+    {
+        BinaryMessage blocks = BinaryMessage.loadHex(MNIS_BLOCKS); //36 octets, the last four the CRC
+        blocks.load(31 * 8, 8, 0xAB); //The octet just before the CRC, non-zero
+
+        int[] prefix = octets(BinaryMessage.loadHex(MNIS_HEADER).getSubMessage(3 * 8, 10 * 8)); //MNIS header octets 3-9
+        int[] data = octets(blocks.getSubMessage(0, 32 * 8)); //Block octets 0-31, including the skipped octet
+        int[] covered = new int[prefix.length + data.length];
+        System.arraycopy(prefix, 0, covered, 0, prefix.length);
+        System.arraycopy(data, 0, covered, prefix.length, data.length);
+        int[] crc = packetCRC(covered);
+
+        for(int x = 0; x < 4; x++)
+        {
+            blocks.load((32 + x) * 8, 8, crc[x]);
+        }
+
+        DMRPacketMessage message = assemble(header(false, 9, 9, 4), mnisHeader(MNIS_HEADER),
+            unconfirmedBlocks(0, blocks));
+        assertTrue(message.isValid(), message.toString());
     }
 }
