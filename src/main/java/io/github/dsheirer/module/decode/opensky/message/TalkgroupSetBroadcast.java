@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.opensky.message;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.FragmentedIntField;
 import io.github.dsheirer.bits.IntField;
+import io.github.dsheirer.bits.LongField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,59 +35,61 @@ public class TalkgroupSetBroadcast extends TalkgroupSetMessage
 {
     private static final FragmentedIntField PARAMETER = littleEndian16(48);
     private static final IntField MEMBER_COUNT = IntField.length8(64);
+    private static final IntField ATTRIBUTES = IntField.length8(40);
     private static final int MEMBERS_OCTET = 9;
     private static final int RADIO = 1;
     private static final int TALKGROUP = 2;
-    private final List<Member> mMembers;
+    private static final int RADIO_OCTETS = 7;
+    private static final int TALKGROUP_OCTETS = 3;
+    //Relative to the member
+    private static final IntField MEMBER_TYPE = IntField.length8(0);
+    private static final LongField MEMBER_RADIO = LongField.range(8, 55);
+    private static final FragmentedIntField MEMBER_TALKGROUP = littleEndian16(8);
 
     TalkgroupSetBroadcast(CorrectedBinaryMessage message)
     {
         super(message);
-        List<Member> members = new ArrayList<>();
-        int offset = MEMBERS_OCTET;
-        for(int i = 0; i < message.getInt(MEMBER_COUNT); i++)
-        {
-            int type = getOctet(message, offset++);
-            long value = 0;
-            int length = type == RADIO ? 6 : 2;
-            for(int n = 0; n < length; n++)
-            {
-                value = (value << 8) | getOctet(message, offset + (type == RADIO ? n : length - 1 - n));
-            }
-            members.add(new Member(type, value));
-            offset += length;
-        }
-        mMembers = List.copyOf(members);
     }
 
     static boolean isValid(CorrectedBinaryMessage message)
     {
         int size = getOctets(message);
-        int offset = MEMBERS_OCTET;
-        if(size < offset)
+        int octet = MEMBERS_OCTET;
+
+        if(size < octet)
         {
             return false;
         }
-        for(int i = 0; i < message.getInt(MEMBER_COUNT); i++)
+
+        for(int x = 0; x < message.getInt(MEMBER_COUNT); x++)
         {
-            if(offset >= size)
+            if(octet >= size)
             {
                 return false;
             }
-            switch(getOctet(message, offset))
+
+            int type = message.getInt(MEMBER_TYPE, 8 * octet);
+
+            if(type != RADIO && type != TALKGROUP)
             {
-                case RADIO -> offset += 7;
-                case TALKGROUP -> offset += 3;
-                default -> { return false; }
+                return false;
             }
+
+            octet += getMemberOctets(type);
         }
-        return offset == size;
+
+        return octet == size;
+    }
+
+    private static int getMemberOctets(int type)
+    {
+        return type == RADIO ? RADIO_OCTETS : TALKGROUP_OCTETS;
     }
 
     /** Raw octet following the sequence and flags. */
     public int getAttributes()
     {
-        return getOctet(getMessage(), 5);
+        return getMessage().getInt(ATTRIBUTES);
     }
 
     /** Little-endian word preceding the member count. Its meaning is unresolved. */
@@ -111,19 +114,30 @@ public class TalkgroupSetBroadcast extends TalkgroupSetMessage
 
     public List<Member> getMembers()
     {
-        return mMembers;
+        List<Member> members = new ArrayList<>();
+        int offset = 8 * MEMBERS_OCTET;
+
+        for(int x = 0; x < getMessage().getInt(MEMBER_COUNT); x++)
+        {
+            int type = getMessage().getInt(MEMBER_TYPE, offset);
+            members.add(new Member(type, type == RADIO ? getMessage().getLong(MEMBER_RADIO, offset) :
+                getMessage().getInt(MEMBER_TALKGROUP, offset)));
+            offset += 8 * getMemberOctets(type);
+        }
+
+        return members;
     }
 
     public List<Radio> getRadios()
     {
-        return mMembers.stream().filter(member -> member.type() == RADIO).map(member ->
+        return getMembers().stream().filter(member -> member.type() == RADIO).map(member ->
             new Radio((int)(member.value() >>> 32), (int)(member.value() >>> 16) & 0xFFFF,
                 (int)member.value() & 0xFFFF)).toList();
     }
 
     public List<Integer> getTalkgroups()
     {
-        return mMembers.stream().filter(member -> member.type() == TALKGROUP)
+        return getMembers().stream().filter(member -> member.type() == TALKGROUP)
             .map(member -> (int)member.value()).toList();
     }
 
@@ -131,7 +145,7 @@ public class TalkgroupSetBroadcast extends TalkgroupSetMessage
     public String toString()
     {
         List<Radio> radios = getRadios();
-        return "TALKGROUP SET " + getGroup() + " TALKGROUPS " + getTalkgroups() +
+        return "TALKGROUP SET " + getGroup() + " SEQUENCE:" + getSequence() + " TALKGROUPS " + getTalkgroups() +
             (radios.isEmpty() ? "" : " RADIOS " + radios);
     }
 }

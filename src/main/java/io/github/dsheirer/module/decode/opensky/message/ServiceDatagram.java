@@ -20,75 +20,119 @@ package io.github.dsheirer.module.decode.opensky.message;
 
 import io.github.dsheirer.bits.BinaryMessage;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.bits.IntField;
 
 /**
  * Candidate service message, service 0x49, in a complete IPv4 UDP datagram.
  * Keep this separate from registration state changes driven by the 000B service envelope.
  */
-public final class ServiceDatagram extends LinkMessage
+public final class ServiceDatagram extends ServicePayload
 {
-    private final int mHeader;
+    //One protocol octet precedes the IPv4 header
+    private static final IntField PROTOCOL = IntField.length4(4);
+    private static final int PROTOCOL_DATAGRAM = 3;
+    private static final int IP_OCTET = 1;
+    private static final IntField IP_VERSION = IntField.length4(8);
+    private static final IntField IP_HEADER_WORDS = IntField.length4(12);
+    private static final int MINIMUM_IP_HEADER_WORDS = 5;
+    private static final IntField IP_LENGTH = IntField.length16(24);
+    //The reserved flag, more fragments flag and fragment offset are zero when the datagram isn't fragmented
+    private static final IntField IP_RESERVED_FLAG = IntField.range(56, 56);
+    private static final IntField IP_FRAGMENT = IntField.range(58, 71);
+    private static final IntField IP_PROTOCOL = IntField.length8(80);
+    private static final int IP_PROTOCOL_UDP = 17;
+    //Relative to the UDP header
+    private static final IntField UDP_LENGTH = IntField.length16(32);
+    private static final int UDP_HEADER_OCTETS = 8;
+    private static final int MINIMUM_SERVICE_OCTETS = 4;
+    private static final int MINIMUM_OCTETS = 33;
+    //Relative to the UDP payload
+    private static final IntField SERVICE = IntField.length8(0);
+    private static final int SERVICE_MESSAGE = 0x49;
+    private static final IntField TYPE = IntField.length8(16);
 
-    private ServiceDatagram(byte[] information, int header)
+    private ServiceDatagram(CorrectedBinaryMessage message, int offset)
     {
-        super(new CorrectedBinaryMessage(BinaryMessage.from(information)));
-        mHeader = header;
+        super(message, offset);
     }
 
-    private static int unsignedShort(byte[] data, int offset)
-    {
-        return ((data[offset] & 0xFF) << 8) | (data[offset + 1] & 0xFF);
-    }
-
-    /** One protocol octet, IPv4 header, UDP header and at least four service octets. */
+    /**
+     * Creates the message for a datagram, or an unknown message if the datagram isn't valid or isn't recognized
+     */
     public static LinkMessage parse(byte[] data)
     {
-        if(data.length >= 33 && (data[0] & 15) == 3 && (data[1] & 0xF0) == 0x40 && data[10] == 17 &&
-            unsignedShort(data, 3) == data.length - 1 && (unsignedShort(data, 7) & 0xBFFF) == 0)
+        CorrectedBinaryMessage message = new CorrectedBinaryMessage(BinaryMessage.from(data));
+
+        if(isUdp(message))
         {
-            int udp = 1 + 4 * (data[1] & 15);
-            int header = udp + 8;
-            if(udp >= 21 && header + 4 <= data.length && unsignedShort(data, udp + 4) == data.length - udp)
+            int offset = 8 * (getUdpOctet(message) + UDP_HEADER_OCTETS);
+
+            if(ServiceControlDatagram.isValid(message, offset))
             {
-                PositionDatagram position = PositionDatagram.parse(data, header);
-                if(position != null)
-                {
-                    return position;
-                }
-                CoverageDatagram coverage = CoverageDatagram.parse(data, header);
-                if(coverage != null)
-                {
-                    return coverage;
-                }
-                if(data[header] == 0x49 && ServiceType.fromValue(data[header + 2] & 0xFF) != ServiceType.UNKNOWN)
-                {
-                    return new ServiceDatagram(data, header);
-                }
+                return new ServiceControlDatagram(message, offset);
+            }
+
+            if(PositionDatagram.isValid(message, offset))
+            {
+                return new PositionDatagram(message, offset);
+            }
+
+            if(CoverageDatagram.isValid(message, offset))
+            {
+                return new CoverageDatagram(message, offset);
+            }
+
+            if(isValid(message, offset))
+            {
+                return new ServiceDatagram(message, offset);
             }
         }
 
-        return new UnknownLinkMessage(new CorrectedBinaryMessage(BinaryMessage.from(data)));
+        return new UnknownLinkMessage(message);
     }
 
-    public int getVersion()
+    private static int getUdpOctet(CorrectedBinaryMessage message)
     {
-        return getOctet(getMessage(), mHeader + 1);
+        return IP_OCTET + 4 * message.getInt(IP_HEADER_WORDS);
     }
 
-    public ServiceType getServiceType()
+    /**
+     * Indicates if the message is a complete UDP datagram
+     */
+    private static boolean isUdp(CorrectedBinaryMessage message)
     {
-        return ServiceType.fromValue(getOctet(getMessage(), mHeader + 2));
+        int octets = getOctets(message);
+
+        if(octets < MINIMUM_OCTETS || message.getInt(PROTOCOL) != PROTOCOL_DATAGRAM || message.getInt(IP_VERSION) != 4 ||
+            message.getInt(IP_HEADER_WORDS) < MINIMUM_IP_HEADER_WORDS || message.getInt(IP_PROTOCOL) != IP_PROTOCOL_UDP ||
+            message.getInt(IP_LENGTH) != octets - IP_OCTET || message.getInt(IP_RESERVED_FLAG) != 0 ||
+            message.getInt(IP_FRAGMENT) != 0)
+        {
+            return false;
+        }
+
+        int udp = getUdpOctet(message);
+        return udp + UDP_HEADER_OCTETS + MINIMUM_SERVICE_OCTETS <= octets &&
+            message.getInt(UDP_LENGTH, 8 * udp) == octets - udp;
+    }
+
+    private static boolean isValid(CorrectedBinaryMessage message, int offset)
+    {
+        ServiceType type = ServiceType.fromValue(message.getInt(TYPE, offset), getOctets(message) - offset / 8);
+        return message.getInt(SERVICE, offset) == SERVICE_MESSAGE && type != ServiceType.UNKNOWN &&
+            (!type.isAlert() || new AlertService(message, offset).isValid());
     }
 
     /** Sequence number, probably as in ServiceMessage.getSequence() */
     public int getSequence()
     {
-        return getOctet(getMessage(), mHeader + 3);
+        return getServiceInt(SEQUENCE);
     }
 
     @Override
     public String toString()
     {
-        return String.format("UDP SERVICE VERSION:%d %s SEQUENCE:%d", getVersion(), getServiceType(), getSequence());
+        return String.format("UDP SERVICE VERSION:%d %s SEQUENCE:%d", getVersion(), getServiceType(), getSequence()) +
+            describeService();
     }
 }

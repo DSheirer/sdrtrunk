@@ -56,6 +56,14 @@ class HeaderTest
     private static final String[] COUNTER_SKIPS_14_15 = {
         "22313002203123100222300011022112032221130330122130200013101321130210123002000011",
         "22313302203023100232301211021110000132003020103003131030301310101021223013333023"};
+    //Consecutive slots of the second channel of site 7 of Centerpoint Energy, when it announces call 3 on the first channel, and
+    //when it sends the end of call 4
+    private static final String[] ANNOUNCES_3 = {
+        "22313302203123113031210001021211231311333011020320212000221013102000322010033200",
+        "22313002203123113031210001021220012002110331121130110313312230133131101301100110"};
+    private static final String[] ENDS_4 = {
+        "22313302203123000222130203222321212301203031110012113211033003012313020120233132",
+        "22313002203123000222130203222301021322300302021200133331120111111003132203100032"};
     /** Voice slot on DART, with symbol 11 at +3 instead of -3 */
     private static final String VOICE_SLOT_OTHER_LEVEL =
         "22313302203323100222300001022103013313333011220321331000230020023213233333033110";
@@ -246,6 +254,56 @@ class HeaderTest
         assertEquals(List.of(), header.getSkippedCallNumbers(header), "The same slot");
         assertEquals(List.of(), header.getSkippedCallNumbers(null));
         assertEquals(List.of(), header.getSkippedCallNumbers(Header.decode(OpenSkyTestSignal.slots(1, 3))), "Not valid");
+    }
+
+    /** An announcement has the call's channel and number, in place of the sending channel's index and the slot counter. */
+    @Test
+    void callAnnouncement()
+    {
+        Header previous = Header.decode(received(ANNOUNCES_3[0]));
+        Header header = Header.decode(received(ANNOUNCES_3[1]));
+        assertEquals(2, previous.getChannel());
+        assertFalse(previous.isCallAnnouncement());
+        assertEquals(3, header.getCallNumber());
+        assertEquals(61044, header.getGroup());
+        assertEquals(1, header.getCallChannel());
+        assertEquals(1, header.getChannel());
+        assertTrue(header.isCallAnnouncement());
+        assertTrue(header.isCallAnnounced());
+        assertFalse(header.isForCall(3), "The call isn't on the sending channel");
+        assertEquals(List.of(), header.getSkippedCallNumbers(previous));
+        assertEquals(List.of(), previous.getSkippedCallNumbers(header));
+
+        assertFalse(Header.decode(received(CENTERPOINT_VOICE)).isCallAnnouncement());
+        assertFalse(Header.decode(received(CENTERPOINT_ANNOUNCEMENT)).isCallAnnouncement());
+        assertTrue(Header.decode(received(CENTERPOINT_ANNOUNCEMENT)).isCallAnnounced());
+        assertFalse(Header.decode(received(CENTERPOINT_VOICE)).isCallAnnounced());
+        assertFalse(Header.decode(received(CENTERPOINT_IDLE)).isCallAnnouncement());
+
+        String text = new OpenSkyMessage(0, received(ANNOUNCES_3[1]), 0, false).toString();
+        assertTrue(text.startsWith("OPENSKY SLOT A CALL ANNOUNCEMENT ACTIVE CALL:3 GROUP:61044 CHANNEL INDEX:1 "), text);
+    }
+
+    /** The end of a call on another channel is only recognized once the sending channel's own index is known. */
+    @Test
+    void endedCall()
+    {
+        List<OpenSkyMessage> messages = new java.util.ArrayList<>();
+        SlotAssembler assembler = new SlotAssembler(message -> messages.add((OpenSkyMessage)message));
+
+        for(String symbols : List.of(ENDS_4[1], ENDS_4[0], ENDS_4[0], ENDS_4[0], ENDS_4[0], ENDS_4[1], ENDS_4[0]))
+        {
+            assembler.start(0, 0);
+
+            for(int level : received(symbols))
+            {
+                assembler.receive(level, 0);
+            }
+        }
+
+        assertEquals(List.of(0, 0, 0, 0, 0, 4, 0), messages.stream().map(OpenSkyMessage::getEndedCallNumber).toList());
+        String text = messages.get(5).toString();
+        assertTrue(text.startsWith("OPENSKY SLOT A ENDED CALL:4 CHANNEL INDEX:1 "), text);
     }
 
     /** The vocoder is in the header of the call's channel.  The other channel can have a call with the same number. */

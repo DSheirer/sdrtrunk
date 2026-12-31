@@ -32,16 +32,26 @@ class SlotAssembler
 {
     /** Slots that can start without a sync, before the assembler waits for a sync. */
     static final int PREDICTED_SLOTS = 3;
+    /**
+     * Consecutive headers with the same channel index that identify this channel.  A channel sends at most three in a row
+     * with another channel's index.
+     */
+    private static final int CHANNEL_HEADERS = 4;
     private final Listener<IMessage> mMessages;
     private final int[] mLevels = new int[Slot.LENGTH];
     private OpenSkyMessage mPrevious;
     private final ControlFramer mControl = new ControlFramer();
+    private final LocalTalkerDetector mLocalTalkerDetector = new LocalTalkerDetector();
     private int mCount;
     private int mTimeslot;
     private int mSyncErrors;
     private int mPredicted = -1;
     private long mLost;
     private boolean mStarted;
+    /** Index of this channel at the site, or zero before it's identified */
+    private int mChannel;
+    private int mCandidateChannel;
+    private int mCandidateHeaders;
 
     /**
      * Constructs an instance
@@ -65,6 +75,7 @@ class SlotAssembler
         {
             mPrevious = null;
             mControl.reset();
+            mLocalTalkerDetector.reset();
             mMessages.receive(new SyncLossMessage(timestamp, (int)Math.min(Integer.MAX_VALUE, 2 * mLost),
                 Protocol.OPENSKY));
         }
@@ -96,7 +107,27 @@ class SlotAssembler
         mLost = 0;
         mStarted = false;
         mControl.reset();
+        mLocalTalkerDetector.reset();
         mPrevious = null;
+        mChannel = 0;
+        mCandidateHeaders = 0;
+    }
+
+    /** Identifies this channel from the slot headers. */
+    private void updateChannel(Header header)
+    {
+        if(!header.isValid())
+        {
+            return;
+        }
+
+        mCandidateHeaders = header.getChannel() == mCandidateChannel ? mCandidateHeaders + 1 : 1;
+        mCandidateChannel = header.getChannel();
+
+        if(mCandidateHeaders >= CHANNEL_HEADERS)
+        {
+            mChannel = mCandidateChannel;
+        }
     }
 
     /**
@@ -120,7 +151,17 @@ class SlotAssembler
             //Four timeslots, in slot order.  The first after a loss of sync is arbitrary, except for the slot type.
             mTimeslot = mPrevious != null ? (mTimeslot + 1) % OpenSkyMessage.TIMESLOTS :
                 mLevels[Slot.TYPE] == 3 ? 1 : 0;
-            mPrevious = new OpenSkyMessage(timestamp, mLevels, errors, mPredicted > 0, mPrevious, mControl, mTimeslot);
+            mPrevious = new OpenSkyMessage(timestamp, mLevels, errors, mPredicted > 0, mPrevious, mControl, mTimeslot,
+                mChannel);
+            updateChannel(mPrevious.getHeader());
+            mPrevious.setLocalTalker(mLocalTalkerDetector.process(mPrevious.getHeader()));
+
+            if(!mPrevious.isPredicted())
+            {
+                //The message recognizes a sync with an uplink echo, that the framer missed
+                mPredicted = 0;
+            }
+
             mMessages.receive(mPrevious);
             mCount = 0;
             //Continue with the next slot, which a sync can replace

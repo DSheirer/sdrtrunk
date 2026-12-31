@@ -23,27 +23,26 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 /** Candidate position record, in broadcast 0x22. */
 public final class PositionRecordBroadcast extends Broadcast
 {
-    private final PositionRecord mRecord;
+    private static final int RECORD_OCTET = 2;
 
     PositionRecordBroadcast(CorrectedBinaryMessage message)
     {
         super(message);
-        mRecord = new PositionRecord(message.getBytes(), 2);
     }
 
     static boolean isValid(CorrectedBinaryMessage message)
     {
-        return getOctets(message) == 2 + PositionRecord.LENGTH;
+        return getOctets(message) == RECORD_OCTET + PositionRecord.LENGTH;
     }
 
     public PositionRecord getPositionRecord()
     {
-        return mRecord;
+        return new PositionRecord(getMessage(), 8 * RECORD_OCTET);
     }
 
     @Override
     public String toString()
     {
-        return "POSITION RECORD" + mRecord.describe(true, false) + " RAW:" + getMessage().toHexString();
+        return "POSITION RECORD" + getPositionRecord().describe(true, false) + " RAW:" + getMessage().toHexString();
     }
 }

@@ -59,6 +59,7 @@ public final class LinkFrame
     private final int mReceiveSequence;
     private final byte[] mInformation;
     private final LinkMessage mMessage;
+    private RoamingDetector.Roaming mRoaming = RoamingDetector.Roaming.NONE;
 
     private LinkFrame(int tei, boolean commandResponse, Type type, boolean pollFinal, int sendSequence,
                              int receiveSequence, byte[] information)
@@ -71,6 +72,7 @@ public final class LinkFrame
         mReceiveSequence = receiveSequence;
         mInformation = information;
         mMessage = information.length == 0 ? null :
+            type == Type.FRMR ? LinkMessageFactory.createFrameReject(information) :
             type == Type.I && (information[0] & 15) == 3 ? ServiceDatagram.parse(information) :
             LinkMessageFactory.create(information, type == Type.UI && tei == BROADCAST);
     }
@@ -167,6 +169,12 @@ public final class LinkFrame
             Arrays.copyOfRange(data, offset, data.length));
     }
 
+    /** Sets the roaming that this frame shows, from the channel's previous frames. */
+    void setRoaming(RoamingDetector.Roaming roaming)
+    {
+        mRoaming = roaming;
+    }
+
     /** Temporary equipment identifier, or zero for a broadcast. */
     public int getTei()
     {
@@ -259,6 +267,15 @@ public final class LinkFrame
         if(mPollFinal)
         {
             sb.append(" P/F");
+        }
+
+        switch(mRoaming)
+        {
+            case ROAMED -> sb.append(" RADIO ROAMED TO THIS CHANNEL");
+            case POSSIBLE -> sb.append(" RADIO POSSIBLY ROAMED TO THIS CHANNEL");
+            case NONE ->
+            {
+            }
         }
 
         if(mMessage != null)

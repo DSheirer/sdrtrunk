@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.opensky.message;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import io.github.dsheirer.module.decode.opensky.identifier.OpenSkyIpAddress;
+import java.util.Optional;
 
 /**
  * Accepts the registration of a unit's IP address.  The address is followed by elements that each have a tag, a length
@@ -36,6 +37,8 @@ public class RegistrationAccept extends LinkMessage
     private static final int TAG_PORT = 0x65;
     //Tag 69 is 0 or 1, and doesn't change for a unit.  Its meaning is unknown.
     private static final int TAG_LIFETIME_MINUTES = 0x6B;
+    //Value of the registration element: an octet that has always been zero, and sometimes a service message
+    private static final int SERVICE_OCTET = 1;
     private static final int GATEWAY_OCTETS = 8;
     private static final IntField GATEWAY = IntField.range(32, 63);
     private static final IntField VALUE_16 = IntField.length16(0);
@@ -140,6 +143,26 @@ public class RegistrationAccept extends LinkMessage
         return offset < 0 ? -1 : getMessage().getInt(VALUE_16, offset);
     }
 
+    /**
+     * Service message in the last element, or empty for most accepts.  It has been a network acknowledge with the unit's
+     * profile positions.
+     */
+    public Optional<EmbeddedServiceMessage> getServiceMessage()
+    {
+        for(int octet = ELEMENTS_OCTET; octet < getOctets(getMessage()); octet = next(getMessage(), octet))
+        {
+            if(getOctet(getMessage(), octet) == ServiceMessage.TAG_REGISTRATION &&
+                next(getMessage(), octet) == getOctets(getMessage()))
+            {
+                int start = octet + 1 + lengthOctets(ServiceMessage.TAG_REGISTRATION) + SERVICE_OCTET;
+                return Optional.of(new EmbeddedServiceMessage(getMessage(), 8 * start))
+                    .filter(EmbeddedServiceMessage::isValid);
+            }
+        }
+
+        return Optional.empty();
+    }
+
     @Override
     public String toString()
     {
@@ -159,6 +182,8 @@ public class RegistrationAccept extends LinkMessage
                 sb.append(':').append(getPort());
             }
         }
+
+        getServiceMessage().ifPresent(service -> sb.append(" SERVICE:").append(service));
 
         return sb.toString();
     }
