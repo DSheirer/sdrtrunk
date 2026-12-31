@@ -90,6 +90,23 @@ public abstract class Timeslot extends P25P2Message
     }
 
     /**
+     * Indicates if the timeslot bit is one of the 8 DUID bits.
+     * @param index of the bit in the timeslot, 0-319
+     */
+    protected static boolean isDuidBit(int index)
+    {
+        for(int duidIndex: DATA_UNIT_ID.indices())
+        {
+            if(duidIndex == index)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Reliabilities of the 8 DUID bits, most significant first: the distance (radians) of each soft symbol from that
      * bit's decision boundary.  The first bit of a dibit is set for a negative phase (boundary at 0 and +/- PI) and the
      * second bit for a phase beyond +/- PI/2.
@@ -108,13 +125,25 @@ public abstract class Timeslot extends P25P2Message
         for(int x = 0; x < 4; x++)
         {
             float symbol = softSymbols[DUID_DIBITS[x]];
-            symbol -= (float)(2.0 * Math.PI) * Math.round(symbol / (float)(2.0 * Math.PI));
-            float magnitude = Math.abs(symbol);
-            reliabilities[x * 2] = Math.min(magnitude, (float)Math.PI - magnitude);
-            reliabilities[x * 2 + 1] = Math.abs(magnitude - (float)(Math.PI / 2.0));
+            reliabilities[x * 2] = getBitReliability(symbol, true);
+            reliabilities[x * 2 + 1] = getBitReliability(symbol, false);
         }
 
         return reliabilities;
+    }
+
+    /**
+     * Reliability of one bit of a dibit: the distance (radians) of the soft symbol from that bit's decision boundary.
+     * @param symbol phase (radians)
+     * @param firstBit true for the first bit of the dibit, or false for the second bit.
+     * @return reliability
+     */
+    protected static float getBitReliability(float symbol, boolean firstBit)
+    {
+        symbol -= (float)(2.0 * Math.PI) * Math.round(symbol / (float)(2.0 * Math.PI));
+        float magnitude = Math.abs(symbol);
+        return firstBit ? Math.min(magnitude, (float)Math.PI - magnitude) :
+                Math.abs(magnitude - (float)(Math.PI / 2.0));
     }
 
     public String toString()

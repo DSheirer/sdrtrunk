@@ -141,9 +141,9 @@ public class P25P2MessageProcessor implements Listener<IMessage>
 
                 for(Timeslot timeslot: sff.getTimeslots())
                 {
-                    if(timeslot instanceof DatchTimeslot)
+                    if(timeslot instanceof DatchTimeslot datch && !datch.hasMacMessages())
                     {
-                        mMessageListener.receive(timeslot);
+                        mMessageListener.receive(datch.getDatchMessage());
                     }
                     else if(timeslot instanceof AbstractSignalingTimeslot)
                     {

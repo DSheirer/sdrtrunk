@@ -95,7 +95,7 @@ public class MotorolaTDMADataChannel extends MacStructureVendor implements IFreq
                 {
                     sb.append(" CHAN3:").append(getChannel3());
 
-                    if(hasChannel1())
+                    if(hasChannel4())
                     {
                         sb.append(" CHAN4:").append(getChannel4());
                     }
@@ -116,7 +116,7 @@ public class MotorolaTDMADataChannel extends MacStructureVendor implements IFreq
      */
     private boolean hasChannel1()
     {
-        return getInt(CHANNEL_NUMBER_1) != 0xF && getInt(FREQUENCY_BAND_1) != 0xFFF;
+        return getInt(FREQUENCY_BAND_1) != 0xF && getInt(CHANNEL_NUMBER_1) != 0xFFF;
     }
 
     /**
@@ -137,9 +137,9 @@ public class MotorolaTDMADataChannel extends MacStructureVendor implements IFreq
      */
     private boolean hasChannel2()
     {
-        return getInt(CHANNEL_NUMBER_2) != 0xF && getInt(FREQUENCY_BAND_2) != 0xFFF &&
-                getInt(FREQUENCY_BAND_2) != getInt(FREQUENCY_BAND_1) &&
-                getInt(CHANNEL_NUMBER_2) != getInt(CHANNEL_NUMBER_1);
+        return getInt(FREQUENCY_BAND_2) != 0xF && getInt(CHANNEL_NUMBER_2) != 0xFFF &&
+                (getInt(FREQUENCY_BAND_2) != getInt(FREQUENCY_BAND_1) ||
+                getInt(CHANNEL_NUMBER_2) != getInt(CHANNEL_NUMBER_1));
     }
 
     /**
@@ -160,9 +160,9 @@ public class MotorolaTDMADataChannel extends MacStructureVendor implements IFreq
      */
     private boolean hasChannel3()
     {
-        return getInt(CHANNEL_NUMBER_3) != 0xF && getInt(FREQUENCY_BAND_3) != 0xFFF &&
-                getInt(FREQUENCY_BAND_3) != getInt(FREQUENCY_BAND_2) &&
-                getInt(CHANNEL_NUMBER_3) != getInt(CHANNEL_NUMBER_2);
+        return getInt(FREQUENCY_BAND_3) != 0xF && getInt(CHANNEL_NUMBER_3) != 0xFFF &&
+                (getInt(FREQUENCY_BAND_3) != getInt(FREQUENCY_BAND_2) ||
+                getInt(CHANNEL_NUMBER_3) != getInt(CHANNEL_NUMBER_2));
     }
 
     /**
@@ -183,9 +183,9 @@ public class MotorolaTDMADataChannel extends MacStructureVendor implements IFreq
      */
     private boolean hasChannel4()
     {
-        return getInt(CHANNEL_NUMBER_4) != 0xF && getInt(FREQUENCY_BAND_4) != 0xFFF &&
-                getInt(FREQUENCY_BAND_4) != getInt(FREQUENCY_BAND_3) &&
-                getInt(CHANNEL_NUMBER_4) != getInt(CHANNEL_NUMBER_3);
+        return getInt(FREQUENCY_BAND_4) != 0xF && getInt(CHANNEL_NUMBER_4) != 0xFFF &&
+                (getInt(FREQUENCY_BAND_4) != getInt(FREQUENCY_BAND_3) ||
+                getInt(CHANNEL_NUMBER_4) != getInt(CHANNEL_NUMBER_3));
     }
 
     /**
