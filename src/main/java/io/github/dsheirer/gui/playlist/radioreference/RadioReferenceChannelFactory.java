@@ -74,7 +74,7 @@ public final class RadioReferenceChannelFactory
 
     /**
      * Creates a conventional channel for a radio reference frequency, with the frequency's tone applied: a CTCSS or
-     * DCS tone enables tone squelch on an analog FM channel.
+     * DCS tone enables tone squelch on an analog FM channel.  The tone isn't applied to a telemetry (Telm) channel.
      * @param modeDecoderType of the frequency's radio reference mode
      * @param frequency in Hertz
      * @param system name for the channel
@@ -100,11 +100,12 @@ public final class RadioReferenceChannelFactory
             DecodeConfiguration decodeConfiguration = DecoderFactory.getDecodeConfiguration(modeDecoderType.getDecoderType());
 
             //Radio Reference lists many US narrowband (post-2013) frequencies as wideband FM: create a wideband channel
-            //for wideband FM unless it's a US frequency that's required to be narrowband
+            //for wideband FM unless it's a US frequency that's required to be narrowband.  Telemetry is always wideband,
+            //since clipping a wide data signal (e.g. paging) hurts decoding.
             if(decodeConfiguration instanceof DecodeConfigNBFM nbfm)
             {
-                boolean wideband = modeDecoderType == ModeDecoderType.FM &&
-                    !(unitedStates && RadioReferenceNarrowband.isNarrowband(frequency));
+                boolean wideband = modeDecoderType == ModeDecoderType.TELM || (modeDecoderType == ModeDecoderType.FM &&
+                    !(unitedStates && RadioReferenceNarrowband.isNarrowband(frequency)));
                 nbfm.setBandwidth(wideband ? DecodeConfigNBFM.Bandwidth.BW_25_0 : DecodeConfigNBFM.Bandwidth.BW_12_5);
             }
             else if(decodeConfiguration instanceof DecodeConfigP25Phase1)
@@ -123,7 +124,12 @@ public final class RadioReferenceChannelFactory
                 }
             }
 
-            applyTone(decodeConfiguration, tone, frequency, name);
+            //Tone squelch could block the data of a telemetry channel
+            if(modeDecoderType != ModeDecoderType.TELM)
+            {
+                applyTone(decodeConfiguration, tone, frequency, name);
+            }
+
             channel.setDecodeConfiguration(decodeConfiguration);
             return channel;
         }

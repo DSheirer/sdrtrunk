@@ -19,6 +19,8 @@
 package io.github.dsheirer.gui.playlist.radioreference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
@@ -59,5 +61,25 @@ public class RadioReferenceChannelFactoryNarrowbandTest
     public void nonUsWidebandListingStaysWideband()
     {
         assertEquals(DecodeConfigNBFM.Bandwidth.BW_25_0, bandwidth(ModeDecoderType.FM, 155_085_000L, false));
+    }
+
+    @Test
+    public void telemetryIsWideband()
+    {
+        assertEquals(DecodeConfigNBFM.Bandwidth.BW_25_0, bandwidth(ModeDecoderType.TELM, 152_480_000L, true));
+        assertEquals(DecodeConfigNBFM.Bandwidth.BW_25_0, bandwidth(ModeDecoderType.TELM, 929_612_500L, true));
+    }
+
+    @Test
+    public void telemetryHasNoToneSquelchOrAdditionalDecoders()
+    {
+        Channel telemetry = RadioReferenceChannelFactory.conventional(ModeDecoderType.TELM, 152_480_000L, "System",
+            "Site", "Name", "100.0 PL", true);
+        assertFalse(((DecodeConfigNBFM)telemetry.getDecodeConfiguration()).isSquelchDecoderEnabled());
+        assertTrue(telemetry.getAuxDecodeConfiguration().getAuxDecoders().isEmpty());
+
+        Channel voice = RadioReferenceChannelFactory.conventional(ModeDecoderType.FMN, 152_480_000L, "System",
+            "Site", "Name", "100.0 PL", true);
+        assertTrue(((DecodeConfigNBFM)voice.getDecodeConfiguration()).isSquelchDecoderEnabled());
     }
 }

@@ -1176,9 +1176,20 @@ public class FrequencyEditor extends VBox
         boolean ownList = isOwnAliasList(protocol);
         String aliasListName = ownList ? getOwnAliasListName() : getSelectedAliasListName();
 
+        boolean telemetry = supported && mModeDecoderType == ModeDecoderType.TELM;
+
+        if(telemetry)
+        {
+            lines.add("Telm is data. After creating the channel, choose a decoder such as Pager under Additional Decoders.");
+        }
+
         if(supported && aliasListName != null)
         {
-            if(protocol == null)
+            if(telemetry)
+            {
+                lines.add("Alias list will be assigned to the channel.");
+            }
+            else if(protocol == null)
             {
                 lines.add("Alias list will be assigned to the channel. Create aliases for " +
                     mModeDecoderType.getDecoderType().getDisplayString() + " identifiers in the alias editor.");
