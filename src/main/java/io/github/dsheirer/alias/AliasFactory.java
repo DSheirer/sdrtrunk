@@ -256,6 +256,7 @@ public class AliasFactory
         copy.setIconName(original.getIconName());
         copy.setRecordable(original.isRecordable());
         copy.setDoNotFollow(original.isDoNotFollow());
+        copy.setCallPriority(original.getPlaybackPriority());
         return copy;
     }
 
