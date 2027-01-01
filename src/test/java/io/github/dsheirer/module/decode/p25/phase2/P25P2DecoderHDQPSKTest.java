@@ -111,6 +111,37 @@ public class P25P2DecoderHDQPSKTest
      * when none decode), the count of MAC messages that didn't decode after that fragment, and the count of valid MAC
      * messages decoded from the replayed dibit stream.
      */
+    /**
+     * Framed Phase 2 signal (FACCH fragments with sync and ISCH) at SIGNAL_SAMPLE_RATE, without noise.
+     * @param seed for the random MAC payloads
+     */
+    public static float[][] signal(long seed)
+    {
+        Random random = new Random(seed);
+        ScramblingSequence scramblingSequence = new ScramblingSequence();
+        scramblingSequence.update(SCRAMBLE_PARAMETERS);
+        List<Dibit> dibits = new ArrayList<>();
+
+        for(int fragment = 0; fragment < FRAGMENT_COUNT; fragment++)
+        {
+            List<BinaryMessage> fragmentMacs = new ArrayList<>();
+
+            for(int x = 0; x < MESSAGES_PER_FRAGMENT; x++)
+            {
+                fragmentMacs.add(getMacMessage(random));
+            }
+
+            dibits.addAll(getFragment(fragment, fragmentMacs, scramblingSequence, false, random));
+        }
+
+        return modulate(dibits, 0.0, 0.0, Double.POSITIVE_INFINITY, random);
+    }
+
+    /**
+     * Sample rate of signal()
+     */
+    public static final double SIGNAL_SAMPLE_RATE = SAMPLE_RATE;
+
     private static Result decode(double carrierOffset, double symbolRateError, double carrierToNoise, long seed,
                                  boolean corruptIsch)
     {

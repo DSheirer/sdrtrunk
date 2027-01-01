@@ -193,8 +193,10 @@ public class DMRDecoder extends FeedbackDecoder implements IByteBufferProvider, 
         setDecimatedSampleRate(decimatedSampleRate);
 
         //Receive filter: root raised cosine matched to the DMR transmit filter, normalized to unity gain at DC.
-        mReceiveFilter = new RealFIRFilter(FilterFactory.getRootRaisedCosineFilter(decimatedSampleRate, SYMBOL_RATE,
-                RECEIVE_FILTER_ALPHA, RECEIVE_FILTER_SYMBOL_SPAN));
+        float[] receiveFilterTaps = FilterFactory.getRootRaisedCosineFilter(decimatedSampleRate, SYMBOL_RATE,
+                RECEIVE_FILTER_ALPHA, RECEIVE_FILTER_SYMBOL_SPAN);
+        mReceiveFilter = new RealFIRFilter(receiveFilterTaps);
+        setSymbolMagnitudeDelay(receiveFilterTaps.length);
 
         float[] basebandTaps = FilterFactory.getRemezLowPass(decimatedSampleRate, BASEBAND_FILTER_PASS_BAND,
                 BASEBAND_FILTER_STOP_BAND);
@@ -230,11 +232,14 @@ public class DMRDecoder extends FeedbackDecoder implements IByteBufferProvider, 
             q = mBasebandFilterQ.filter(q);
         }
 
+        //Signal magnitude for the modulation analysis display, only while it's showing
+        float[] magnitudes = getSymbolMagnitudes(i, q);
+
         float[] demodulated = mDemodulator.demodulate(i, q);
         demodulated = mReceiveFilter.filter(demodulated);
 
         //Process demodulated samples into symbols and apply message sync detection and framing.
-        mSymbolProcessor.process(demodulated);
+        mSymbolProcessor.process(demodulated, null, null, magnitudes);
     }
 
     /**

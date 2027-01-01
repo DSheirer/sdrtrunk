@@ -25,6 +25,8 @@ import io.github.dsheirer.dsp.symbol.DibitToByteBufferAssembler;
 import io.github.dsheirer.gui.viewer.sync.FMSyncResultsViewer;
 import io.github.dsheirer.gui.viewer.sync.ISyncResultsListener;
 import io.github.dsheirer.module.decode.FeedbackDecoder;
+import io.github.dsheirer.module.decode.ISymbolSampleListener;
+import io.github.dsheirer.module.decode.SymbolModulation;
 import io.github.dsheirer.sample.Listener;
 import java.nio.ByteBuffer;
 import java.text.DecimalFormat;
@@ -86,6 +88,22 @@ public abstract class C4FMSymbolProcessor
     //Delays the sampled reliabilities to align with the soft symbols emerging from the symbol equalizer delay line
     private final float[] mReliabilityDelayLine = new float[RELIABILITY_DELAY_LINE_LENGTH];
     private int mReliabilityDelayLinePointer = 0;
+    //Modulation analysis display only, while the decoder has a symbol sample listener: optional complex (I/Q)
+    //samples parallel to the sample buffer (see process(float[], float[], float[][])), released when the decoder stops
+    //providing them, and the deviation and I/Q traces across each symbol period, delayed to align with the soft
+    //symbols emerging from the symbol equalizer delay line
+    private static final int TRACE_LENGTH = ISymbolSampleListener.TRACE_POINTS + 1;
+    private float[] mSampleBufferI;
+    private float[] mSampleBufferQ;
+    private float[] mSampleBufferMagnitude;
+    private final float[][] mTraceMagnitude = new float[RELIABILITY_DELAY_LINE_LENGTH][TRACE_LENGTH];
+    private final float[][] mTraceDeviation = new float[RELIABILITY_DELAY_LINE_LENGTH][TRACE_LENGTH];
+    private final float[][] mTraceI = new float[RELIABILITY_DELAY_LINE_LENGTH][TRACE_LENGTH];
+    private final float[][] mTraceQ = new float[RELIABILITY_DELAY_LINE_LENGTH][TRACE_LENGTH];
+    private int mTracePointer = 0;
+    private boolean mTraceActive = false;
+    private float mDemodulatorOffset = 0.0f;
+    private SymbolModulation mSymbolModulation;
     private float mLaggingSyncOffset;
     protected float mOptimizeFineIncrement;
     private int mBufferPointer;
@@ -411,6 +429,137 @@ public abstract class C4FMSymbolProcessor
      */
     public void process(float[] samples, float[] reliabilities)
     {
+        process(samples, reliabilities, null);
+    }
+
+    /**
+     * Indicates if the demodulated samples are the phase change of a differential phase modulation (P25 LSM and Phase 2
+     * H-DQPSK) rather than frequency modulation.  Default is false.
+     */
+    protected boolean isDifferentialModulation()
+    {
+        return false;
+    }
+
+    /**
+     * Modulation parameters for the modulation analysis display.
+     */
+    private SymbolModulation getSymbolModulation()
+    {
+        //The symbol rate and deviation can change (ie NXDN transmission mode)
+        if(mSymbolModulation == null || mSymbolModulation.symbolRate() != getSymbolRate() ||
+                mSymbolModulation.outerDeviation() != getOuterSymbolDeviation())
+        {
+            mSymbolModulation = new SymbolModulation(getSymbolRate(), getOuterSymbolDeviation(),
+                    isDifferentialModulation());
+        }
+
+        return mSymbolModulation;
+    }
+
+    /**
+     * Sets the carrier offset that the decoder's demodulator removed ahead of this processor, so that the modulation
+     * analysis display can measure the frequency error.  Display only.
+     * @param offset in radians per sample.
+     */
+    public void setDemodulatorOffset(float offset)
+    {
+        mDemodulatorOffset = offset;
+    }
+
+    /**
+     * Linear interpolation of the buffer at the position
+     * @return interpolated value or NaN when the position is outside of the buffer
+     */
+    private static float interpolate(float[] buffer, double position)
+    {
+        int index = (int)Math.floor(position);
+
+        if(index < 0 || index + 1 >= buffer.length)
+        {
+            return Float.NaN;
+        }
+
+        return (float)(buffer[index] + (buffer[index + 1] - buffer[index]) * (position - index));
+    }
+
+    /**
+     * Fills the traces at the trace pointer: deviation (Hertz) and the complex samples, across the symbol period that
+     * ends at the symbol instant.
+     * @param position of the symbol instant in the sample buffer
+     * @param samplesPerSymbol current value
+     */
+    private void trace(double position, double samplesPerSymbol)
+    {
+        //The demodulated samples are radians per sample (FM demodulator, and receive filters with unity gain at DC)
+        double hertz = samplesPerSymbol * getSymbolRate() / (2.0 * Math.PI);
+        float[] deviation = mTraceDeviation[mTracePointer];
+        float[] magnitude = mTraceMagnitude[mTracePointer];
+        float[] i = mTraceI[mTracePointer];
+        float[] q = mTraceQ[mTracePointer];
+
+        for(int x = 0; x < TRACE_LENGTH; x++)
+        {
+            double point = position - samplesPerSymbol + samplesPerSymbol * x / ISymbolSampleListener.TRACE_POINTS;
+            deviation[x] = (float)((interpolate(mBuffer, point) + mDemodulatorOffset) * hertz);
+
+            if(mSampleBufferI != null)
+            {
+                i[x] = interpolate(mSampleBufferI, point);
+                q[x] = interpolate(mSampleBufferQ, point);
+                magnitude[x] = (float)Math.sqrt(i[x] * i[x] + q[x] * q[x]);
+            }
+            else
+            {
+                magnitude[x] = mSampleBufferMagnitude != null ? interpolate(mSampleBufferMagnitude, point) : Float.NaN;
+            }
+        }
+    }
+
+    /**
+     * Shifts a buffer that is parallel to the sample buffer and appends the next samples, or NaN when the samples
+     * aren't parallel to the demodulated samples.
+     */
+    private static void shift(float[] buffer, float[] samples, int samplesPointer, int copyLength, int expectedLength)
+    {
+        System.arraycopy(buffer, copyLength, buffer, 0, buffer.length - copyLength);
+
+        if(samples != null && samples.length == expectedLength)
+        {
+            System.arraycopy(samples, samplesPointer, buffer, buffer.length - copyLength, copyLength);
+        }
+        else
+        {
+            Arrays.fill(buffer, buffer.length - copyLength, buffer.length, Float.NaN);
+        }
+    }
+
+    /**
+     * Primary input method for receiving a stream of demodulated samples, with optional parallel streams of soft
+     * symbol reliabilities and complex (I/Q) samples for each sample, to process into symbols.  The complex samples
+     * are interpolated at each recovered symbol instant and broadcast with the soft symbol for a coherent
+     * constellation display only.  They do not affect decoding.
+     * @param samples to process
+     * @param reliabilities for each sample, or null.
+     * @param complexSamples inphase and quadrature samples ahead of the demodulator, aligned with the demodulated
+     * samples (see SymbolSampleDelay), or null.
+     */
+    public void process(float[] samples, float[] reliabilities, float[][] complexSamples)
+    {
+        process(samples, reliabilities, complexSamples, null);
+    }
+
+    /**
+     * Primary input method, as process(float[], float[], float[][]), with an optional parallel stream of signal
+     * magnitudes ahead of an FM demodulator, aligned with the demodulated samples (see
+     * FeedbackDecoder.getSymbolMagnitudes()), for the modulation analysis display only.
+     * @param samples to process
+     * @param reliabilities for each sample, or null.
+     * @param complexSamples inphase and quadrature samples ahead of a differential demodulator, or null.
+     * @param magnitudes signal magnitudes ahead of an FM demodulator, or null.
+     */
+    public void process(float[] samples, float[] reliabilities, float[][] complexSamples, float[] magnitudes)
+    {
         //Establish buffer size based on incoming sample array length which should be consistent across decoder lifecycle
         if(mBuffer == null)
         {
@@ -422,6 +571,45 @@ public abstract class C4FMSymbolProcessor
         if(reliabilities != null && mReliabilityBuffer == null)
         {
             mReliabilityBuffer = new float[mBuffer.length];
+        }
+
+        boolean traces = mFeedbackDecoder.hasSymbolSampleListener();
+
+        if(traces && !mTraceActive)
+        {
+            //Don't send traces from before the listener was (re)registered
+            for(int x = 0; x < RELIABILITY_DELAY_LINE_LENGTH; x++)
+            {
+                Arrays.fill(mTraceDeviation[x], Float.NaN);
+                Arrays.fill(mTraceMagnitude[x], Float.NaN);
+                Arrays.fill(mTraceI[x], Float.NaN);
+                Arrays.fill(mTraceQ[x], Float.NaN);
+            }
+        }
+
+        mTraceActive = traces;
+
+        if(complexSamples == null || !traces)
+        {
+            mSampleBufferI = null;
+            mSampleBufferQ = null;
+        }
+        else if(mSampleBufferI == null)
+        {
+            mSampleBufferI = new float[mBuffer.length];
+            mSampleBufferQ = new float[mBuffer.length];
+            Arrays.fill(mSampleBufferI, Float.NaN);
+            Arrays.fill(mSampleBufferQ, Float.NaN);
+        }
+
+        if(magnitudes == null || !traces)
+        {
+            mSampleBufferMagnitude = null;
+        }
+        else if(mSampleBufferMagnitude == null)
+        {
+            mSampleBufferMagnitude = new float[mBuffer.length];
+            Arrays.fill(mSampleBufferMagnitude, Float.NaN);
         }
 
         //Create shadow copy of heap variables on stack
@@ -481,6 +669,17 @@ public abstract class C4FMSymbolProcessor
                     }
                 }
 
+                if(mSampleBufferI != null)
+                {
+                    shift(mSampleBufferI, complexSamples[0], samplesPointer, copyLength, samples.length);
+                    shift(mSampleBufferQ, complexSamples[1], samplesPointer, copyLength, samples.length);
+                }
+
+                if(mSampleBufferMagnitude != null)
+                {
+                    shift(mSampleBufferMagnitude, magnitudes, samplesPointer, copyLength, samples.length);
+                }
+
                 samplesPointer += copyLength;
                 bufferPointer -= copyLength;
             }
@@ -527,6 +726,12 @@ public abstract class C4FMSymbolProcessor
                         mReliabilityDelayLinePointer = (mReliabilityDelayLinePointer + 1) % RELIABILITY_DELAY_LINE_LENGTH;
                         mReliabilityDelayLine[mReliabilityDelayLinePointer] = (float)(mReliabilityBuffer[bufferPointer] +
                                 (mReliabilityBuffer[bufferPointer + 1] - mReliabilityBuffer[bufferPointer]) * samplePoint);
+                    }
+
+                    if(traces)
+                    {
+                        mTracePointer = (mTracePointer + 1) % RELIABILITY_DELAY_LINE_LENGTH;
+                        trace(bufferPointer + samplePoint, samplesPerSymbol);
                     }
 
                     //Process dynamic updates to the PLL when supported by the decoder
@@ -577,9 +782,20 @@ public abstract class C4FMSymbolProcessor
                     //Equalizer processes current soft symbol and returns a delayed soft symbol that is equalized
                     softSymbol = mSymbolEqualizer.process(softSymbolLag, softSymbol);
 
-                    //Broadcast the decoded soft symbol to an optionally registered listener (ie Symbol view in channel panel).
+                    //Broadcast the decoded soft symbol to optionally registered listeners (ie Symbol view in channel
+                    //panel), and with its traces to the modulation analysis display.
                     Dibit symbol = Dibit.fromSample(softSymbol);
                     mFeedbackDecoder.broadcast(softSymbol);
+
+                    if(traces)
+                    {
+                        int delay = Math.min(mSymbolEqualizer.getDelaySymbolCount(), RELIABILITY_DELAY_LINE_LENGTH - 1);
+                        int index = (mTracePointer - delay + RELIABILITY_DELAY_LINE_LENGTH) %
+                                RELIABILITY_DELAY_LINE_LENGTH;
+                        boolean complex = mSampleBufferI != null;
+                        mFeedbackDecoder.broadcastSymbolSample(getSymbolModulation(), softSymbol, mTraceDeviation[index],
+                                mTraceMagnitude[index], complex ? mTraceI[index] : null, complex ? mTraceQ[index] : null);
+                    }
 
                     if(mDebugVisualizeSync)
                     {

@@ -184,6 +184,7 @@ public class P25P1DecoderC4FM extends FeedbackDecoder implements IByteBufferProv
         float[] receiveFilterTaps = FilterFactory.getBandLimitedIntegrateAndDump(decimatedSampleRate, SYMBOL_RATE,
                 RECEIVE_FILTER_ALPHA, RECEIVE_FILTER_STOP_BAND_START, RECEIVE_FILTER_SYMBOL_SPAN);
         mReceiveFilter = new RealFIRFilter(receiveFilterTaps);
+        setSymbolMagnitudeDelay(receiveFilterTaps.length);
         mReliability = new FMDiscriminatorReliability(receiveFilterTaps);
 
         float[] basebandTaps = FilterFactory.getRemezLowPass(decimatedSampleRate, BASEBAND_FILTER_PASS_BAND,
@@ -240,12 +241,15 @@ public class P25P1DecoderC4FM extends FeedbackDecoder implements IByteBufferProv
             q = mBasebandFilterQ.filter(q);
         }
 
+        //Signal magnitude for the modulation analysis display, only while it's showing
+        float[] magnitudes = getSymbolMagnitudes(i, q);
+
         float[] demodulated = mDemodulator.demodulate(i, q);
         demodulated = mReceiveFilter.filter(demodulated);
 
         //Process demodulated samples into symbols and apply message sync detection and framing.  The soft symbol
         //reliabilities weight the soft decision decoding.
-        mSymbolProcessor.process(demodulated, getWeights(mReliability.calculate(i, q)));
+        mSymbolProcessor.process(demodulated, getWeights(mReliability.calculate(i, q)), null, magnitudes);
     }
 
     /**

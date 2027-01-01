@@ -26,7 +26,8 @@ import javafx.scene.layout.VBox;
  */
 public class ChannelView extends VBox
 {
-    private boolean mShowing = false;
+    //Written on the JavaFX thread and read on decoder threads
+    private volatile boolean mShowing = false;
 
     /**
      * Constructs an instance.

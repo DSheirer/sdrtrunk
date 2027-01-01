@@ -236,11 +236,21 @@ public class P25P2DecoderHDQPSK extends FeedbackDecoder implements ISourceEventL
             q = mBasebandFilterQ.filter(q);
         }
 
+        float[][] symbolSamples = getSymbolSamples(i, q);
+
         //Differential demodulation: phase change across each symbol period (radians per sample)
         float[] demodulated = mDemodulator.demodulate(i, q, mSymbolProcessor.isSynchronized());
 
-        //Process demodulated samples into symbols and apply sync detection and message framing.
-        mSymbolProcessor.process(demodulated);
+        if(symbolSamples != null)
+        {
+            //The modulation analysis display adds back the carrier offset that the demodulator removes, to measure the
+            //frequency error
+            mSymbolProcessor.setDemodulatorOffset(mDemodulator.getFrequencyOffset());
+        }
+
+        //Process demodulated samples into symbols and apply sync detection and message framing.  The complex samples
+        //are for display only.
+        mSymbolProcessor.process(demodulated, null, symbolSamples);
     }
 
     /**

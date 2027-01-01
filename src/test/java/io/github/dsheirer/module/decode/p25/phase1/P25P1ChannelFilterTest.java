@@ -67,7 +67,7 @@ public class P25P1ChannelFilterTest
     /**
      * Dibits of the frames: a sync, NID and trellis encoded random TSBK per frame, with status dibits.
      */
-    private static List<Dibit> getDibits(long seed)
+    public static List<Dibit> getDibits(long seed)
     {
         Random random = new Random(seed);
         List<Dibit> dibits = new ArrayList<>();
@@ -143,7 +143,7 @@ public class P25P1ChannelFilterTest
     /**
      * LSM: differential QPSK with raised cosine pulses.
      */
-    private static float[][] lsm(double sampleRate)
+    public static float[][] lsm(double sampleRate)
     {
         List<Dibit> dibits = getDibits(22);
         double[] symbolI = new double[dibits.size()];

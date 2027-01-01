@@ -160,6 +160,7 @@ public class DPMRDecoder extends FeedbackDecoder implements IByteBufferProvider,
         float[] taps = FilterFactory.getRootRaisedCosineInverseSincFilter(decimatedSampleRate,
             DecodeConfigDPMR.SYMBOL_RATE, RECEIVE_FILTER_ALPHA, 12, 4);
         mPulseShapingFilter = new RealFIRFilter(taps);
+        setSymbolMagnitudeDelay(taps.length);
 
         ChannelSpecification channel = mConfig.getChannelSpecification();
         float[] basebandTaps = ChannelFilterDesigner.designRemezLowPass(decimatedSampleRate,
@@ -187,9 +188,12 @@ public class DPMRDecoder extends FeedbackDecoder implements IByteBufferProvider,
             q = mBasebandFilterQ.filter(q);
         }
 
+        //Signal magnitude for the modulation analysis display, only while it's showing
+        float[] magnitudes = getSymbolMagnitudes(i, q);
+
         float[] demodulated = mInverted ? mDemodulator.demodulate(q, i) : mDemodulator.demodulate(i, q);
         demodulated = mPulseShapingFilter.filter(demodulated);
-        mSymbolProcessor.process(demodulated);
+        mSymbolProcessor.process(demodulated, null, null, magnitudes);
     }
 
     @Override
