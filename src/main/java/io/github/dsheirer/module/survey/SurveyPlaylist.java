@@ -21,7 +21,9 @@ package io.github.dsheirer.module.survey;
 
 import io.github.dsheirer.controller.channel.Channel;
 import io.github.dsheirer.module.analyze.CandidateFactory;
+import io.github.dsheirer.module.analyze.DgpsCandidate;
 import io.github.dsheirer.module.analyze.Fsk4BurstCandidate;
+import io.github.dsheirer.module.analyze.HvdSmrCandidate;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.config.DecodeConfiguration;
 import io.github.dsheirer.source.config.SourceConfigTuner;
@@ -32,6 +34,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Playlist channels for a survey's results: a channel for each identified signal that has a decoder.  Traffic and
@@ -42,6 +45,11 @@ public final class SurveyPlaylist
     private static final DecimalFormat MHZ = new DecimalFormat("0.00000");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         .withZone(ZoneId.systemDefault());
+    /**
+     * Data protocols that are channels on their own, not data channels of a trunked system
+     */
+    private static final Set<String> STANDALONE_DATA_PROTOCOLS = Set.of(DgpsCandidate.NAME,
+        Fsk4BurstCandidate.NAME, HvdSmrCandidate.NAME);
 
     private SurveyPlaylist()
     {
@@ -102,7 +110,13 @@ public final class SurveyPlaylist
     public static boolean isFollowedChannel(SurveyEntry entry)
     {
         String type = entry.getChannelType();
-        return "Traffic".equals(type) || "Data".equals(type) || CandidateFactory.ENHANCED_DATA_REVERT.equals(type);
+
+        if("Data".equals(type))
+        {
+            return !STANDALONE_DATA_PROTOCOLS.contains(entry.getProtocol());
+        }
+
+        return "Traffic".equals(type) || CandidateFactory.ENHANCED_DATA_REVERT.equals(type);
     }
 
     /**
