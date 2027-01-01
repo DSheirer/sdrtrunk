@@ -77,7 +77,7 @@ public final class SurveyChunkAnalysis
     public static AnalysisSnapshot analyze(Path file, long frequency, long start, WidebandSurvey.Result wideband,
                                            BooleanSupplier cancelled) throws Exception
     {
-        return analyzePass(new ChunkSamples(file, false), frequency, 0, start, wideband, cancelled);
+        return analyzePass(new ChunkSamples(file, false), frequency, 0, 0.0, start, wideband, cancelled);
     }
 
     /**
@@ -97,16 +97,22 @@ public final class SurveyChunkAnalysis
     public static AnalysisSnapshot analyze(Path file, long frequency, double searchBandwidth, long start,
                                            WidebandSurvey.Result wideband, BooleanSupplier cancelled) throws Exception
     {
-        return analyze(file, frequency, searchBandwidth, start, wideband, cancelled, null);
+        return analyze(file, frequency, searchBandwidth, 0.0, start, wideband, cancelled, null);
     }
 
-    static AnalysisSnapshot analyze(Path file, long frequency, double searchBandwidth, long start,
+    /**
+     * Analyzes the chunk without measuring a stronger neighboring signal in the same capture
+     * @param searchLimit most distance in Hertz from the capture's center to look for the signal, in every pass, or 0
+     * for no limit
+     * @param previousProtocol recently identified at the frequency, or null
+     */
+    static AnalysisSnapshot analyze(Path file, long frequency, double searchBandwidth, double searchLimit, long start,
                                     WidebandSurvey.Result wideband, BooleanSupplier cancelled,
                                     String previousProtocol) throws Exception
     {
         ChunkSamples chunk = new ChunkSamples(file);
         chunk.mPreviousProtocol = previousProtocol;
-        AnalysisSnapshot centered = analyzePass(chunk, frequency, 0, start, wideband, cancelled);
+        AnalysisSnapshot centered = analyzePass(chunk, frequency, 0, searchLimit, start, wideband, cancelled);
 
         if(centered == null || centered.state() != AnalysisState.COMPLETE || SurveyFingerprint.hasSignal(centered) ||
            isIdentified(centered))
@@ -114,7 +120,8 @@ public final class SurveyChunkAnalysis
             return centered;
         }
 
-        List<Long> shifts = getShifts(frequency, searchBandwidth > 0 ? searchBandwidth / 2.0 : SHIFT_LIMIT_HZ);
+        double shiftLimit = searchBandwidth > 0 ? searchBandwidth / 2.0 : SHIFT_LIMIT_HZ;
+        List<Long> shifts = getShifts(frequency, searchLimit > 0 ? Math.min(shiftLimit, searchLimit) : shiftLimit);
 
         if(chunk.mStaged && chunk.mCached && !cancelled.getAsBoolean())
         {
@@ -128,7 +135,9 @@ public final class SurveyChunkAnalysis
                 break;
             }
 
-            AnalysisSnapshot shifted = analyzePass(chunk, frequency, offset, start, wideband, cancelled);
+            //What's left of the limit on the neighbor's side.  0 is no limit, so it's at least 1.
+            double remaining = searchLimit > 0 ? Math.max(1.0, searchLimit - Math.abs(offset)) : 0.0;
+            AnalysisSnapshot shifted = analyzePass(chunk, frequency, offset, remaining, start, wideband, cancelled);
 
             if(shifted != null && shifted.state() == AnalysisState.COMPLETE && isIdentified(shifted))
             {
@@ -349,15 +358,17 @@ public final class SurveyChunkAnalysis
     /**
      * Analyzes the chunk centered at an offset from the capture's center
      * @param offset of the analyzed center from the capture's center, in Hertz
+     * @param searchLimit most distance in Hertz from the analyzed center to look for the signal, or 0 for no limit
      */
-    private static AnalysisSnapshot analyzePass(ChunkSamples chunk, long frequency, long offset, long start,
-                                            WidebandSurvey.Result wideband, BooleanSupplier cancelled) throws Exception
+    private static AnalysisSnapshot analyzePass(ChunkSamples chunk, long frequency, long offset, double searchLimit,
+                                            long start, WidebandSurvey.Result wideband, BooleanSupplier cancelled)
+        throws Exception
     {
         try(ChunkSamples samplesIn = chunk.open())
         {
             double sampleRate = samplesIn.mSampleRate;
             SignalAnalyzer analyzer = new SignalAnalyzer(sampleRate,
-                sampleRate * LiveSignalAnalysis.USABLE_BANDWIDTH_SHARE, chunk.mStaged,
+                sampleRate * LiveSignalAnalysis.USABLE_BANDWIDTH_SHARE, searchLimit, chunk.mStaged,
                 SignalAnalyzer.SnapshotMode.FINAL_ONLY);
 
             if(offset == 0)

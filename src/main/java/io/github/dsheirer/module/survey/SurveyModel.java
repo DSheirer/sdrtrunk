@@ -19,6 +19,7 @@
 
 package io.github.dsheirer.module.survey;
 
+import io.github.dsheirer.module.analyze.AnalysisSnapshot;
 import io.github.dsheirer.module.analyze.EDACSFlavor;
 import io.github.dsheirer.util.ThreadPool;
 import java.io.IOException;
@@ -75,6 +76,13 @@ public class SurveyModel
      * Widest signal width used for overlap, so a wide detection of several adjacent signals doesn't absorb them
      */
     private static final double OVERLAP_MAXIMUM_WIDTH = 25000.0;
+
+    /**
+     * Distances between two signals at which one may be measured in place of the other: further apart than two sightings
+     * of one signal, and near enough to share an analysis channel
+     */
+    private static final long NEIGHBOR_MINIMUM_HZ = 6000;
+    private static final long NEIGHBOR_MAXIMUM_HZ = 30000;
 
     private static final long SEARCH_RADIUS = Math.max(Math.max(FM_DATA_CHANNEL_HZ, SAME_CHANNEL_HZ),
         getOverlapTolerance(OVERLAP_MAXIMUM_WIDTH, OVERLAP_MAXIMUM_WIDTH));
@@ -449,6 +457,38 @@ public class SurveyModel
         double a = Double.isNaN(bandwidthA) ? 0 : Math.min(bandwidthA, OVERLAP_MAXIMUM_WIDTH);
         double b = Double.isNaN(bandwidthB) ? 0 : Math.min(bandwidthB, OVERLAP_MAXIMUM_WIDTH);
         return Math.max(MATCH_TOLERANCE_HZ, Math.round(OVERLAP_SHARE * (a + b)));
+    }
+
+    /**
+     * Furthest from the entry's frequency to look for its signal: halfway to the nearest neighboring signal that would
+     * share its analysis channel, or 0 when there's none
+     */
+    public synchronized double getSearchLimit(SurveyEntry entry)
+    {
+        long nearest = Long.MAX_VALUE;
+
+        for(SurveyEntry other: mResults.getEntries())
+        {
+            long distance = Math.abs(other.getFrequency() - entry.getFrequency());
+
+            if(other.getId() != entry.getId() && distance >= NEIGHBOR_MINIMUM_HZ && distance <= NEIGHBOR_MAXIMUM_HZ)
+            {
+                nearest = Math.min(nearest, distance);
+            }
+        }
+
+        return nearest == Long.MAX_VALUE ? 0.0 : nearest / 2.0;
+    }
+
+    /**
+     * Indicates if the analysis measured a neighboring signal rather than the entry's: so far from the entry that a
+     * detection at the entry's frequency wouldn't match it.  Moving the entry there would make the next detection of
+     * its own signal a new entry, which would be analyzed, moved and merged again without end.
+     */
+    static boolean isNeighbor(SurveyEntry entry, AnalysisSnapshot snapshot)
+    {
+        return snapshot.channelFrequency() > 0 && Math.abs(snapshot.channelFrequency() - entry.getFrequency()) >
+            getOverlapTolerance(entry.getBandwidth(), snapshot.occupiedBandwidth());
     }
 
     /**
