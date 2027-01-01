@@ -20,6 +20,7 @@ package io.github.dsheirer.dsp.filter.channelizer.ols;
 
 import io.github.dsheirer.dsp.fft.ComplexFFT;
 import io.github.dsheirer.dsp.fft.ComplexFFTFactory;
+import io.github.dsheirer.dsp.fft.RealFFT;
 import java.util.Arrays;
 
 /**
@@ -36,6 +37,16 @@ import java.util.Arrays;
  * Block timestamps come from a sample clock: each hop's timestamp is one hop's duration after the previous one (20 ms
  * at the default parameters), and the clock follows the buffer timestamps only across a break in the sample stream
  * (see MAXIMUM_CLOCK_ERROR_MS).
+ *
+ * Real input (see createRealInput()): a tuner that samples a real IF at twice the complex sample rate, with the tuner's
+ * center at a quarter of the real rate and the spectrum inverted (the Airspy R2 and Mini, and HydraSDR), can send its
+ * real samples instead of complex samples converted by its library.  Each pair of real samples fills one complex slot
+ * of the block as x[2n] - j x[2n+1], and a 2N point real FFT (RealFFT, built on the same N point complex FFT) replaces
+ * the complex FFT.  Negating the odd samples multiplies the real samples by (-1)^n, which turns the inverted spectrum
+ * around the quarter rate into the complex spectrum in centered order: bin N/2 + m of the real FFT is complex bin m.
+ * Block listeners receive that spectrum with getSpectrumOrigin() = N/2 instead of 0, and the real to complex conversion
+ * costs nothing beyond the split step of the real FFT.  The hop must be even, so that the (-1)^n sequence starts each
+ * block in the same phase, and the bins at the band edge, which hold the ADC's DC offset, are cleared.
  *
  * See the package documentation (package-info.java) for the theory of operation and references.
  */
@@ -54,6 +65,8 @@ public class OverlapSaveChannelizer
     private final int mFFTSize;
     private final int mHop;
     private final ComplexFFT mFFT;
+    private final RealFFT mRealFFT;
+    private final int mSpectrumOrigin;
     private final float[] mI;
     private final float[] mQ;
     private final float[] mTailI;
@@ -101,11 +114,77 @@ public class OverlapSaveChannelizer
         mFFTSize = fftSize;
         mHop = hop;
         mFFT = fft;
+        mRealFFT = null;
+        mSpectrumOrigin = 0;
         mI = new float[fftSize];
         mQ = new float[fftSize];
         mTailI = new float[fftSize - hop];
         mTailQ = new float[fftSize - hop];
         mPointer = fftSize - hop;
+    }
+
+    /**
+     * Constructs a real input instance (see the class documentation).
+     * @param sampleRate of the equivalent complex samples, half the real sample rate
+     * @param fftSize N, in complex slots: the real FFT is 2N points
+     * @param hop L, in complex slots (2L real samples), which must be even
+     * @param realFFT forward FFT of 2N real samples
+     */
+    public OverlapSaveChannelizer(double sampleRate, int fftSize, int hop, RealFFT realFFT)
+    {
+        if(realFFT.getSize() != 2 * fftSize || fftSize % 2 != 0 || hop <= 0 || hop > fftSize || hop % 2 != 0)
+        {
+            throw new IllegalArgumentException("Invalid real FFT size [" + realFFT.getSize() + "], FFT size [" +
+                fftSize + "] or hop [" + hop + "]");
+        }
+
+        mSampleRate = sampleRate;
+        mFFTSize = fftSize;
+        mHop = hop;
+        mFFT = null;
+        mRealFFT = realFFT;
+        mSpectrumOrigin = fftSize / 2;
+        mI = new float[fftSize];
+        mQ = new float[fftSize];
+        mTailI = new float[fftSize - hop];
+        mTailQ = new float[fftSize - hop];
+        mPointer = fftSize - hop;
+    }
+
+    /**
+     * Creates a real input instance with the default 40 Hz bins and overlap factor 5, using the calibrated FFT.
+     * @param sampleRate of the equivalent complex samples, half the real sample rate (see isRealInputSupported())
+     */
+    public static OverlapSaveChannelizer createRealInput(double sampleRate)
+    {
+        int size = getDefaultFFTSize(sampleRate);
+        return new OverlapSaveChannelizer(sampleRate, size, getDefaultHop(size), new RealFFT(2 * size));
+    }
+
+    /**
+     * Indicates if real input can use the default block parameters: isSupported() and an even hop.
+     * @param sampleRate of the equivalent complex samples
+     */
+    public static boolean isRealInputSupported(double sampleRate)
+    {
+        return isSupported(sampleRate) && getDefaultHop(getDefaultFFTSize(sampleRate)) % 2 == 0;
+    }
+
+    /**
+     * Indicates if this instance takes real samples (receiveReal()) rather than complex samples.
+     */
+    public boolean isRealInput()
+    {
+        return mRealFFT != null;
+    }
+
+    /**
+     * Index of complex bin 0 (the tuner center) in the spectrum that block listeners receive: 0 for complex input and
+     * N/2 for real input, whose spectrum is in centered order.  Complex bin m is at (origin + m) mod N.
+     */
+    public int getSpectrumOrigin()
+    {
+        return mSpectrumOrigin;
     }
 
     /**
@@ -184,11 +263,11 @@ public class OverlapSaveChannelizer
     }
 
     /**
-     * Forward FFT used by this channelizer.
+     * Forward FFT used by this channelizer: the complex FFT, or for real input the complex FFT inside the real FFT.
      */
     public ComplexFFT getFFT()
     {
-        return mFFT;
+        return mRealFFT != null ? mRealFFT.getComplexFFT() : mFFT;
     }
 
     public double getBinWidth()
@@ -322,6 +401,71 @@ public class OverlapSaveChannelizer
     }
 
     /**
+     * Receives real samples (see the class documentation).  The samples are converted into the block before this
+     * returns and the array isn't retained.
+     * @param samples real, signed 16 bit
+     * @param offset of the first sample in the array
+     * @param length in real samples, which must be even: two real samples fill one complex slot
+     * @param scale applied to each sample, for example 1/32768
+     * @param timestamp of the first sample, in milliseconds
+     */
+    public void receiveReal(short[] samples, int offset, int length, float scale, long timestamp)
+    {
+        if(mRealFFT == null)
+        {
+            throw new IllegalStateException("This channelizer takes complex samples");
+        }
+
+        if(length % 2 != 0)
+        {
+            throw new IllegalArgumentException("Real sample count [" + length + "] must be even");
+        }
+
+        if(offset < 0 || length < 0 || (long)offset + length > samples.length)
+        {
+            throw new IndexOutOfBoundsException("Offset [" + offset + "] and length [" + length + "] exceed the " +
+                samples.length + " samples in the array");
+        }
+
+        synchronizeClock(timestamp);
+
+        int slots = length / 2;
+        int pointer = 0;
+        final float[] i = mI;
+        final float[] q = mQ;
+        final int overlap = mFFTSize - mHop;
+        final float negativeScale = -scale;
+
+        while(pointer < slots)
+        {
+            if(mPointer == overlap)
+            {
+                mHopTimestamp = getTimestamp(mSampleCount + pointer);
+            }
+
+            int count = Math.min(slots - pointer, mFFTSize - mPointer);
+            int source = offset + 2 * pointer;
+            int destination = mPointer;
+
+            for(int x = 0; x < count; x++)
+            {
+                i[destination + x] = samples[source + 2 * x] * scale;
+                q[destination + x] = samples[source + 2 * x + 1] * negativeScale;
+            }
+
+            mPointer += count;
+            pointer += count;
+
+            if(mPointer == mFFTSize)
+            {
+                process();
+            }
+        }
+
+        mSampleCount += slots;
+    }
+
+    /**
      * Checks the sample clock against the timestamp of a received buffer's first sample, and moves the clock's origin
      * to the timestamp on the first buffer or when the clock is off by more than MAXIMUM_CLOCK_ERROR_MS, for example
      * after dropped buffers or a restart of the sample stream.  Smaller differences are tuner buffer timing jitter, or
@@ -356,7 +500,17 @@ public class OverlapSaveChannelizer
         System.arraycopy(mI, mHop, mTailI, 0, overlap);
         System.arraycopy(mQ, mHop, mTailQ, 0, overlap);
 
-        mFFT.forward(mI, mQ);
+        if(mRealFFT != null)
+        {
+            mRealFFT.forward(mI, mQ);
+            //Real FFT bins 0 and N, packed at index 0: the band edge, where the ADC's DC offset is
+            mI[0] = 0.0f;
+            mQ[0] = 0.0f;
+        }
+        else
+        {
+            mFFT.forward(mI, mQ);
+        }
 
         Runnable task = mBlockBoundaryTask;
 

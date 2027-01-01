@@ -138,6 +138,14 @@ public class RealFFT
     }
 
     /**
+     * Complex FFT of half the size that this real FFT is built on.
+     */
+    public ComplexFFT getComplexFFT()
+    {
+        return mFFT;
+    }
+
+    /**
      * Indicates if the size can be transformed by this class.
      * @param size in real samples
      * @return true if the size is even and half the size has no prime factors other than 2, 3 and 5.
