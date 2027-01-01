@@ -21,6 +21,7 @@ package io.github.dsheirer.module.decode.dmr.message.data.packet;
 
 import io.github.dsheirer.bits.BitSetFullException;
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.CRCDMR;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.dmr.message.data.block.DataBlock;
 import io.github.dsheirer.module.decode.dmr.message.data.header.HeaderMessage;
@@ -55,6 +56,9 @@ import org.slf4j.LoggerFactory;
 public class PacketSequenceMessageFactory
 {
     private final static Logger mLog = LoggerFactory.getLogger(PacketSequenceMessageFactory.class);
+    private static final int MNIS_COMPRESSED_OPCODE = 0x02;
+    private static final int MNIS_CRC_PREFIX_START = 24;
+    private static final int MNIS_CRC_PREFIX_END = 80;
 
     /**
      * Creates a message from a packet sequence
@@ -68,7 +72,7 @@ public class PacketSequenceMessageFactory
             if(packetSequence.hasPacketSequenceHeader())
             {
                 PacketSequenceHeader primaryHeader = packetSequence.getPacketSequenceHeader();
-                CorrectedBinaryMessage packet = getPacket(packetSequence, primaryHeader.isConfirmedData());
+                CorrectedBinaryMessage packet = getPacket(packetSequence, isConfirmedPayload(primaryHeader));
 
                 if(packet != null)
                 {
@@ -84,6 +88,13 @@ public class PacketSequenceMessageFactory
                     //A confirmed packet with a data block that fails its CRC-9 is corrupt
                     if(packetSequence.isConfirmedData() && message instanceof DMRPacketMessage packetMessage &&
                             !checkConfirmedCRC(packetSequence.getDataBlocks()))
+                    {
+                        packetMessage.setValid(false);
+                    }
+
+                    //A packet that fails its CRC-32 is corrupt or incomplete
+                    if(message instanceof DMRPacketMessage packetMessage &&
+                            !checkPacketCRC(packetSequence, isConfirmedPayload(primaryHeader)))
                     {
                         packetMessage.setValid(false);
                     }
@@ -106,6 +117,27 @@ public class PacketSequenceMessageFactory
     }
 
     /**
+     * Indicates if the packet sequence carries confirmed data blocks, which have a serial number and CRC-9 that are
+     * excluded from the packet CRC-32 and from the reassembled packet.  isConfirmedData() recognizes only the confirmed
+     * data packet format; a defined or raw short data header with the response requested bit set also carries confirmed
+     * data blocks, so those must be treated as confirmed too.  Otherwise their serial numbers and CRC-9s are pulled into
+     * the payload and the CRC-32 input, and a clean confirmed short data packet fails the check.
+     * @param header primary packet sequence header
+     * @return true if the data blocks are confirmed.
+     */
+    public static boolean isConfirmedPayload(PacketSequenceHeader header)
+    {
+        if(header.isConfirmedData())
+        {
+            return true;
+        }
+
+        DataPacketFormat format = header.getDataPacketFormat();
+        return (format == DataPacketFormat.DEFINED_SHORT_DATA || format == DataPacketFormat.RAW_OR_STATUS_SHORT_DATA) &&
+                header.isResponseRequested();
+    }
+
+    /**
      * Checks the CRC-9 of each confirmed data block and marks the blocks that fail as invalid.
      * @param dataBlocks of a confirmed packet
      * @return true if every data block passes its CRC-9
@@ -120,6 +152,103 @@ public class PacketSequenceMessageFactory
         }
 
         return passed;
+    }
+
+    /**
+     * Checks the packet CRC-32 (ETSI TS 102 361-1 B.3.9), carried in the last four octets of the last data block.  It
+     * covers the user data and pad octets of the data blocks, without the serial numbers and CRC-9s of confirmed data
+     * blocks.
+     *
+     * A Motorola MNIS compressed (opcode 0x02) packet's CRC-32 instead covers octets 3-9 of the MNIS header and the
+     * data block octets except the one before the CRC.  This is the span dsd-neo uses (citing node-dmr-lib), and it
+     * matches one captured MNIS LRRP packet.  That packet's octets before the CRC are zero, so it doesn't show which
+     * octet is left out.  The span of other MNIS opcodes is not known and those packets are not checked.
+     *
+     * @param sequence with the data blocks
+     * @param confirmed is true for confirmed data blocks or false for unconfirmed
+     * @return true if the CRC-32 passes or is not checked
+     */
+    public static boolean checkPacketCRC(PacketSequence sequence, boolean confirmed)
+    {
+        CorrectedBinaryMessage prefix = null;
+        int skipped = 0;
+        boolean acceptWhenSkippedOctetNonZero = false;
+
+        if(sequence.getProprietaryDataHeader() instanceof MNISProprietaryDataHeader mnis)
+        {
+            if(mnis.getOpcode() != MNIS_COMPRESSED_OPCODE)
+            {
+                return true;
+            }
+
+            prefix = mnis.getMessage().getSubMessage(MNIS_CRC_PREFIX_START, MNIS_CRC_PREFIX_END);
+            skipped = 8;
+            acceptWhenSkippedOctetNonZero = true;
+        }
+        else if(sequence.getProprietaryDataHeader() != null)
+        {
+            //Other proprietary headers (Motorola and Hytera encryption, etc.): the CRC-32 span is not known and may
+            //differ from the plain ETSI span - the vendor may compute the CRC before encryption or cover header octets.
+            //Accept these packets until the span is confirmed against a real capture, as unknown MNIS opcodes are.
+            return true;
+        }
+
+        List<CorrectedBinaryMessage> fragments = new ArrayList<>();
+        int length = 0;
+
+        for(DataBlock dataBlock: sequence.getDataBlocks())
+        {
+            CorrectedBinaryMessage fragment = (confirmed ? dataBlock.getConfirmedPayload() :
+                dataBlock.getUnConfirmedPayload());
+            fragments.add(fragment);
+            length += fragment.size();
+        }
+
+        if(length < 32 + skipped)
+        {
+            return false;
+        }
+
+        CorrectedBinaryMessage blocks = new CorrectedBinaryMessage(length);
+        int pointer = 0;
+
+        for(CorrectedBinaryMessage fragment: fragments)
+        {
+            blocks.load(pointer, fragment);
+            pointer += fragment.size();
+        }
+
+        int prefixLength = (prefix != null ? prefix.size() : 0);
+        int dataLength = length - 32 - skipped;
+        CorrectedBinaryMessage covered = new CorrectedBinaryMessage(prefixLength + dataLength + 32);
+
+        if(prefix != null)
+        {
+            covered.load(0, prefix);
+        }
+
+        if(dataLength > 0)
+        {
+            covered.load(prefixLength, blocks.getSubMessage(0, dataLength));
+        }
+
+        covered.load(prefixLength + dataLength, blocks.getSubMessage(length - 32, length));
+
+        if(CRCDMR.checkPacketCRC32(covered))
+        {
+            return true;
+        }
+
+        //The MNIS compressed span leaves out the octet just before the CRC.  The only known capture has zero there, so
+        //it can't confirm which octet is excluded.  When that octet is non-zero and the CRC fails, the span is
+        //unconfirmed, so accept the packet rather than drop it, until a capture with little or no padding settles it.
+        if(acceptWhenSkippedOctetNonZero &&
+                blocks.getSubMessage(length - 32 - skipped, length - 32).cardinality() > 0)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     /**

@@ -74,6 +74,10 @@ public class DMRPacketMessage extends DMRMessage
         sb.append("CC:").append(getPacketSequence().getPacketSequenceHeader().getSlotType().getColorCode());
         sb.append(" FM:").append(getPacketSequence().getPacketSequenceHeader().getSourceLLID());
         sb.append(" TO:").append(getPacketSequence().getPacketSequenceHeader().getDestinationLLID());
+        if(!isValid())
+        {
+            sb.append(" [CRC ERROR]");
+        }
         if(getPacketSequence().isEncrypted())
         {
             sb.append(" ENCRYPTED");

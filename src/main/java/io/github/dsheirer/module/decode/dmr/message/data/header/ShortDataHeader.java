@@ -33,9 +33,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Short Data Header
+ * Short Data Header.  The appended blocks field is the number of blocks to follow, and octets 8-9 carry the ports and
+ * flags instead of the octet data header's blocks to follow and fragment fields (ETSI TS 102 361-1 8.2.1.6, 9.2.11).
  */
-public abstract class ShortDataHeader extends OctetDataHeader
+public abstract class ShortDataHeader extends PacketSequenceHeader
 {
     private static final int RADIO_TALKGROUP_FLAG = 0;
     private static final int[] SERVICE_ACCESS_POINT = new int[]{8, 9, 10, 11};
@@ -102,6 +103,15 @@ public abstract class ShortDataHeader extends OctetDataHeader
     public int getAppendedBlocks()
     {
         return getAppendedBlocks(getMessage());
+    }
+
+    /**
+     * Number of data blocks to follow: the appended blocks.
+     */
+    @Override
+    public int getBlocksToFollow()
+    {
+        return getAppendedBlocks();
     }
 
     /**
