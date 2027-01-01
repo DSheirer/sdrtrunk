@@ -22,6 +22,7 @@ package io.github.dsheirer.module.decode.pager;
 import io.github.dsheirer.channel.state.DecoderState;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.identifier.IdentifierClass;
+import io.github.dsheirer.identifier.MutableIdentifierCollection;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.event.ActivitySummary;
@@ -75,17 +76,18 @@ public class PagerDecoderState extends DecoderState
         {
             updateActivity(page);
 
-            getIdentifierCollection().update(page.getIdentifiers());
+            //Exclude the talkgroup assigned to the NBFM channel, so that the capcode is the only TO identifier
+            MutableIdentifierCollection ic = new MutableIdentifierCollection(getIdentifierCollection().getIdentifiers());
+            ic.remove(IdentifierClass.USER);
+            ic.update(page.getIdentifiers());
 
             DecodeEvent event = DecodeEvent.builder(DecodeEventType.PAGE, page.getTimestamp())
                 .channel(getCurrentChannel())
                 .details(getEventDetails(page))
-                .identifiers(getIdentifierCollection().copyOf())
+                .identifiers(ic)
                 .protocol(page.getProtocol())
                 .build();
             broadcast(event);
-
-            getIdentifierCollection().remove(IdentifierClass.USER);
         }
     }
 

@@ -20,8 +20,13 @@
 package io.github.dsheirer.module.decode.pager;
 
 import io.github.dsheirer.channel.state.DecoderStateEvent;
+import io.github.dsheirer.identifier.IdentifierClass;
+import io.github.dsheirer.identifier.IdentifierCollection;
+import io.github.dsheirer.identifier.IdentifierUpdateNotification;
+import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentifier;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
+import io.github.dsheirer.module.decode.nbfm.NBFMTalkgroup;
 import io.github.dsheirer.module.decode.pager.flex.FlexMessage;
 import io.github.dsheirer.module.decode.pager.flex.FlexMode;
 import io.github.dsheirer.module.decode.pager.pocsag.PocsagDecoder;
@@ -379,6 +384,45 @@ public class PagerDecoderTest
         assertTrue(events.isEmpty(), "Pager decoder state broadcast state events: " + events);
 
         assertTrue(state.getActivitySummary().contains("1234567"));
+    }
+
+    /**
+     * The NBFM decoder state shares its talkgroup with the pager decoder state.  The TO identifier of each page event is
+     * the capcode, and the shared identifiers aren't changed.
+     */
+    @Test
+    public void pageEventToIdentifierIsCapcodeWhenChannelHasTalkgroup()
+    {
+        PagerDecoderState state = new PagerDecoderState();
+        List<IDecodeEvent> decodeEvents = new ArrayList<>();
+        List<IdentifierUpdateNotification> updates = new ArrayList<>();
+        state.addDecodeEventListener(decodeEvents::add);
+        state.setIdentifierUpdateListener(updates::add);
+
+        NBFMTalkgroup talkgroup = new NBFMTalkgroup(1);
+        AliasListConfigurationIdentifier aliasList = AliasListConfigurationIdentifier.create("Pagers");
+        state.getConfigurationIdentifierListener().receive(new IdentifierUpdateNotification(talkgroup,
+            IdentifierUpdateNotification.Operation.ADD, 0));
+        state.getConfigurationIdentifierListener().receive(new IdentifierUpdateNotification(aliasList,
+            IdentifierUpdateNotification.Operation.ADD, 0));
+
+        for(int capcode: new int[]{1234567, 1234568})
+        {
+            state.receive(new PocsagMessage(0, capcode, 3, PagerMessageType.ALPHANUMERIC, "Hello", 1200, 0, false));
+        }
+
+        assertEquals(2, decodeEvents.size());
+
+        for(int x = 0; x < 2; x++)
+        {
+            IdentifierCollection identifiers = decodeEvents.get(x).getIdentifierCollection();
+            assertEquals(new PagerCapcodeIdentifier(1234567 + x, Protocol.POCSAG), identifiers.getToIdentifier());
+            assertEquals(1, identifiers.getIdentifiers(IdentifierClass.USER).size());
+            assertEquals(aliasList, identifiers.getAliasListConfiguration());
+        }
+
+        assertTrue(state.getIdentifierCollection().hasIdentifier(talkgroup));
+        assertTrue(updates.isEmpty(), "Pager decoder state broadcast identifier updates: " + updates);
     }
 
     @Test
