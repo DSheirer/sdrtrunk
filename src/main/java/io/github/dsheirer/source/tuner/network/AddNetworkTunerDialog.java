@@ -147,6 +147,8 @@ public class AddNetworkTunerDialog extends Dialog<ButtonType> {
       config.setPort(getPort());
       mTunerConfigurationManager.addTunerConfiguration(config);
       DiscoveredNetworkTuner discoveredNetworkTuner = new DiscoveredNetworkTuner(mSettings, config);
+      discoveredNetworkTuner.addTunerStatusListener(mTunerConfigurationManager);
+      discoveredNetworkTuner.setEnabled(false);
       mDiscoveredTunerModel.addDiscoveredTuner(discoveredNetworkTuner);
     } catch (Exception ex) {
       mLog.error("Error adding network tuner", ex);
