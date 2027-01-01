@@ -19,6 +19,7 @@
 package io.github.dsheirer.gui.channel;
 
 import io.github.dsheirer.controller.channel.Channel;
+import io.github.dsheirer.gui.analog.AnalogTabView;
 import io.github.dsheirer.gui.power.SignalPowerView;
 import io.github.dsheirer.gui.spectrum.ChannelSpectralDisplay;
 import io.github.dsheirer.gui.spectrum.DftSpectralDisplay;
@@ -55,7 +56,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Display for channel spectrum, frequency corrections and the decoder squelch, power or symbol view.
+ * Display for channel spectrum, frequency corrections and the decoder squelch, power or symbol view, with the
+ * modulation analysis for analog channels.
  *
  * Use this class on the JavaFX application thread.
  */
@@ -78,6 +80,8 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
     private final Label mDecoderCorrectionLabel = new Label(LABEL_PREFIX_DECODER);
     private final NoiseSquelchView mNoiseSquelchView;
     private final SignalPowerView mSignalPowerView;
+    private final AnalogTabView mNBFMView;
+    private final AnalogTabView mAMView;
     private final SymbolView mSymbolView = new SymbolView();
     private ProcessingChain mProcessingChain;
     private boolean mPanelVisible = false;
@@ -91,6 +95,8 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
         mPlaylistManager = playlistManager;
         mNoiseSquelchView = new NoiseSquelchView(mPlaylistManager);
         mSignalPowerView = new SignalPowerView(mPlaylistManager);
+        mNBFMView = new AnalogTabView("Squelch", mNoiseSquelchView);
+        mAMView = new AnalogTabView("Power", mSignalPowerView);
 
         URL resource = getClass().getResource("/sdrtrunk_style.css");
 
@@ -105,6 +111,8 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
 
         //Use the same color theme as the channel spectral display
         mSymbolView.followTheme(DftSpectralDisplay.getSharedTheme());
+        mNBFMView.getModulationView().followTheme(DftSpectralDisplay.getSharedTheme());
+        mAMView.getModulationView().followTheme(DftSpectralDisplay.getSharedTheme());
 
         Region leftSpacer = new Region();
         Region rightSpacer = new Region();
@@ -119,7 +127,7 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
         VBox spectrumBox = new VBox(labels, mChannelSpectralDisplay);
         spectrumBox.setMinWidth(0);
 
-        getItems().addAll(spectrumBox, mNoiseSquelchView);
+        getItems().addAll(spectrumBox, mNBFMView);
         reset();
     }
 
@@ -140,7 +148,8 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
     {
         mPanelVisible = visible;
         updateFFTProcessing();
-        mNoiseSquelchView.setShowing(visible);
+        mNBFMView.setShowing(visible);
+        mAMView.setShowing(visible);
         mSymbolView.setShowing(visible);
     }
 
@@ -191,6 +200,8 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
         if(mProcessingChain != null)
         {
             mNoiseSquelchView.setController(null);
+            mNBFMView.setSource(null, null, "");
+            mAMView.setSource(null, null, "");
             mSignalPowerView.setProcessingChain(null);
             mSymbolView.removeSymbolProvider();
             mSymbolView.setProtocol("");
@@ -210,13 +221,15 @@ public class ChannelSpectrumView extends SplitPane implements Listener<Processin
 
             if(primaryDecoder instanceof NBFMDecoder nbfmDecoder)
             {
-                setRightComponent(mNoiseSquelchView);
+                setRightComponent(mNBFMView);
                 mNoiseSquelchView.setController(nbfmDecoder);
+                mNBFMView.setSource(nbfmDecoder, mProcessingChain, "NBFM");
             }
-            else if(primaryDecoder instanceof AMDecoder)
+            else if(primaryDecoder instanceof AMDecoder amDecoder)
             {
-                setRightComponent(mSignalPowerView);
+                setRightComponent(mAMView);
                 mSignalPowerView.setProcessingChain(mProcessingChain);
+                mAMView.setSource(amDecoder, mProcessingChain, "AM");
             }
             else if(primaryDecoder instanceof FeedbackDecoder feedbackDecoder)
             {

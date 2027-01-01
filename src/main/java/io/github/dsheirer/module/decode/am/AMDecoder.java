@@ -30,6 +30,9 @@ import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.analog.AnalogModulation;
+import io.github.dsheirer.module.decode.analog.IAnalogSampleListener;
+import io.github.dsheirer.module.decode.analog.IAnalogSampleProvider;
 import io.github.dsheirer.module.decode.SquelchControlDecoder;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
@@ -47,7 +50,7 @@ import org.slf4j.LoggerFactory;
  */
 public class AMDecoder extends SquelchControlDecoder implements ISourceEventListener, ISourceEventProvider,
         IComplexSamplesListener, Listener<ComplexSamples>, IRealBufferProvider,
-        IDecoderStateEventProvider
+        IDecoderStateEventProvider, IAnalogSampleProvider
 {
     private final static Logger mLog = LoggerFactory.getLogger(AMDecoder.class);
     private static final double DEMODULATED_AUDIO_SAMPLE_RATE = 8000.0;
@@ -67,6 +70,8 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
     private Listener<DecoderStateEvent> mDecoderStateEventListener;
     private final double mChannelBandwidth;
     protected boolean mSquelch = true;
+    private volatile IAnalogSampleListener mAnalogSampleListener;
+    private double mDecimatedSampleRate;
 
     /**
      * Constructs an instance
@@ -273,7 +278,26 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
             notifyIdle();
         }
 
+        //Channel samples for the modulation analysis display, only while it's showing
+        IAnalogSampleListener analogSampleListener = mAnalogSampleListener;
 
+        if(analogSampleListener != null)
+        {
+            analogSampleListener.receive(AnalogModulation.AM, mDecimatedSampleRate, mChannelBandwidth, filteredI,
+                    filteredQ, mSquelch);
+        }
+    }
+
+    @Override
+    public void setAnalogSampleListener(IAnalogSampleListener listener)
+    {
+        mAnalogSampleListener = listener;
+    }
+
+    @Override
+    public void removeAnalogSampleListener()
+    {
+        mAnalogSampleListener = null;
     }
 
     /**
@@ -403,6 +427,7 @@ public class AMDecoder extends SquelchControlDecoder implements ISourceEventList
                     }
 
                     mDemodulator.setSampleRate((int) decimatedSampleRate);
+                    mDecimatedSampleRate = decimatedSampleRate;
 
                     float[] coefficients = ChannelFilterDesigner.design(decimatedSampleRate, mChannelBandwidth);
 

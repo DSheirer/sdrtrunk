@@ -34,6 +34,9 @@ import io.github.dsheirer.dsp.squelch.INoiseSquelchController;
 import io.github.dsheirer.dsp.squelch.NoiseSquelch;
 import io.github.dsheirer.dsp.squelch.NoiseSquelchState;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.analog.AnalogModulation;
+import io.github.dsheirer.module.decode.analog.IAnalogSampleListener;
+import io.github.dsheirer.module.decode.analog.IAnalogSampleProvider;
 import io.github.dsheirer.module.decode.SquelchControlDecoder;
 import io.github.dsheirer.module.decode.squelch.SquelchCodeState;
 import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSMessage;
@@ -60,7 +63,8 @@ import java.util.*;
  *
  */
 public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventListener, IComplexSamplesListener,
-        Listener<ComplexSamples>, IRealBufferProvider, IDecoderStateEventProvider, INoiseSquelchController
+        Listener<ComplexSamples>, IRealBufferProvider, IDecoderStateEventProvider, INoiseSquelchController,
+        IAnalogSampleProvider
 {
     private final static Logger mLog = LoggerFactory.getLogger(NBFMDecoder.class);
     private static final double DEMODULATED_AUDIO_SAMPLE_RATE = 8000.0;
@@ -86,6 +90,8 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
     private CTCSSDetector mCTCSSDetector = null;
     private DCSDecoder mDCSDetector = null;
     private boolean mMute = true;
+    private volatile IAnalogSampleListener mAnalogSampleListener;
+    private double mDecimatedSampleRate;
 
     /**
      * Constructs an instance
@@ -270,6 +276,18 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
      * Implements the ISourceEventListener interface
      */
     @Override
+    public void setAnalogSampleListener(IAnalogSampleListener listener)
+    {
+        mAnalogSampleListener = listener;
+    }
+
+    @Override
+    public void removeAnalogSampleListener()
+    {
+        mAnalogSampleListener = null;
+    }
+
+    @Override
     public Listener<SourceEvent> getSourceEventListener()
     {
         return mSourceEventProcessor;
@@ -356,6 +374,15 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
          *  - broadcasts audio to downstream registered listeners, such as audioModule as determined by DecoderFactory
          */
         mNoiseSquelch.process(demodulated);
+
+        //Channel samples for the modulation analysis display, only while it's showing
+        IAnalogSampleListener analogSampleListener = mAnalogSampleListener;
+
+        if(analogSampleListener != null)
+        {
+            analogSampleListener.receive(AnalogModulation.FM, mDecimatedSampleRate, mChannelBandwidth, filteredI,
+                    filteredQ, mNoiseSquelch.isSquelched());
+        }
 
         //Once we process the sample buffer, if the ending state is squelch closed, update the decoder state that we
         // are idle.
@@ -491,6 +518,7 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
             throw new IllegalStateException(getDecoderType().name() + " demodulator with channel bandwidth [" + mChannelBandwidth + "] requires a channel sample rate of [" + (2.0 * mChannelBandwidth + "] - sample rate of [" + decimatedSampleRate + "] is not supported"));
         }
 
+        mDecimatedSampleRate = decimatedSampleRate;
         float[] coefficients = ChannelFilterDesigner.design(decimatedSampleRate, mChannelBandwidth);
 
         mNoiseSquelch.setSampleRate(decimatedSampleRate, coefficients);
