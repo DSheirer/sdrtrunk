@@ -69,7 +69,7 @@ public class BitstreamFramer
 
         //The oldest symbol in the history is the first symbol of the span
         long start = mPosition - SPAN;
-        int errors = Slot.countSyncErrors(mHistory, (int)(mPosition % SPAN));
+        int errors = Slot.countSyncErrors(mHistory, (int)(mPosition % SPAN), mAssembler.getSyncs());
         boolean predicted = mAssembler.isActive() && mAssembler.getCount() == 0;
 
         if(start - mLastStart >= SPAN && (errors <= MAX_ERRORS || (predicted && errors <= MAX_PREDICTED_ERRORS)))

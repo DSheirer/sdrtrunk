@@ -95,6 +95,7 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
     private int mSlots;
     private int mPredicted;
     private int mCallCount;
+    private boolean mSceneOfIncident;
 
     private static class Call
     {
@@ -108,6 +109,12 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
         private long mLast;
         /** True when the header arrived after the most recent voice packet, so it can belong to a following call */
         private boolean mHeaderLast;
+        /** True once a slot header indicates that the call is an emergency, until the call ends */
+        private boolean mEmergency;
+        /** True once a voice packet is encrypted, until the call ends */
+        private boolean mEncrypted;
+        /** True when the voice packets are from scene of incident mode, where the call number is always the same */
+        private boolean mSceneOfIncident;
     }
 
     /** I frame that was sent to a unit */
@@ -146,6 +153,7 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
         if(message instanceof OpenSkyMessage slot)
         {
             mSlots++;
+            mSceneOfIncident = slot.isSceneOfIncident();
 
             if(slot.isPredicted())
             {
@@ -232,7 +240,7 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
             header.getCallChannel() != mChannelIndex && mChannels.containsKey(header.getCallChannel()))
         {
             mOtherCalls.put(header.getCallChannel(), "CALL NUMBER:" + header.getCallNumber() + " GROUP:" +
-                header.getGroup());
+                header.getGroup() + (header.isEmergency() ? " EMERGENCY" : ""));
         }
     }
 
@@ -299,7 +307,7 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
                 mAddresses.remove(removal.getTei());
                 mUnitFrames.remove(removal.getTei());
             }
-            case RegistrationAccept registration ->
+            case RegistrationAccept registration when registration.isAccepted() ->
             {
                 mAddresses.put(frame.getTei(), registration.getAddress());
                 broadcastRegistration(DecodeEventType.REGISTER, frame.getTei(), timestamp);
@@ -396,7 +404,10 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
 
     private void process(CallHeader header, long timestamp)
     {
-        mUnits.put(header.formattedUnitId(), header.alias());
+        if(header.hasUnit())
+        {
+            mUnits.put(header.formattedUnitId(), header.alias());
+        }
 
         if(mCall == null || (mCall.mHeader != null && !mCall.mHeader.equals(header)))
         {
@@ -452,12 +463,20 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
 
         mUnconfirmed = null;
         mCall.mDetector.add(voice, slotHeader);
+        mCall.mEncrypted |= voice.isEncrypted();
+        mCall.mSceneOfIncident = voice.isSceneOfIncident();
         mCall.mHeaderLast = false;
 
-        //Identifies the group when the call header wasn't received.  The slot header can be for the other timeslot's call.
-        if(mCall.mGroup == 0 && slotHeader.isForCall(voice.getCallNumber()))
+        //The slot header can be for the other timeslot's call
+        if(slotHeader.isForCall(voice.getCallNumber()))
         {
-            setGroup(slotHeader.getGroup());
+            mCall.mEmergency |= slotHeader.isEmergency();
+
+            //Identifies the group when the call header wasn't received
+            if(mCall.mGroup == 0)
+            {
+                setGroup(slotHeader.getGroup());
+            }
         }
 
         update(timestamp);
@@ -518,16 +537,32 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
         CallHeader header = mCall.mHeader;
         mCall.mLast = timestamp;
         event.setIdentifierCollection(getIdentifierCollection().copyOf());
-        event.setDecodeEventType(mCall.mGroup == 0 ? DecodeEventType.CALL :
-            getIdentifierCollection().getToIdentifier() instanceof PatchGroupIdentifier ? DecodeEventType.CALL_PATCH_GROUP :
-            DecodeEventType.CALL_GROUP);
-        event.setDetails((mCall.mNumber == 0 ? "NO VOICE" : "CALL NUMBER:" + mCall.mNumber) +
+        event.setDecodeEventType(getCallType());
+        event.setDetails((mCall.mEmergency ? "EMERGENCY " : "") + (mCall.mEncrypted ? "ENCRYPTED " : "") +
+            (mCall.mNumber == 0 ? "NO VOICE" : mCall.mSceneOfIncident ? "SOI" : "CALL NUMBER:" + mCall.mNumber) +
             (header == null || header.alias().isEmpty() ? "" : " UNIT:" + header.alias()) +
             (mCall.mDetector.getVocoder() == VocoderDetector.Vocoder.OLDER ? " NO AUDIO - OLDER VOCODER" : ""));
         event.update(timestamp);
         broadcast(event);
-        //Opens the audio squelch
-        broadcast(new DecoderStateEvent(this, DecoderStateEvent.Event.CONTINUATION, State.CALL, getTimeslot()));
+        //Opens the audio squelch, unless the call is encrypted
+        broadcast(new DecoderStateEvent(this, DecoderStateEvent.Event.CONTINUATION,
+            mCall.mEncrypted ? State.ENCRYPTED : State.CALL, getTimeslot()));
+    }
+
+    /** Event type for the current call */
+    private DecodeEventType getCallType()
+    {
+        if(mCall.mGroup == 0)
+        {
+            return mCall.mEncrypted ? DecodeEventType.CALL_ENCRYPTED : DecodeEventType.CALL;
+        }
+
+        if(getIdentifierCollection().getToIdentifier() instanceof PatchGroupIdentifier)
+        {
+            return mCall.mEncrypted ? DecodeEventType.CALL_PATCH_GROUP_ENCRYPTED : DecodeEventType.CALL_PATCH_GROUP;
+        }
+
+        return mCall.mEncrypted ? DecodeEventType.CALL_GROUP_ENCRYPTED : DecodeEventType.CALL_GROUP;
     }
 
     /** Ends the call, if there is one, and closes the audio squelch before removing the call's identifiers. */
@@ -577,7 +612,8 @@ public class OpenSkyDecoderState extends TimeslotDecoderState
 
         if(getTimeslot() == 1)
         {
-            sb.append("OpenSky\nSlot syncs ").append(mSyncs).append("\nSlot messages ").append(mSlots)
+            sb.append("OpenSky\nMode ").append(mSceneOfIncident ? "SOI (scene of incident)" : "network")
+                .append("\nSlot syncs ").append(mSyncs).append("\nSlot messages ").append(mSlots)
                 .append("\nSlots without a sync ").append(mPredicted).append("\nData registrations ").append(mRegistrations)
                 .append("\nCallsign ").append(mCallsign.isEmpty() ? "not received" : mCallsign)
                 .append("\nSites");

@@ -81,6 +81,13 @@ class OpenSkyCallTest
     private static final String AMBE_PLUS_2_FRAMES = "d31926c781a1 d718ac75be32 9b1cadfb65b9 aedb85807226 5e9b32f9e979 e293a455089d 4ad348443bc2 ded715507a87 " +
         "f6db44c08d27 8ad8bdc13ca6 dee04f630784 ef638f149829 c362cfc427aa db62ce8631ab eea336c3883d 917d6de7009e " +
         "952c41a71aba 9f3bec51a81d";
+    /** Voice for call 5, and symbols 0 to 78 of its slot, without and with the emergency bit */
+    private static final String VOICE_CALL_5 = "fa0fb1fa134d9934db238532fbcd6aefbfc37de0252fcc57d2499fa51024b63d543" +
+        "ca85f071ab684f24c8ea1a6a2cd";
+    private static final String CALL_5_SLOT =
+        "2231330220302310303122230102101002121312302331002013301320220023132110332113311";
+    private static final String CALL_5_EMERGENCY_SLOT =
+        "2231330220302313303122230102101002312033302221113212203223200022112311123103321";
     private static final String CONTROL = "aca7f0fa033a8de2ab9b82897b68ee249d981f812dc82a49ce1d0aa6a0ee74245b3" +
         "c7e9a67cdcaddf9dc92a78fdaf7";
 
@@ -572,6 +579,31 @@ class OpenSkyCallTest
         assertEquals(VocoderDetector.Vocoder.UNKNOWN, detector.getVocoder(), "Silence and repeated frames");
     }
 
+    /** One header with the emergency bit identifies the call as an emergency, until the call ends. */
+    @Test
+    void emergencyCall()
+    {
+        Calls calls = new Calls();
+        calls.mHeader = CALL_5_SLOT;
+        calls.feed(VOICE_CALL_5, null, null, null, VOICE_CALL_5);
+        assertEquals(1, calls.mEvents.size());
+        IDecodeEvent event = calls.mEvents.get(0);
+        assertEquals("CALL NUMBER:5", event.getDetails());
+        assertEquals(61018, event.getIdentifierCollection().getToIdentifier().getValue());
+        calls.mHeader = CALL_5_EMERGENCY_SLOT;
+        calls.feed(null, null, VOICE_CALL_5);
+        assertEquals("EMERGENCY CALL NUMBER:5", event.getDetails());
+        assertEquals(DecodeEventType.CALL_GROUP, event.getEventType());
+        calls.mHeader = CALL_5_SLOT;
+        calls.feed(null, null, VOICE_CALL_5);
+        assertEquals("EMERGENCY CALL NUMBER:5", event.getDetails());
+        //The next call, after this one times out
+        calls.feed(new String[27]);
+        calls.feed(VOICE_CALL_5, null, null, null, VOICE_CALL_5);
+        assertEquals(2, calls.mEvents.size());
+        assertEquals("CALL NUMBER:5", calls.mEvents.get(1).getDetails());
+    }
+
     private static VocoderDetector.Vocoder vocoder(String frames)
     {
         VocoderDetector detector = new VocoderDetector();
@@ -709,6 +741,8 @@ class OpenSkyCallTest
         private int[] mSlot = slot(0);
         private int mCount;
         private long mTimestamp = 1000;
+        /** Symbols that start each slot with a packet, or null for random content */
+        private String mHeader;
 
         private Calls()
         {
@@ -745,6 +779,11 @@ class OpenSkyCallTest
                 if(packet != null)
                 {
                     place(HexFormat.of().parseHex(packet), mSlot, next);
+
+                    for(int x = 0; mHeader != null && x < mHeader.length(); x++)
+                    {
+                        next[x] = mHeader.charAt(x) - '0';
+                    }
                 }
 
                 mAssembler.start(0, mTimestamp);

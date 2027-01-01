@@ -52,6 +52,8 @@ class SlotAssembler
     private int mChannel;
     private int mCandidateChannel;
     private int mCandidateHeaders;
+    /** Syncs of the mode in the last valid header */
+    private int[][] mSyncs = Slot.ANY_SYNC;
 
     /**
      * Constructs an instance
@@ -93,6 +95,15 @@ class SlotAssembler
         return mPredicted >= 0;
     }
 
+    /**
+     * Syncs to search for.  Only the sync of the known mode is used while slots are assembled, since searching for both
+     * finds twice as many false syncs in the content.
+     */
+    int[][] getSyncs()
+    {
+        return isActive() ? mSyncs : Slot.ANY_SYNC;
+    }
+
     /** Symbols of the current slot received so far. */
     int getCount()
     {
@@ -111,6 +122,7 @@ class SlotAssembler
         mPrevious = null;
         mChannel = 0;
         mCandidateHeaders = 0;
+        mSyncs = Slot.ANY_SYNC;
     }
 
     /** Identifies this channel from the slot headers. */
@@ -147,14 +159,21 @@ class SlotAssembler
 
         if(mCount == Slot.LENGTH)
         {
-            int errors = mPredicted == 0 ? mSyncErrors : Slot.countSyncErrors(mLevels, 0);
+            int errors = mPredicted == 0 ? mSyncErrors : Slot.countSyncErrors(mLevels, 0, getSyncs());
             //Four timeslots, in slot order.  The first after a loss of sync is arbitrary, except for the slot type.
             mTimeslot = mPrevious != null ? (mTimeslot + 1) % OpenSkyMessage.TIMESLOTS :
                 mLevels[Slot.TYPE] == 3 ? 1 : 0;
             mPrevious = new OpenSkyMessage(timestamp, mLevels, errors, mPredicted > 0, mPrevious, mControl, mTimeslot,
                 mChannel);
             updateChannel(mPrevious.getHeader());
-            mPrevious.setLocalTalker(mLocalTalkerDetector.process(mPrevious.getHeader()));
+
+            if(mPrevious.getHeader().isValid())
+            {
+                mSyncs = mPrevious.isSceneOfIncident() ? Slot.SOI_SYNC : Slot.NETWORK_SYNC;
+            }
+
+            mPrevious.setLocalTalker(!mPrevious.isSceneOfIncident() &&
+                mLocalTalkerDetector.process(mPrevious.getHeader()));
 
             if(!mPrevious.isPredicted())
             {

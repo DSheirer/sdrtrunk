@@ -1,9 +1,13 @@
 package io.github.dsheirer.module.decode.opensky;
 
 import io.github.dsheirer.module.decode.opensky.message.CoverageDatagram;
+import io.github.dsheirer.module.decode.opensky.message.GroupRemoval;
 import io.github.dsheirer.module.decode.opensky.message.NeighborBroadcast;
 import io.github.dsheirer.module.decode.opensky.message.Opcode;
 import io.github.dsheirer.module.decode.opensky.message.PositionDatagram;
+import io.github.dsheirer.module.decode.opensky.message.PresenceFragment;
+import io.github.dsheirer.module.decode.opensky.message.PresenceTextList;
+import io.github.dsheirer.module.decode.opensky.message.RadioCallReason;
 import io.github.dsheirer.module.decode.opensky.message.ServiceControlDatagram;
 import io.github.dsheirer.module.decode.opensky.message.ServiceDatagram;
 import io.github.dsheirer.module.decode.opensky.message.UnknownLinkMessage;
@@ -284,6 +288,8 @@ class ControlFramerTest
         assertEquals("XY", call.getAlias());
         assertEquals("001-300-5000", call.getRadio().toString());
         assertEquals("123", call.getDestination());
+        assertEquals("XY", call.getCallingParty().orElseThrow().alias());
+        assertTrue(call.getCalledParty().isEmpty());
         assertTrue(call.getReference().isEmpty());
 
         for(String payload: List.of("B5" + name + alias + radio + "FFFFFFFF",
@@ -293,8 +299,13 @@ class ControlFramerTest
             var message = assertInstanceOf(ServiceDatagram.class, udpMessage("4907" + payload));
             var fields = message.getCallService().orElseThrow();
             assertEquals(4294967295L, fields.getReference().orElseThrow());
-            assertEquals(payload.startsWith("B7") ? 65518 : -1, fields.getAdditionalValue().orElse(-1));
+            assertTrue(fields.getCallingParty().isEmpty());
+            assertEquals(payload.startsWith("B5"), fields.getCalledParty().isPresent());
+            assertEquals(payload.startsWith("B7") ? 65518 : -1, fields.getRawCallGroup().orElse(-1));
+            assertEquals(payload.startsWith("B7") ? 65518 : -1, fields.getCallGroup().orElse(-1));
             assertEquals(payload.startsWith("B7") ? 9 : payload.startsWith("B6") ? 1 : -1, fields.getReason().orElse(-1));
+            assertEquals(payload.startsWith("B7") ? RadioCallReason.END_CALL :
+                payload.startsWith("B6") ? RadioCallReason.CALL_DECLINED : null, fields.getRadioReason().orElse(null));
             assertInstanceOf(UnknownLinkMessage.class, udpMessage("4907" + payload + "00"));
         }
         assertInstanceOf(UnknownLinkMessage.class, udpMessage("4907B400"));
@@ -325,10 +336,16 @@ class ControlFramerTest
             assertEquals("001-300-5000", fields.getRadio().toString());
             assertEquals(payload.startsWith("BF") ? -1L : 0xFEDCBA98L, fields.getReference().orElse(-1));
             assertEquals(payload.startsWith("C1") || payload.startsWith("C2") ? 0xABCD : -1,
-                fields.getAdditionalValue().orElse(-1));
+                fields.getRawCallGroup().orElse(-1));
+            assertEquals(payload.startsWith("C1") || payload.startsWith("C2") ? 0xABCD : -1,
+                fields.getCallGroup().orElse(-1));
             assertEquals(payload.startsWith("BE") || payload.startsWith("C0") || payload.startsWith("C1") ?
                 128 : -1, fields.getTimer().orElse(-1));
+            assertEquals(payload.startsWith("BE") ? 128 : payload.startsWith("C1") ? 7681 : -1,
+                fields.getCountdownSeconds().orElse(-1));
+            assertEquals(payload.startsWith("C0") || payload.startsWith("C1"), fields.getCallingParty().isPresent());
             assertEquals(payload.startsWith("C1"), fields.getSecondParty().isPresent());
+            assertEquals(fields.getSecondParty(), fields.getCalledParty());
             if(payload.startsWith("C1"))
             {
                 var other = fields.getSecondParty().orElseThrow();
@@ -350,6 +367,88 @@ class ControlFramerTest
     }
 
     @Test
+    void udpAlertAddresses()
+    {
+        String party = "FF3030313030323030303300" + "414243444546474849" + "000100020003";
+        String destination = "4030303700" + "00".repeat(6);
+        String body = "03014F4B";
+        var request = assertInstanceOf(ServiceDatagram.class, udpMessage("490778" + party + destination + body))
+            .getAlertService().orElseThrow();
+        assertEquals("0010020003", request.getName());
+        assertEquals("ABCDEFGHI", request.getAlias());
+        assertEquals("001-002-0003", request.getRadio().orElseThrow().toString());
+        assertEquals("@007", request.getDestination());
+        assertEquals("OK", request.getText());
+        assertTrue(request.toString().contains("DESTINATION:@007"));
+
+        var received = assertInstanceOf(ServiceDatagram.class,
+            udpMessage("49077D" + party + destination + "00".repeat(12) + body)).getAlertService().orElseThrow();
+        assertEquals(request.getName(), received.getName());
+        assertEquals(request.getAlias(), received.getAlias());
+        assertTrue(received.getDestination().isEmpty());
+    }
+
+    @Test
+    void udpAlertDisplayTime()
+    {
+        for(int version: new int[]{6, 7, 9})
+        {
+            String prefix = "490" + version + "7D" + "00".repeat(version < 7 ? 44 : 46);
+            var packet = assertInstanceOf(ServiceDatagram.class, udpMessage(prefix + "3233353903014F4B"));
+            assertEquals("23:59", packet.getAlertService().orElseThrow().getDisplayTime().orElseThrow().toString());
+            assertTrue(packet.toString().contains("DISPLAY TIME:23:59"));
+            for(String time: List.of("32343030", "31323630", "30303A30", "00000000"))
+            {
+                var invalid = assertInstanceOf(ServiceDatagram.class, udpMessage(prefix + time + "03014F4B"));
+                var alert = invalid.getAlertService().orElseThrow();
+                assertTrue(alert.getDisplayTime().isEmpty());
+                assertEquals("OK", alert.getText());
+            }
+            var other = assertInstanceOf(ServiceDatagram.class, udpMessage(prefix + "30303030010E"));
+            assertTrue(other.getAlertService().orElseThrow().getDisplayTime().isEmpty());
+        }
+    }
+
+    @Test
+    void udpAlertResponses()
+    {
+        String party = "FF3030313030323030303300" + "444953504154434800" + "000100020003";
+        String received = "49077D" + party + "00".repeat(23) + "010E";
+        String result = "49077CFF" + "00".repeat(29);
+        var delivery = assertInstanceOf(ServiceDatagram.class, udpMessage(received));
+        var status = assertInstanceOf(ServiceDatagram.class, udpMessage(result));
+        var alert = delivery.getAlertService().orElseThrow();
+        assertTrue(delivery.toString().contains("POSSIBLE_CALL_ALIAS"));
+        assertEquals("DISPATCH", alert.getAlias());
+        assertTrue(alert.getText().isEmpty());
+
+        var ack = assertInstanceOf(ServiceDatagram.class, udpMessage("49077AFF" + "00".repeat(34) + "010E"));
+        var receipt = assertInstanceOf(ServiceDatagram.class, udpMessage("490779FF" + "00".repeat(28)));
+        assertTrue(ack.getServiceType().matchesRequest(delivery.getServiceType(), delivery.getSequence(), ack.getSequence()));
+        assertTrue(receipt.getServiceType().matchesRequest(status.getServiceType(), status.getSequence(),
+            receipt.getSequence()));
+        assertFalse(ack.getServiceType().matchesRequest(status.getServiceType(), status.getSequence(), ack.getSequence()));
+        assertFalse(ack.toString().contains("POSSIBLE_CALL_ALIAS"));
+    }
+
+    @Test
+    void udpAlertSubtypeContext()
+    {
+        String ack = "49077A" + "00".repeat(35);
+        var extended = assertInstanceOf(ServiceDatagram.class, udpMessage(ack + "03110203"));
+        assertTrue(extended.toString().contains("EXTENDED_ACKNOWLEDGE"));
+        for(String payload: List.of(ack + "0106", ack + "0111", "490778" + "00".repeat(38) + "0106"))
+        {
+            var packet = assertInstanceOf(ServiceDatagram.class, udpMessage(payload));
+            var alert = packet.getAlertService().orElseThrow();
+            assertEquals("UNKNOWN", alert.getSubtype().orElseThrow().name());
+            assertTrue(alert.getText().isEmpty());
+        }
+        var legacy = assertInstanceOf(ServiceDatagram.class, udpMessage("49067A" + "00".repeat(35)));
+        assertTrue(legacy.getAlertService().orElseThrow().getSubtype().isEmpty());
+    }
+
+    @Test
     void udpAlerts()
     {
         String party = "FF" + "00".repeat(11) + "4142" + "00".repeat(7) + "0001012C1388";
@@ -362,7 +461,7 @@ class ControlFramerTest
             assertEquals("001-300-5000", alert.getRadio().orElseThrow().toString());
             assertEquals("AB", alert.getAlias());
             assertEquals("ABC", alert.getText());
-            assertEquals(1, alert.getSubtype().orElseThrow());
+            assertEquals(1, alert.getSubtypeCode().orElseThrow());
             assertTrue(packet.toString().contains("TEXT:ABC"));
             for(String bad: List.of("", "00", "0001", "04014142", "010141"))
             {
@@ -371,7 +470,7 @@ class ControlFramerTest
         }
         String received = "49077D" + party + "00".repeat(23);
         var other = assertInstanceOf(ServiceDatagram.class, udpMessage(received + "020E41"));
-        assertEquals(14, other.getAlertService().orElseThrow().getSubtype().orElseThrow());
+        assertEquals(14, other.getAlertService().orElseThrow().getSubtypeCode().orElseThrow());
         assertTrue(other.getAlertService().orElseThrow().getText().isEmpty());
         assertInstanceOf(UnknownLinkMessage.class, udpMessage(received.replace("077D", "07C4") + "010E"));
         String ack = "00".repeat(35);
@@ -423,6 +522,76 @@ class ControlFramerTest
     }
 
     @Test
+    void udpGroupRemoval()
+    {
+        String header = "4907980100";
+        String records = "05800607800646495245000000000000000006000100028000";
+        var message = assertInstanceOf(ServiceDatagram.class, udpMessage(header + records));
+        var segment = message.getPresenceService().orElseThrow();
+        assertEquals(2, segment.getEntries().size());
+        assertEquals(0x8006, assertInstanceOf(GroupRemoval.class, segment.getEntries().getFirst()).getId());
+        assertEquals("FIRE", segment.getGroupName(0x8006).orElseThrow());
+        assertEquals(2, segment.getPositions().orElseThrow().getSelectedPositions());
+
+        for(String partial: List.of("05", "0580"))
+        {
+            var truncated = assertInstanceOf(ServiceDatagram.class, udpMessage(header + partial));
+            assertTrue(truncated.getPresenceService().orElseThrow().getEntries().isEmpty());
+        }
+    }
+
+    @Test
+    void udpPresenceFragments()
+    {
+        String header = "4907980100";
+        var packet = assertInstanceOf(ServiceDatagram.class, udpMessage(header + "0E000008000001FFFF06000100028000"));
+        var segment = packet.getPresenceService().orElseThrow();
+        assertEquals(2, segment.getEntries().size());
+        var empty = assertInstanceOf(PresenceFragment.class, segment.getEntries().getFirst());
+        assertEquals(0, empty.getPrefix());
+        assertEquals(-1, empty.getTotalLength());
+        assertEquals(-1, empty.getFragmentNumber());
+        assertTrue(empty.getItemCount().isEmpty());
+        var zero = assertInstanceOf(PresenceFragment.class, segment.getEntries().getLast());
+        assertEquals(0, zero.getTotalLength());
+        assertEquals(65535, zero.getDeclaredLength());
+        assertTrue(zero.getItemCount().isEmpty());
+        assertEquals(0, zero.getPayloadLength());
+        assertTrue(segment.getPositions().isPresent());
+
+        var prefixed = assertInstanceOf(ServiceDatagram.class, udpMessage(header + "0E00010200000001FF"));
+        var entry = prefixed.getPresenceService().orElseThrow().getEntries().getFirst();
+        var fragment = assertInstanceOf(PresenceFragment.class, entry);
+        assertEquals(255, fragment.getItemCount().orElseThrow());
+        assertEquals(766, fragment.getMinimumTotalLength().orElseThrow());
+        assertTrue(fragment.hasItemCountMismatch());
+        assertTrue(fragment.getItems().isEmpty());
+
+        for(String record: List.of("0800020000020605", "0E000100020000020605"))
+        {
+            for(int end = 2; end < record.length(); end += 2)
+            {
+                var partial = assertInstanceOf(ServiceDatagram.class, udpMessage(header + record.substring(0, end)));
+                assertTrue(partial.getPresenceService().orElseThrow().getEntries().isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void udpPresenceItemBoundaries()
+    {
+        String header = "49079801000E00010106";
+        for(String body: List.of("00000101", "00000201FF", "00000301FF02", "01000401FF0201"))
+        {
+            var packet = assertInstanceOf(ServiceDatagram.class, udpMessage(header + body + "06000100028000"));
+            var segment = packet.getPresenceService().orElseThrow();
+            var fragment = assertInstanceOf(PresenceFragment.class, segment.getEntries().getFirst());
+            assertTrue(fragment.getItems().isEmpty());
+            assertEquals(2, segment.getPositions().orElseThrow().getSelectedPositions());
+        }
+    }
+
+    @Test
     void udpPresence()
     {
         String end = "060080FFFF0102";
@@ -441,6 +610,45 @@ class ControlFramerTest
             var message = assertInstanceOf(ServiceDatagram.class, udpMessage("4908980100" + body));
             assertTrue(message.getPresenceService().orElseThrow().getPositions().isEmpty(), body);
         }
+    }
+
+    @Test
+    void udpPresenceRadioDestinations()
+    {
+        String body = "0B2C" + "3030313030323030303300" + "4031323334353637383900" +
+            "3132333435363738395800" + "3939393939393939393900";
+        var message = assertInstanceOf(ServiceDatagram.class, udpMessage("4907980100" + body));
+        var segment = message.getPresenceService().orElseThrow();
+        var list = assertInstanceOf(PresenceTextList.class, segment.getEntries().getFirst());
+        var destinations = list.getDestinations();
+        assertEquals("0010020003", destinations.getFirst().value());
+        assertEquals("001-002-0003", destinations.getFirst().getRadio().orElseThrow().toString());
+        assertTrue(destinations.get(1).getRadio().isEmpty());
+        assertTrue(destinations.get(2).getRadio().isEmpty());
+        assertEquals("3=999-999-9999", destinations.getLast().toString());
+    }
+
+    @Test
+    void udpPresenceDestinations()
+    {
+        String body = "0B16" + "4100".repeat(11) + "0B0400424300" + "06000100028000";
+        var message = assertInstanceOf(ServiceDatagram.class, udpMessage("4907980100" + body));
+        var segment = message.getPresenceService().orElseThrow();
+        var list = assertInstanceOf(PresenceTextList.class, segment.getEntries().getFirst());
+        assertEquals(10, list.getDestinations().size());
+        assertEquals(9, list.getDestinations().getLast().slot());
+        assertTrue(assertInstanceOf(PresenceTextList.class, segment.getEntries().get(1)).getDestinations().isEmpty());
+        assertTrue(segment.getPositions().isPresent());
+    }
+
+    @Test
+    void udpPresenceProfileZeroFallback()
+    {
+        String body = "0B03414200" + "0A000080" + "00".repeat(23) + "06000100028000";
+        var message = assertInstanceOf(ServiceDatagram.class, udpMessage("4907980100" + body));
+        var segment = message.getPresenceService().orElseThrow();
+        assertTrue(segment.toString().contains("profileZeroFallback=true"));
+        assertTrue(segment.getPositions().isPresent());
     }
 
     @Test

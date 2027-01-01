@@ -41,7 +41,7 @@ public final class ProfileDefinition extends PresenceRecord
     private static final int SHORT_NAME_OCTETS = 4;
     private static final IntField EMERGENCY_GROUP = IntField.length16(112);
     private static final IntField ATTRIBUTE = IntField.length8(128);
-    private static final IntField FIRST = IntField.length16(136);
+    private static final IntField EMERGENCY_CLEAR_MASK = IntField.length16(136);
     private static final IntField SECOND = IntField.length16(152);
     //Version 6 added three values, which are the two priority masks and the scan mask
     private static final int EXTENSION_START = 168;
@@ -121,9 +121,20 @@ public final class ProfileDefinition extends PresenceRecord
         return EmergencyMode.fromValue(getAttribute());
     }
 
-    public int getFirst()
+    /**
+     * Mask of the positions that apply to an emergency clear, which is a candidate meaning
+     */
+    public int getEmergencyClearMask()
     {
-        return getInt(FIRST);
+        return getInt(EMERGENCY_CLEAR_MASK);
+    }
+
+    /**
+     * Groups in the positions of the emergency clear mask, in order
+     */
+    public List<Integer> getEmergencyClearGroups()
+    {
+        return getGroupsForMask(getEmergencyClearMask());
     }
 
     public int getSecond()
@@ -161,7 +172,15 @@ public final class ProfileDefinition extends PresenceRecord
      */
     public OptionalInt getEmergencyPosition()
     {
-        int position = getEmergencyGroup().isEmpty() ? -1 : getPositions().indexOf(getInt(EMERGENCY_GROUP));
+        return getGroupPosition(getInt(EMERGENCY_GROUP));
+    }
+
+    /**
+     * First position with the group, starting at zero, if the group occurs in this profile
+     */
+    public OptionalInt getGroupPosition(int group)
+    {
+        int position = group == 0 ? -1 : getPositions().indexOf(group);
         return position < 0 ? OptionalInt.empty() : OptionalInt.of(position);
     }
 
@@ -203,7 +222,11 @@ public final class ProfileDefinition extends PresenceRecord
      */
     public List<Integer> getConfiguredScanGroups()
     {
-        int mask = getConfiguredScanMask().orElse(0);
+        return getGroupsForMask(getConfiguredScanMask().orElse(0));
+    }
+
+    private List<Integer> getGroupsForMask(int mask)
+    {
         List<Integer> positions = getPositions();
         List<Integer> groups = new ArrayList<>();
 
@@ -222,7 +245,8 @@ public final class ProfileDefinition extends PresenceRecord
     public String toString()
     {
         return "ProfileDefinition[index=" + getIndex() + ", name=" + getName() + ", shortName=" + getShortName() +
-            ", word=" + getInt(EMERGENCY_GROUP) + ", attribute=" + getAttribute() + ", first=" + getFirst() +
-            ", second=" + getSecond() + ", extension=" + getExtension() + ", positions=" + getPositions() + "]";
+            ", word=" + getInt(EMERGENCY_GROUP) + ", attribute=" + getAttribute() + ", emergencyClearMask=" +
+            getEmergencyClearMask() + ", second=" + getSecond() + ", extension=" + getExtension() + ", positions=" +
+            getPositions() + "]";
     }
 }

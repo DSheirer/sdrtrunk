@@ -63,12 +63,18 @@ class VocoderDetector
      */
     void add(VoicePacket packet, Header header)
     {
-        if(header != null && header.isForCall(packet.getCallNumber()))
+        //The encrypted bits don't show the vocoder
+        if(packet.isEncrypted())
+        {
+            return;
+        }
+
+        if(header != null && !packet.isSceneOfIncident() && header.isForCall(packet.getCallNumber()))
         {
             mIndicated = header.isAmbePlus2() ? Vocoder.AMBE_PLUS_2 : Vocoder.OLDER;
         }
 
-        for(int x = 0; x < VoicePacket.FRAMES; x++)
+        for(int x = 0; x < packet.getFrameCount(); x++)
         {
             add(packet.getFrameBits(x));
         }

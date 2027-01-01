@@ -28,7 +28,8 @@ public final class ControlFramer
     /** Indicates that the packet is part of the data link stream. */
     static boolean isLinkPacket(PacketCode.Result packet)
     {
-        return packet != null && packet.informationBits() == 268 && (packet.packed()[0] & 0xF0) == 0xA0;
+        return packet != null && packet.informationBits() == 268 && (packet.packed()[0] & 0xF0) == 0xA0 &&
+            VoicePacket.parse(packet) == null;
     }
 
     /** Feed every packet in order. Invalid or missing packets break continuity. */

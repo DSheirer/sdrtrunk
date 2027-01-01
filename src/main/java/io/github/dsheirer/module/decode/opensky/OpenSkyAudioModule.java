@@ -32,7 +32,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Audio for the calls in one OpenSky timeslot.  The decoder state opens the squelch for a call.  Voice is held for the first
- * three packets, about 350 ms, until the vocoder is detected.  Calls with the older vocoder are silent.
+ * three packets, about 350 ms, until the vocoder is detected.  Calls with the older vocoder, and
+ * encrypted calls, are silent.
  *
  * The decoder state must receive each message before this module, so that the squelch is already open, or closed, for it.
  */
@@ -124,6 +125,12 @@ public class OpenSkyAudioModule extends AmbeAudioModule
 
     private void process(VoicePacket voice, Header header)
     {
+        if(voice.isEncrypted())
+        {
+            mQueue.clear();
+            return;
+        }
+
         mDetector.add(voice, header);
 
         switch(mDetector.getVocoder())
@@ -141,7 +148,7 @@ public class OpenSkyAudioModule extends AmbeAudioModule
     {
         for(VoicePacket voice : mQueue)
         {
-            for(int x = 0; x < VoicePacket.FRAMES; x++)
+            for(int x = 0; x < voice.getFrameCount(); x++)
             {
                 long frame = voice.getFrameBits(x);
 

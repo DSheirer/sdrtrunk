@@ -30,13 +30,17 @@ import io.github.dsheirer.bits.IntField;
  * systems, with l and h for the low and high Gray bits of a symbol:
  * <pre>
  *   symbols 5, 40, 41  slot type: A = -3, -3, +3 and B = +3, +3, -3.  The type is outside of the code.
- *   6-10               echo of a radio's uplink transmission, 10 bits, or the sync levels (see hasUplinkEcho)
- *   symbol 11          -1 when the packet that ends in the slot isn't voice, and usually -3 when it is.  In a few voice
- *                      slots it's +1 or +3, and the reason is unknown.
+ *   6-10               echo of a radio's uplink transmission, 10 bits, or the sync levels (see hasUplinkEcho).  This is
+ *                      probably a random access ID.
+ *   12, 13             2 3 on a network, and 3 2 in scene of incident mode (see isSceneOfIncident)
+ *   symbol 11          activity flag, which is an inferred name: -1 when the packet that ends in the slot isn't voice,
+ *                      and usually -3 when it is.  In a few voice slots it's +1 or +3, and the reason is unknown.
  *   14l                vocoder of the active call: 1 for AMBE+2 and 0 for the older vocoder
  *   15l                1 when this channel has announced the active call, or from the start of a call that has its
  *                      talker at this site (see isCallAnnounced)
- *   15h                unknown.  Set in half of the DART idle slots in October 2025.
+ *   15h                1 when the active call is an emergency, which is inferred: it hasn't been observed in a call.
+ *                      It has another, unknown meaning without a call: it was set in half of the DART idle slots in
+ *                      October 2025.  In scene of incident mode it's set in every call.
  *   16-23              group of the active call, 16 bits.  Without a call: 1024 plus a number that identifies the site.
  *   24h, 25, 26        index of the channel that carries the active call, or 31 without a call
  *   28h, 29, 24l       number of the active call, or 0 without a call
@@ -49,6 +53,9 @@ import io.github.dsheirer.bits.IntField;
  * A channel also announces the calls on the other channels, with a header that has the call's channel and number in place
  * of its own index and the slot counter (see isCallAnnouncement).  It repeats that about every 10.3 seconds, on a timer
  * that is independent of the calls and of the other channels.  When a call ends, it sends such a header without a call.
+ *
+ * In scene of incident mode the headers alternate between the active call, always number 8, and no call.  The channel
+ * indexes and the vocoder bit don't have these meanings, and a radio sends its own headers (see isRadio).
  *
  * The header is decoded with the Reed-Solomon code, for any content.  When that fails, it's decoded with a codebook that
  * was learned from DART recordings, which corrects more errors: a reference codeword plus the change that each changing
@@ -84,7 +91,11 @@ public final class Header
     private static final int[] ECHO = {6, 7, 8, 9, 10};
     private static final int[] NO_ECHO = {0, 2, 2, 0, 3};
     private static final int VOCODER = 14;
+    /** Header symbols that have the mode, and their levels in scene of incident mode */
+    private static final int MODE = 12;
+    private static final int[] SOI_MODE = {3, 2};
     private static final int ANNOUNCED = 15;
+    private static final int EMERGENCY = 15;
     private static final int COUNTER_HIGH = 31;
     private static final int COUNTER_LOW = 30;
     /**
@@ -145,13 +156,15 @@ public final class Header
     private final int[] mCodeword;
     private final int mDistance;
     private final boolean mValid;
+    private final boolean mAlternateSync;
     private CorrectedBinaryMessage mFields;
 
-    private Header(int[] codeword, int distance, boolean valid)
+    private Header(int[] codeword, int distance, boolean valid, boolean alternateSync)
     {
         mCodeword = codeword;
         mDistance = distance;
         mValid = valid;
+        mAlternateSync = alternateSync;
     }
 
     /**
@@ -162,16 +175,17 @@ public final class Header
     public static Header decode(int[] levels)
     {
         PacketCode.Header corrected = PacketCode.decodeHeader(levels);
-        return corrected.valid() ? create(levels, corrected.levels()) : decodeCodebook(levels);
+        return corrected.valid() ? create(levels, corrected) : decodeCodebook(levels);
     }
 
     /**
      * Creates a header from the corrected code word, which doesn't include the three slot type symbols.
      * @param levels received
-     * @param corrected levels of symbols 6 to 39, 42 to 74, and 77 to 78
+     * @param header with the corrected levels of symbols 6 to 39, 42 to 74, and 77 to 78
      */
-    private static Header create(int[] levels, int[] corrected)
+    private static Header create(int[] levels, PacketCode.Header header)
     {
+        int[] corrected = header.levels();
         int[] codeword = new int[LENGTH];
         System.arraycopy(corrected, 0, codeword, TYPE + 1 - START, MARKER - TYPE - 1);
         System.arraycopy(corrected, MARKER - TYPE - 1, codeword, MARKER + 2 - START, START + LENGTH - MARKER - 2);
@@ -181,7 +195,8 @@ public final class Header
         codeword[TYPE - START] = type;
         codeword[MARKER - START] = type;
         codeword[MARKER + 1 - START] = 3 - type;
-        return new Header(codeword, distance(levels, codeword, new int[0], Integer.MAX_VALUE), true);
+        return new Header(codeword, distance(levels, codeword, new int[0], Integer.MAX_VALUE), true,
+            header.alternateSync());
     }
 
     /** Decodes the header with the codebook. */
@@ -227,7 +242,32 @@ public final class Header
             }
         }
 
-        return new Header(best, bestDistance, bestDistance <= MAX_DISTANCE);
+        return new Header(best, bestDistance, bestDistance <= MAX_DISTANCE, false);
+    }
+
+    /**
+     * Indicates scene of incident (SOI) mode, where a vehicle repeats for the radios around it on one channel with two
+     * timeslots, instead of a network site.  Every slot has it, with and without a call.
+     */
+    public boolean isSceneOfIncident()
+    {
+        return isValid() && getLevel(MODE) == SOI_MODE[0] && getLevel(MODE + 1) == SOI_MODE[1];
+    }
+
+    /** Indicates that the slot starts with the alternate sync (see Slot). */
+    public boolean hasAlternateSync()
+    {
+        return mAlternateSync;
+    }
+
+    /**
+     * Indicates that a radio sent the slot in scene of incident mode, instead of the vehicle.  This is inferred from
+     * the alternate sync, which every slot of some calls has.  The value in getUplinkEcho() is then the radio's own
+     * value for its transmission.
+     */
+    public boolean isRadio()
+    {
+        return mAlternateSync && isSceneOfIncident();
     }
 
     /** Indicates the header was decoded. */
@@ -371,7 +411,7 @@ public final class Header
         {
             if(getLevel(ECHO[x]) != NO_ECHO[x])
             {
-                return isValid();
+                return isValid() && !isRadio();
             }
         }
 
@@ -379,8 +419,9 @@ public final class Header
     }
 
     /**
-     * Value that the site echoes for a radio's transmission.  It looks random, and doesn't identify the radio.  Only
-     * meaningful with hasUplinkEcho().
+     * Value that the site echoes for a radio's transmission.  It looks random, and doesn't identify the radio.  It's
+     * probably a random access ID, which a radio compares with the value that it sent, to find out if the site receives
+     * it.  Only meaningful with hasUplinkEcho() or isRadio().
      * @return 0 to 1023
      */
     public int getUplinkEcho()
@@ -394,6 +435,22 @@ public final class Header
         }
 
         return value;
+    }
+
+    /**
+     * Indicates that the active call is an emergency.  The meaning is inferred, and it hasn't been observed in
+     * recordings.  Always false without a call, because idle slots can have the bit set, and in scene of incident mode,
+     * where every call has it set.
+     */
+    public boolean isEmergency()
+    {
+        return isValid() && !isSceneOfIncident() && getCallNumber() > 0 && getHighBit(EMERGENCY) == 1;
+    }
+
+    /** High Gray bit of a header symbol */
+    private int getHighBit(int symbol)
+    {
+        return getLevel(symbol) >>> 1;
     }
 
     /** Low Gray bit of a header symbol */
@@ -416,7 +473,7 @@ public final class Header
 
     /**
      * Indicates that the active call uses the AMBE+2 vocoder, instead of the older vocoder.  Only meaningful when there is
-     * a call number.
+     * a call number, and not in scene of incident mode.
      */
     public boolean isAmbePlus2()
     {

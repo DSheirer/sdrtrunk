@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.analyze;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.dsheirer.module.decode.opensky.OpenSkyTestSignal;
@@ -51,6 +52,14 @@ class OpenSkyCandidateTest
             "c64201a45783b1d0679702bcf74a506ca8ca3fcd55848714d291460ee7d33388f90549"
     };
 
+    //Two consecutive idle slots of a vehicle repeater, from a recording.  Two levels per digit.
+    private static final String[] SOI_SLOTS = {
+        "adc28de12a16d2b16c3133cf5f411e81145bf4321c463e542649c3ac2bac75f845ef5d" +
+            "d6822d2e82bd5614a4ce3eb813aeb4884c2edb031bcac95a9cdf08420337d76c1de1ad",
+        "adf28de12a16d2b16c31c3cf5f411e81145bf7f21c463e542649c3acebac75f845ef5d" +
+            "d6822d2e82bd5614a4ce02b813aeb4884c2edbc31bcac95a9cdf084e0337d76c1de1ad"
+    };
+
     @Test
     void reportsSystemAndSite()
     {
@@ -67,6 +76,28 @@ class OpenSkyCandidateTest
         assertEquals("32.9068, -96.6835", result.detailValues().get(ProtocolDetails.SITE_LOCATION));
         assertEquals("Harris", result.detailValues().get(ProtocolDetails.VENDOR));
         assertTrue(result.score() > 0.5, result.toString());
+    }
+
+    /** A network site doesn't have the mode, and an idle vehicle repeater has only the mode. */
+    @Test
+    void reportsSceneOfIncident()
+    {
+        assertNull(analyzeSlots(SITE_SLOTS).detailValues().get(OpenSkyCandidate.MODE));
+        CandidateResult result = analyzeSlots(SOI_SLOTS);
+        assertEquals(OpenSkyCandidate.SCENE_OF_INCIDENT, result.detailValues().get(OpenSkyCandidate.MODE));
+        assertEquals("Harris", result.detailValues().get(ProtocolDetails.VENDOR));
+        assertTrue(result.score() >= 0.95, result.toString());
+    }
+
+    private static CandidateResult analyzeSlots(String[] slots)
+    {
+        int[] levels = String.join("", slots).repeat(12 / slots.length).chars()
+            .map(digit -> Character.digit(digit, 16)).flatMap(digit -> IntStream.of(digit >> 2, digit & 3)).toArray();
+        OpenSkyCandidate candidate = new OpenSkyCandidate();
+        candidate.start(50000);
+        candidate.receive(OpenSkyTestSignal.modulate(levels, 50000, 300, 0.05));
+        candidate.stop();
+        return candidate.getResult();
     }
 
     @Test

@@ -141,7 +141,7 @@ class LocalTalkerDetectorTest
     {
         for(String symbols : List.of(VOICE_ECHO, DATA_ECHO))
         {
-            assertTrue(Slot.countSyncErrors(levels(symbols), 0) > 0);
+            assertTrue(Slot.countSyncErrors(levels(symbols), 0, Slot.NETWORK_SYNC) > 0);
             List<OpenSkyMessage> messages = assemble(SLOTS[0], symbols, SLOTS[0]);
             assertFalse(messages.get(1).isPredicted());
             assertTrue(messages.get(1).isValid());

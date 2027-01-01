@@ -35,6 +35,10 @@ public abstract class ServicePayload extends LinkMessage
     private static final IntField REGISTRATION_REASON = IntField.length8(32);
     private static final IntField SECONDARY_POSITIONS = IntField.length16(32);
     private static final IntField SELECTED_POSITIONS = IntField.length16(48);
+    //Follows the profile positions in a network acknowledge since version 7
+    private static final int VERSION_RADIO_INHIBIT = 7;
+    private static final IntField RADIO_INHIBIT = IntField.length8(64);
+    private static final int INHIBITED = 1;
     //Talkgroup sets, which follow the profile positions in a network acknowledge since version 8
     private static final int VERSION_TALKGROUP_SETS = 8;
     private static final IntField SET_COUNT = IntField.length8(88);
@@ -166,6 +170,16 @@ public abstract class ServicePayload extends LinkMessage
         return hasProfile() ? getServiceInt(SECONDARY_POSITIONS) : -1;
     }
 
+    /**
+     * Indicates if a network acknowledge tells the radio that it's inhibited (disabled), the same as an alert with the
+     * radio inhibit subtype does.  The meaning is a candidate, since no inhibit alert has been observed in recordings.
+     */
+    public boolean isRadioInhibited()
+    {
+        return getServiceType() == ServiceType.NETWORK_ACKNOWLEDGE && getVersion() >= VERSION_RADIO_INHIBIT &&
+            hasServiceField(RADIO_INHIBIT) && getServiceInt(RADIO_INHIBIT) == INHIBITED;
+    }
+
     /** Raw reason in a network negative acknowledgement, or -1 when absent. */
     public int getRegistrationReasonCode()
     {
@@ -210,6 +224,11 @@ public abstract class ServicePayload extends LinkMessage
         }
 
         StringBuilder sb = new StringBuilder();
+
+        if(isRadioInhibited())
+        {
+            sb.append(" RADIO INHIBITED");
+        }
 
         if(getSecondaryProfilePositions() > 0)
         {

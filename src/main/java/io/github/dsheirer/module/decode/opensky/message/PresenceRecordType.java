@@ -20,20 +20,20 @@ package io.github.dsheirer.module.decode.opensky.message;
 
 /**
  * Tags of the records in a presence message.  The types are candidates, since this message hasn't been observed in
- * recordings.  The purpose of the records that are named by their tag is unknown.
+ * recordings.
  */
 public enum PresenceRecordType
 {
     PROFILE_DEFINITION(0x02),
-    TAG_05(0x05),
+    GROUP_REMOVAL(0x05),
     POSITIONS(0x06),
     GROUP_DEFINITION(0x07),
-    TAG_08(0x08),
+    FRAGMENT(0x08),
     PROFILE_TABLE(0x09),
     PARAMETERS(0x0A),
     TEXT_LIST(0x0B),
     ADDRESSED_GROUP_DEFINITION(0x0D),
-    TAG_0E(0x0E),
+    PREFIXED_FRAGMENT(0x0E),
     UNKNOWN(-1);
 
     private final int mTag;

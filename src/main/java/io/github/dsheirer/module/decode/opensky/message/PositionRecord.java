@@ -105,13 +105,13 @@ public final class PositionRecord extends MessageFields
         return getFloat(UTC_SECONDS);
     }
 
-    /** East component of the velocity.  The units are unknown. */
+    /** East component of the velocity, in meters per second.  The units are inferred. */
     public float getEastVelocity()
     {
         return getFloat(EAST_VELOCITY);
     }
 
-    /** North component of the velocity.  The units are unknown. */
+    /** North component of the velocity, in meters per second.  The units are inferred. */
     public float getNorthVelocity()
     {
         return getFloat(NORTH_VELOCITY);
@@ -161,7 +161,8 @@ public final class PositionRecord extends MessageFields
             }
             if(Float.isFinite(getEastVelocity()) && Float.isFinite(getNorthVelocity()))
             {
-                sb.append(" VELOCITY E:").append(getEastVelocity()).append(" N:").append(getNorthVelocity());
+                sb.append(" VELOCITY E:").append(getEastVelocity()).append(" N:").append(getNorthVelocity())
+                    .append(" M/S");
             }
         }
         return sb.toString();

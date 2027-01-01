@@ -19,6 +19,7 @@
 package io.github.dsheirer.module.decode.opensky.message;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import java.util.List;
 
 /**
  * The site's broadcast about itself, sent about every second
@@ -30,9 +31,19 @@ public class SiteBroadcast extends SiteInformation
         super(message);
     }
 
+    /**
+     * Indicates that the channel that sends the broadcast has its data link (see ChannelRecord)
+     */
+    public boolean hasDataLink()
+    {
+        List<ChannelRecord> records = getChannelRecords();
+        return !records.isEmpty() && records.getFirst().hasDataLink();
+    }
+
     @Override
     public String toString()
     {
-        return describe("SITE");
+        return describe("SITE") + " POWER PRODUCT " + getPowerProduct() + " MAX TRANSMIT " + getMaximumTransmitPower() +
+            " dBm" + (hasDataLink() ? "" : " NO DATA LINK");
     }
 }

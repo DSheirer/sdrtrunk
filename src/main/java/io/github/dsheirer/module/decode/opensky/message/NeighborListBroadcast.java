@@ -34,6 +34,7 @@ public class NeighborListBroadcast extends Broadcast
     private static final int NEIGHBORS_OCTET = 5;
     private static final int NEIGHBOR_OCTETS = 3;
     private static final FragmentedIntField NEIGHBOR = littleEndian16(40);
+    private static final IntField BIAS = IntField.length8(56);
 
     NeighborListBroadcast(CorrectedBinaryMessage message)
     {
@@ -66,9 +67,17 @@ public class NeighborListBroadcast extends Broadcast
         return neighbors;
     }
 
-    /** Neighbor site and its bias.  The sign and units of the bias are unknown. */
-    public record Neighbor(int site, int rawBias)
+    /**
+     * Neighbor site and its signed bias, which adjusts a radio's preference for the site.  The units are unknown, and it
+     * has always been zero in the recordings.
+     */
+    public record Neighbor(int site, int bias)
     {
+        @Override
+        public String toString()
+        {
+            return site + (bias == 0 ? "" : " BIAS:" + bias);
+        }
     }
 
     public List<Neighbor> getNeighborRecords()
@@ -76,9 +85,8 @@ public class NeighborListBroadcast extends Broadcast
         List<Neighbor> records = new ArrayList<>();
         for(int x = 0; x < getMessage().getInt(NEIGHBOR_COUNT); x++)
         {
-            int offset = NEIGHBOR_OCTETS * x;
-            records.add(new Neighbor(getMessage().getInt(NEIGHBOR, 8 * offset),
-                getOctet(getMessage(), NEIGHBORS_OCTET + offset + 2)));
+            int offset = 8 * NEIGHBOR_OCTETS * x;
+            records.add(new Neighbor(getMessage().getInt(NEIGHBOR, offset), (byte)getMessage().getInt(BIAS, offset)));
         }
 
         return records;
@@ -87,6 +95,6 @@ public class NeighborListBroadcast extends Broadcast
     @Override
     public String toString()
     {
-        return "SITE " + getSite() + " NEIGHBORS " + getNeighbors();
+        return "SITE " + getSite() + " NEIGHBORS " + getNeighborRecords();
     }
 }

@@ -22,9 +22,10 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Presence record 0B, with up to ten texts that each end with a zero octet
+ * Presence record 0B, with up to ten speed dial and alert destinations that each end with a zero octet
  */
 public final class PresenceTextList extends PresenceRecord
 {
@@ -87,9 +88,58 @@ public final class PresenceTextList extends PresenceRecord
         return strings;
     }
 
+    /**
+     * Destinations for speed dial and alerts, in order.  An abbreviated destination isn't expanded.
+     */
+    public List<Destination> getDestinations()
+    {
+        List<Destination> destinations = new ArrayList<>();
+
+        for(String value: getStrings())
+        {
+            destinations.add(new Destination(destinations.size(), value));
+        }
+
+        return destinations;
+    }
+
+    /**
+     * Destination, with its position in the list starting at zero
+     */
+    public record Destination(int slot, String value)
+    {
+        private static final int RADIO_DIGITS = 10;
+
+        /**
+         * Radio, if the destination has all ten digits.  An abbreviated destination depends on the radio that receives
+         * it.
+         */
+        public Optional<TalkgroupSetBroadcast.Radio> getRadio()
+        {
+            if(value.length() != RADIO_DIGITS || !value.chars().allMatch(c -> c >= '0' && c <= '9'))
+            {
+                return Optional.empty();
+            }
+
+            return Optional.of(new TalkgroupSetBroadcast.Radio(Integer.parseInt(value, 0, 3, 10),
+                Integer.parseInt(value, 3, 6, 10), Integer.parseInt(value, 6, RADIO_DIGITS, 10)));
+        }
+
+        public PresenceDestinationFormat getFormat()
+        {
+            return PresenceDestinationFormat.fromValue(value);
+        }
+
+        @Override
+        public String toString()
+        {
+            return slot + "=" + getRadio().map(TalkgroupSetBroadcast.Radio::toString).orElse(value);
+        }
+    }
+
     @Override
     public String toString()
     {
-        return "TextList[strings=" + getStrings() + "]";
+        return "TextList[destinations=" + getDestinations() + "]";
     }
 }

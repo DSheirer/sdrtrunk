@@ -22,7 +22,8 @@ import io.github.dsheirer.bits.CorrectedBinaryMessage;
 import io.github.dsheirer.bits.IntField;
 
 /**
- * Presence record 06, which ends the segment.  The purpose of its third value is unknown.
+ * Presence record 06, which ends the segment.  The third value is probably a stamp that
+ * identifies the profile data, since a radio keeps it and returns it when it registers again.
  */
 public final class PresencePositions extends PresenceRecord
 {

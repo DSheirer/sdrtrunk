@@ -43,8 +43,14 @@ class HeaderTest
             "f24c8ea1a6a2cd";
     private static final String CENTERPOINT_VOICE =
         "22313302203023103031222301021010021213123023310020133013202200231321103321133111";
+    /** The same header with the emergency bit set, and its parity calculated, because no emergency has been recorded */
+    private static final String EMERGENCY_VOICE =
+        "22313302203023133031222301021010023120333022211132122032232000221123111231033211";
     private static final String CENTERPOINT_ANNOUNCEMENT =
         "22313002203123113031222301021011232022010313030100203312231211102323221100000111";
+    /** The idle header below with the emergency bit set, and its parity calculated */
+    private static final String IDLE_BIT_SET =
+        "22313002203123030222130203222303220013010300020002301211012120331012311103200200";
     private static final String CENTERPOINT_IDLE =
         "22313002203123000222130203222303222320200301121110310230022320321210303013300100";
 
@@ -216,6 +222,28 @@ class HeaderTest
         assertEquals(31, header.getCallChannel());
         assertEquals(1024 + 7, header.getGroup());
         assertEquals(2, header.getChannel());
+    }
+
+    @Test
+    void emergency()
+    {
+        Header header = Header.decode(received(EMERGENCY_VOICE));
+        assertTrue(header.isValid());
+        assertEquals(0, header.getDistance());
+        assertTrue(header.isEmergency());
+        //The other fields don't change
+        assertEquals(5, header.getCallNumber());
+        assertEquals(61018, header.getGroup());
+        assertEquals(1, header.getCallChannel());
+        assertTrue(header.isForCall(5));
+        assertFalse(header.isCallAnnounced());
+        assertTrue(header.isAmbePlus2());
+        String text = new OpenSkyMessage(0, received(EMERGENCY_VOICE), 0, false).toString();
+        assertTrue(text.contains(" ACTIVE CALL:5 GROUP:61018 CHANNEL INDEX:1 EMERGENCY"), text);
+
+        assertFalse(Header.decode(received(CENTERPOINT_VOICE)).isEmergency());
+        assertFalse(Header.decode(received(CENTERPOINT_ANNOUNCEMENT)).isEmergency());
+        assertFalse(Header.decode(received(IDLE_BIT_SET)).isEmergency(), "Idle slots can have the bit set");
     }
 
     @Test

@@ -38,11 +38,15 @@ import java.util.Arrays;
  *
  * The OpenSky decoder runs alongside the detector to report the system, site, location and callsign from the site's
  * own broadcasts.  Site messages are also evidence, since they're error corrected and the patterns are seldom sent on
- * some busy channels.
+ * some busy channels.  In scene of incident (SOI) mode, where a vehicle repeats for the radios around it, the decoder
+ * reports the mode from the slot headers, which are also error corrected.
  */
 public class OpenSkyCandidate extends ProtocolCandidate
 {
     public static final String NAME = "OpenSky";
+    /** Detail that is only reported for SOI mode */
+    public static final String MODE = "Mode";
+    public static final String SCENE_OF_INCIDENT = "SOI (Scene of Incident)";
     private static final int PHASES = HvdDemodulator.PHASES;
     private static final int SLOT = 280 * PHASES;
     private static final int MAX_SLOTS = 4;
@@ -150,6 +154,12 @@ public class OpenSkyCandidate extends ProtocolCandidate
     {
         if(message instanceof OpenSkyMessage slot)
         {
+            if(slot.getHeader().isSceneOfIncident())
+            {
+                receiveEvidence(MODE, SCENE_OF_INCIDENT);
+                getDetails().add(ProtocolDetails.VENDOR, "Harris");
+            }
+
             for(LinkMessage linkMessage: slot.getLinkMessages())
             {
                 if(linkMessage instanceof Broadcast)

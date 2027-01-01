@@ -145,7 +145,9 @@ public class TalkgroupSetBroadcast extends TalkgroupSetMessage
     public String toString()
     {
         List<Radio> radios = getRadios();
-        return "TALKGROUP SET " + getGroup() + " SEQUENCE:" + getSequence() + " TALKGROUPS " + getTalkgroups() +
+        Flags flags = getFlags();
+        return "TALKGROUP SET " + getGroup() + " SEQUENCE:" + getSequence() + " TYPE:" + (flags.type() ? 1 : 0) +
+            (flags.unitType() ? " UNIT TYPE:1" : "") + " TALKGROUPS " + getTalkgroups() +
             (radios.isEmpty() ? "" : " RADIOS " + radios);
     }
 }
