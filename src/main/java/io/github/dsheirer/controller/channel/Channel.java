@@ -185,6 +185,9 @@ public class Channel extends Configuration implements Listener<SourceEvent>
 
         if(mRecordConfiguration != null)
         {
+            recordCopy.setBasebandRecordMode(mRecordConfiguration.getBasebandRecordMode());
+            recordCopy.setBasebandSquelchDb(mRecordConfiguration.getBasebandSquelchDb());
+
             for(RecorderType recordType : mRecordConfiguration.getRecorders())
             {
                 recordCopy.addRecorder(recordType);

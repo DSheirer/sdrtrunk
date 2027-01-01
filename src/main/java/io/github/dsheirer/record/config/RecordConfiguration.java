@@ -18,8 +18,11 @@
  */
 package io.github.dsheirer.record.config;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import io.github.dsheirer.controller.config.Configuration;
+import io.github.dsheirer.record.BasebandRecordMode;
 import io.github.dsheirer.record.RecorderType;
 
 import java.util.ArrayList;
@@ -35,12 +38,65 @@ public class RecordConfiguration extends Configuration
      */
     private List<RecorderType> mRecorders = new ArrayList<>();
 
+    private BasebandRecordMode mBasebandRecordMode = BasebandRecordMode.AUTOMATIC;
+    private Integer mBasebandSquelchDb;
+
+    /**
+     * Recording mode for standard channel baseband recordings.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "baseband_record_mode")
+    public BasebandRecordMode getBasebandRecordMode()
+    {
+        if(mBasebandRecordMode != null)
+        {
+            return mBasebandRecordMode;
+        }
+
+        return mBasebandSquelchDb != null ? BasebandRecordMode.MANUAL : BasebandRecordMode.CONTINUOUS;
+    }
+
+    public void setBasebandRecordMode(BasebandRecordMode mode)
+    {
+        mBasebandRecordMode = mode;
+    }
+
+    /**
+     * Fixed power threshold in dB for manual baseband recording, or null when not set.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JacksonXmlProperty(isAttribute = true, localName = "baseband_squelch_db")
+    public Integer getBasebandSquelchDb()
+    {
+        return mBasebandSquelchDb;
+    }
+
+    public void setBasebandSquelchDb(Integer threshold)
+    {
+        if(threshold != null && (threshold < -110 || threshold > 0))
+        {
+            throw new IllegalArgumentException("Baseband squelch must be between -110 and 0 dB");
+        }
+
+        mBasebandSquelchDb = threshold;
+    }
+
     /**
      * Constructs a recording configuration instance
      */
     public RecordConfiguration()
     {
-        //Empty constructor required for deserialization
+    }
+
+    /**
+     * Creates a recording configuration for deserialization so that an existing playlist saved without a
+     * baseband_record_mode attribute does not inherit the Automatic default of new configurations.
+     */
+    @JsonCreator
+    private static RecordConfiguration fromXml()
+    {
+        RecordConfiguration config = new RecordConfiguration();
+        config.mBasebandRecordMode = null;
+        return config;
     }
 
     /**

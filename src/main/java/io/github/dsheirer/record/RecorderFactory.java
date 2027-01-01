@@ -33,6 +33,7 @@ import io.github.dsheirer.module.decode.p25.audio.P25P1CallSequenceRecorder;
 import io.github.dsheirer.module.decode.p25.audio.P25P2CallSequenceRecorder;
 import io.github.dsheirer.settings.Settings;
 import io.github.dsheirer.record.binary.BinaryRecorder;
+import io.github.dsheirer.record.config.RecordConfiguration;
 import io.github.dsheirer.record.wave.ComplexSamplesWaveRecorder;
 import io.github.dsheirer.record.wave.IRecordingStatusListener;
 import io.github.dsheirer.record.wave.NativeBufferWaveRecorder;
@@ -81,7 +82,19 @@ public class RecorderFactory
                 case BASEBAND:
                     if(channel.isStandardChannel())
                     {
-                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings));
+                        RecordConfiguration recordConfig = channel.getRecordConfiguration();
+                        BasebandRecordMode mode = recordConfig.getBasebandRecordMode();
+                        Integer threshold = mode == BasebandRecordMode.MANUAL ? recordConfig.getBasebandSquelchDb() : null;
+
+                        if(mode == BasebandRecordMode.MANUAL && threshold == null)
+                        {
+                            mode = BasebandRecordMode.CONTINUOUS;
+                        }
+
+                        double bandwidth = mode == BasebandRecordMode.MANUAL ?
+                            channel.getDecodeConfiguration().getChannelSpecification().getBandwidth() : 0;
+                        recorderModules.add(getBasebandRecorder(channel.toString(), frequency, settings, mode, threshold,
+                            bandwidth));
                     }
                     break;
                 case DEMODULATED_BIT_STREAM:
@@ -244,6 +257,13 @@ public class RecorderFactory
      */
     public static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings)
     {
+        return getBasebandRecorder(channelName, frequency, settings, BasebandRecordMode.CONTINUOUS, null, 0);
+    }
+
+    private static ComplexSamplesWaveRecorder getBasebandRecorder(String channelName, long frequency, Settings settings,
+                                                                 BasebandRecordMode mode, Integer threshold,
+                                                                 double bandwidth)
+    {
         BasebandRecordFormat format = settings.getRecordSettings().getBasebandRecordFormat();
         Path directory = getRecordingBasePath(settings);
         String label = StringUtils.replaceIllegalCharacters(channelName);
@@ -252,7 +272,14 @@ public class RecorderFactory
         {
             return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
                 sampleRate -> getIQRecordingPath(directory, label, CHANNEL_TUNER_TYPE, frequency, sampleRate,
-                    format.getExtension()));
+                    format.getExtension()),
+                mode, threshold, bandwidth);
+        }
+        else if(mode != BasebandRecordMode.CONTINUOUS)
+        {
+            return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, format,
+                sampleRate -> getWaveRecordingPath(directory, TimeStamp.getTimeStamp("_"), frequency, label),
+                mode, threshold, bandwidth);
         }
 
         StringBuilder sb = new StringBuilder();
@@ -265,6 +292,22 @@ public class RecorderFactory
         sb.append(label).append("_baseband");
 
         return new ComplexSamplesWaveRecorder(BASEBAND_SAMPLE_RATE, sb.toString());
+    }
+
+    /**
+     * Versions the sanitized channel label when multiple transmissions start in the same second.
+     */
+    public static Path getWaveRecordingPath(Path directory, String timestamp, long frequency, String label)
+    {
+        String prefix = timestamp + "_" + frequency + "_" + label;
+        Path path = directory.resolve(prefix + "_baseband.wav");
+
+        for(int version = 2; Files.exists(path); version++)
+        {
+            path = directory.resolve(prefix + "-v" + version + "_baseband.wav");
+        }
+
+        return path;
     }
 
     /**

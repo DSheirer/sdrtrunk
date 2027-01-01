@@ -16,6 +16,8 @@ const RECORDERS = [['BASEBAND', 'Baseband I/Q'], ['DEMODULATED_BIT_STREAM', 'Dem
   ['MBE_CALL_SEQUENCE', 'MBE audio codec frames (.mbe)'], ['TRAFFIC_BASEBAND', 'Traffic channel baseband I/Q'],
   ['TRAFFIC_DEMODULATED_BIT_STREAM', 'Traffic channel demodulated bitstream'],
   ['TRAFFIC_MBE_CALL_SEQUENCE', 'Traffic channel MBE audio codec frames']];
+const BASEBAND_RECORD_MODES = [['AUTOMATIC', 'Automatic'], ['CONTINUOUS', 'Continuous'],
+  ['MANUAL', 'Manual Threshold']];
 // Event logs and recordings each decoder offers, as in the desktop channel editors.  A channel keeps any others it
 // already has.
 const TRUNKED_LOGS = ['CALL_EVENT', 'DECODED_MESSAGE', 'TRAFFIC_CALL_EVENT', 'TRAFFIC_DECODED_MESSAGE'];
@@ -398,7 +400,8 @@ export function mount(container, toast, me) {
       autoStartOrder: null, autoAddTalkerAliases: false,
       source: {type: SOURCE_TUNER, frequency: 0, preferred_tuner: null, source_type: 'TUNER'},
       decode: decoder ? structuredClone(decoder.defaults) : null,
-      auxDecode: {aux_decoder: []}, eventLog: {logger: []}, record: {recorder: []}
+      auxDecode: {aux_decoder: []}, eventLog: {logger: []},
+      record: {recorder: [], baseband_record_mode: 'AUTOMATIC'}
     };
     showEditor(config, null);
     if (copyOf) {
@@ -472,15 +475,46 @@ export function mount(container, toast, me) {
     const aux = new Set(((config.auxDecode || {}).aux_decoder) || []);
     const logs = new Set(((config.eventLog || {}).logger) || []);
     const recorders = new Set(((config.record || {}).recorder) || []);
-    const checkList = (values, chosen) => el('div', {class: 'check-list'}, ...values.map(([value, label]) =>
-      el('label', {class: 'check'}, el('input', {type: 'checkbox', disabled: !canWrite, checked: chosen.has(value),
-        onchange: (event) => {
-          if (event.target.checked) {
+    const initialMode = config.record?.baseband_record_mode ||
+      (config.record?.baseband_squelch_db != null ? 'MANUAL' : 'CONTINUOUS');
+    const modeSelect = el('select', {disabled: !canWrite || !recorders.has('BASEBAND'),
+      'aria-label': 'Baseband recording mode'},
+      ...BASEBAND_RECORD_MODES.map(([value, label]) => el('option', {value, text: label,
+        selected: value === initialMode})));
+    const squelch = el('input', {type: 'number', min: -110, max: 0, step: 1, placeholder: '-110 to 0',
+      value: config.record?.baseband_squelch_db ?? '', disabled: !canWrite || !recorders.has('BASEBAND'),
+      oninput: () => markInvalid(squelch,
+        squelch.value === '' || squelch.validity.valid ? null : 'Enter a whole number from -110 to 0 dB')});
+    const squelchControl = el('label', {class: 'check', hidden: initialMode !== 'MANUAL'},
+      'Threshold (dB) ', squelch);
+    const updateBasebandControls = () => {
+      const enabled = recorders.has('BASEBAND');
+      modeSelect.disabled = !canWrite || !enabled;
+      squelch.disabled = !canWrite || !enabled;
+      squelchControl.hidden = modeSelect.value !== 'MANUAL';
+      if (!enabled || modeSelect.value !== 'MANUAL') {
+        if (!squelch.validity.valid) {
+          squelch.value = '';
+        }
+        markInvalid(squelch, null);
+      }
+    };
+    modeSelect.addEventListener('change', updateBasebandControls);
+    const checkList = (values, chosen) => el('div', {class: 'check-list'}, ...values.flatMap(([value, label]) => {
+      const checkbox = el('input', {type: 'checkbox', disabled: !canWrite, checked: chosen.has(value),
+        onchange: () => {
+          if (checkbox.checked) {
             chosen.add(value);
           } else {
             chosen.delete(value);
           }
-        }}), ' ' + label)));
+          if (value === 'BASEBAND') {
+            updateBasebandControls();
+          }
+        }});
+      const control = el('label', {class: 'check'}, checkbox, ' ' + label);
+      return value === 'BASEBAND' ? [control, modeSelect, squelchControl] : [control];
+    }));
     function renderOutputs() {
       const decoder = state.decoders.find((item) => item.defaults.type === decode.type);
       const options = (decoder && DECODER_OPTIONS[decoder.decoder]) || {logs: BASIC_LOGS, recorders: ['BASEBAND']};
@@ -560,6 +594,20 @@ export function mount(container, toast, me) {
         return fail(invalid, 'Fix the highlighted fields: ' + (invalid.title || 'not valid'));
       }
       const order = autoStartOrder.value.trim();
+      const record = Object.assign({}, config.record, {recorder: [...recorders],
+        baseband_record_mode: modeSelect.value});
+      if (modeSelect.value === 'MANUAL') {
+        if (recorders.has('BASEBAND') && (squelch.value === '' || !squelch.validity.valid)) {
+          return fail(squelch, 'Enter a whole number from -110 to 0 dB');
+        }
+        if (squelch.value === '') {
+          delete record.baseband_squelch_db;
+        } else {
+          record.baseband_squelch_db = Number(squelch.value);
+        }
+      } else {
+        delete record.baseband_squelch_db;
+      }
       return {
         id: config.id ?? null, name: name.value.trim(), system: system.value.trim() || null,
         site: site.value.trim() || null, aliasList: aliasList.value.trim() || null, autoStart: autoStart.checked,
@@ -567,7 +615,7 @@ export function mount(container, toast, me) {
         source, decode: decodeEditor.value(),
         auxDecode: Object.assign({}, config.auxDecode, {aux_decoder: [...aux]}),
         eventLog: Object.assign({}, config.eventLog, {logger: [...logs]}),
-        record: Object.assign({}, config.record, {recorder: [...recorders]})
+        record
       };
     }
     state.editor.currentConfig = currentConfig;

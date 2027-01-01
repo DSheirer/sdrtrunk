@@ -18,8 +18,11 @@
  */
 package io.github.dsheirer.record.wave;
 
+import io.github.dsheirer.dsp.squelch.AdaptiveSquelch;
+import io.github.dsheirer.dsp.squelch.BasebandSquelchDetector;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.record.BasebandRecordFormat;
+import io.github.dsheirer.record.BasebandRecordMode;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
@@ -30,6 +33,7 @@ import io.github.dsheirer.util.ThreadPool;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +43,7 @@ import javax.sound.sampled.AudioFormat;
 /**
  * Baseband recorder module for recording complex (I&Q) samples to a wave (.wav) or SDRSharp raw I/Q (.iq) file.
  *
- * The recording file is created when the first sample buffer arrives so that the file name reflects the current
+ * The recording file is created when the first samples are written so that the file name reflects the current
  * sample rate and no empty file is left behind when a sample rate change restarts the recorder.
  */
 public class ComplexSamplesWaveRecorder extends Module implements IComplexSamplesListener,
@@ -55,6 +59,14 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     private IBasebandRecordingWriter mWriter;
     private Path mFile;
     private AudioFormat mAudioFormat;
+    private final BasebandRecordMode mMode;
+    private final Integer mThreshold;
+    private final double mBandwidth;
+    private AdaptiveSquelch mSquelch;
+    private BasebandSquelchDetector mAutoDetector;
+    private ComplexSamples mHistory;
+    private int mNext;
+    private int mCount;
 
     /**
      * Constructs a wave format recorder.
@@ -75,6 +87,34 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     public ComplexSamplesWaveRecorder(float sampleRate, BasebandRecordFormat recordFormat,
                                       IRecordingPathProvider pathProvider)
     {
+        this(sampleRate, recordFormat, pathProvider, null, 0);
+    }
+
+    /**
+     * @param threshold fixed power threshold in dB, or null for continuous recording
+     * @param bandwidth channel bandwidth in Hz for the squelch detector
+     */
+    public ComplexSamplesWaveRecorder(float sampleRate, BasebandRecordFormat recordFormat,
+                                      IRecordingPathProvider pathProvider, Integer threshold, double bandwidth)
+    {
+        this(sampleRate, recordFormat, pathProvider,
+            threshold != null ? BasebandRecordMode.MANUAL : BasebandRecordMode.CONTINUOUS, threshold, bandwidth);
+    }
+
+    /**
+     * @param mode recording mode (automatic, continuous, or manual threshold)
+     * @param threshold fixed power threshold in dB for manual mode, or null
+     * @param bandwidth channel bandwidth in Hz for manual squelch mode
+     */
+    public ComplexSamplesWaveRecorder(float sampleRate, BasebandRecordFormat recordFormat,
+                                      IRecordingPathProvider pathProvider, BasebandRecordMode mode,
+                                      Integer threshold, double bandwidth)
+    {
+        BasebandRecordMode resolved = mode != null ? mode :
+            (threshold != null ? BasebandRecordMode.MANUAL : BasebandRecordMode.CONTINUOUS);
+        mMode = (resolved == BasebandRecordMode.MANUAL && threshold == null) ? BasebandRecordMode.CONTINUOUS : resolved;
+        mThreshold = mMode == BasebandRecordMode.MANUAL ? threshold : null;
+        mBandwidth = bandwidth;
         mRecordFormat = recordFormat;
         mPathProvider = pathProvider;
         setSampleRate(sampleRate);
@@ -84,11 +124,17 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     {
         if(mAudioFormat == null || mAudioFormat.getSampleRate() != sampleRate)
         {
-            mAudioFormat = new AudioFormat(sampleRate, 16, 2, true, false);
+            boolean restart = mRunning.get();
 
-            if(mRunning.get())
+            if(restart)
             {
                 stop();
+            }
+
+            mAudioFormat = new AudioFormat(sampleRate, 16, 2, true, false);
+
+            if(restart)
+            {
                 start();
             }
         }
@@ -106,9 +152,31 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
     {
         if(mRunning.compareAndSet(false, true))
         {
+            if(mMode == BasebandRecordMode.AUTOMATIC)
+            {
+                int rate = Math.round(mAudioFormat.getSampleRate());
+                mAutoDetector = new BasebandSquelchDetector(rate);
+                initHistory(rate);
+            }
+            else if(mMode == BasebandRecordMode.MANUAL && mThreshold != null)
+            {
+                int rate = Math.round(mAudioFormat.getSampleRate());
+                mSquelch = new AdaptiveSquelch(mThreshold, false, mBandwidth);
+                mSquelch.setSampleRate(rate);
+                initHistory(rate);
+            }
+
             mBufferProcessor.setListener(this::write);
             mBufferProcessor.start();
         }
+    }
+
+    private void initHistory(int sampleRate)
+    {
+        int capacity = Math.max(1, sampleRate / 10); //100 ms of pre-roll
+        mHistory = new ComplexSamples(new float[capacity], new float[capacity], 0);
+        mNext = 0;
+        mCount = 0;
     }
 
     public void stop()
@@ -121,7 +189,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
                 mBufferProcessor.setListener(null);
             }
 
-            closeWriter();
+            finishRecording();
         }
     }
 
@@ -135,22 +203,28 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
                 mBufferProcessor.setListener(null);
             }
 
+            finishRecording();
+        }
+    }
+
+    private void finishRecording()
+    {
+        synchronized(mWriterLock)
+        {
             closeWriter();
+            mSquelch = null;
+            mAutoDetector = null;
+            mHistory = null;
         }
     }
 
     /**
-     * Closes the current writer on a separate thread so that it doesn't tie up the calling thread.
+     * Detaches the writer under the caller's writer lock and closes it asynchronously.
      */
     private void closeWriter()
     {
-        IBasebandRecordingWriter writer;
-
-        synchronized(mWriterLock)
-        {
-            writer = mWriter;
-            mWriter = null;
-        }
+        IBasebandRecordingWriter writer = mWriter;
+        mWriter = null;
 
         if(writer != null)
         {
@@ -172,7 +246,7 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
      * Writes the samples to the recording, creating the recording file on first use.  Invoked on the dispatcher
      * thread.
      */
-    private void write(ComplexSamples complexSamples)
+    void write(ComplexSamples complexSamples)
     {
         boolean error = false;
 
@@ -185,13 +259,14 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
 
             try
             {
-                if(mWriter == null)
+                if(mSquelch == null && mAutoDetector == null)
                 {
-                    mFile = mPathProvider.getPath(mAudioFormat.getSampleRate());
-                    mWriter = IBasebandRecordingWriter.create(mRecordFormat, mAudioFormat, mFile);
+                    writeSamples(complexSamples);
                 }
-
-                mWriter.writeData(IQSampleEncoder.encode(mRecordFormat.getSampleFormat(), complexSamples));
+                else
+                {
+                    writeSquelched(complexSamples);
+                }
             }
             catch(IOException ioe)
             {
@@ -205,6 +280,88 @@ public class ComplexSamplesWaveRecorder extends Module implements IComplexSample
         {
             stop();
         }
+    }
+
+    private boolean processDetector(float inphase, float quadrature)
+    {
+        if(mAutoDetector != null)
+        {
+            mAutoDetector.process(inphase, quadrature);
+            return mAutoDetector.isRecording();
+        }
+
+        mSquelch.process(inphase, quadrature);
+        return mSquelch.isUnmuted();
+    }
+
+    /**
+     * Runs under the writer lock. Each transition ends one span, even within a single dispatcher buffer.
+     */
+    private void writeSquelched(ComplexSamples samples) throws IOException
+    {
+        int start = 0;
+
+        for(int x = 0; x < samples.length(); x++)
+        {
+            boolean active = processDetector(samples.i()[x], samples.q()[x]);
+
+            if(mWriter == null)
+            {
+                mHistory.i()[mNext] = samples.i()[x];
+                mHistory.q()[mNext] = samples.q()[x];
+                mNext = (mNext + 1) % mHistory.length();
+                mCount = Math.min(mCount + 1, mHistory.length());
+
+                if(active)
+                {
+                    //The newest history sample is the trigger. Resume with the following sample.
+                    if(mCount == mHistory.length())
+                    {
+                        writeSpan(mHistory, mNext, mCount);
+                    }
+
+                    writeSpan(mHistory, 0, mNext);
+                    mNext = 0;
+                    mCount = 0;
+                    start = x + 1;
+                }
+            }
+            else if(!active)
+            {
+                writeSpan(samples, start, x + 1);
+                closeWriter();
+            }
+        }
+
+        if(mWriter != null)
+        {
+            writeSpan(samples, start, samples.length());
+        }
+    }
+
+    private void writeSpan(ComplexSamples samples, int start, int end) throws IOException
+    {
+        if(start < end)
+        {
+            if(start != 0 || end != samples.length())
+            {
+                samples = new ComplexSamples(Arrays.copyOfRange(samples.i(), start, end),
+                    Arrays.copyOfRange(samples.q(), start, end), samples.timestamp());
+            }
+
+            writeSamples(samples);
+        }
+    }
+
+    private void writeSamples(ComplexSamples samples) throws IOException
+    {
+        if(mWriter == null)
+        {
+            mFile = mPathProvider.getPath(mAudioFormat.getSampleRate());
+            mWriter = IBasebandRecordingWriter.create(mRecordFormat, mAudioFormat, mFile);
+        }
+
+        mWriter.writeData(IQSampleEncoder.encode(mRecordFormat.getSampleFormat(), samples));
     }
 
     @Override
