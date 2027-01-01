@@ -77,9 +77,9 @@ public class MBCHeader extends CSBKMessage
             sb.append(" [CRC ERROR]");
         }
 
-        if(isEncrypted())
+        if(isProtectFlagSet())
         {
-            sb.append(" ENCRYPTED");
+            sb.append(" PROTECT-FLAG");
         }
 
         sb.append(" MULTI-BLOCK CSBK HEADER");

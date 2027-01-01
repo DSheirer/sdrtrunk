@@ -30,7 +30,7 @@ import io.github.dsheirer.module.decode.dmr.channel.DMRAbsoluteChannel;
 public class AbsoluteChannelParameters extends AbstractStructure
 {
     private static final int LAST_BLOCK_FLAG = 0;
-    private static final int ENCRYPTION_FLAG = 1;
+    private static final int PROTECT_FLAG = 1;
     private static final int[] OPCODE = new int[]{2, 3, 4, 5, 6, 7};
     private static final int[] COLOR_CODE = new int[]{12, 13, 14, 15};
 
@@ -89,11 +89,13 @@ public class AbsoluteChannelParameters extends AbstractStructure
     }
 
     /**
-     * Indicates if this block is encrypted
+     * Indicates if the Protect Flag (PF) is set.  TS 102 361-4 reserves PF in the appended absolute parameters MBC
+     * block for future use.  It does not indicate encryption.
+     * @return true if set
      */
-    public boolean isEncrypted()
+    public boolean isProtectFlagSet()
     {
-        return getMessage().get(ENCRYPTION_FLAG + getOffset());
+        return getMessage().get(PROTECT_FLAG + getOffset());
     }
 
     /**

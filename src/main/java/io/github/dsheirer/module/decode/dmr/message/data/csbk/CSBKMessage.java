@@ -40,7 +40,7 @@ public abstract class CSBKMessage extends DataMessage
     protected static final int MBC_LAST_BLOCK_CRC_MASK = 0x0;
 
     private static final int LAST_BLOCK = 0;
-    private static final int PROTECT_FLAG = 1;
+    protected static final int PROTECT_FLAG = 1;
     private static final int[] OPCODE = new int[]{2, 3, 4, 5, 6, 7};
     private static final int[] VENDOR = new int[]{8, 9, 10, 11, 12, 13, 14, 15};
 
@@ -115,9 +115,12 @@ public abstract class CSBKMessage extends DataMessage
     }
 
     /**
-     * Indicates if this message is encrypted.
+     * Indicates if the Protect Flag (PF) is set.  TS 102 361-1 9.1.8 / Table 9.9 places PF in the CSBK, and 9.3.10 /
+     * Table 9.25 reserves it for future use and requires it to be 0.  It does not indicate encryption: a CSBK channel
+     * grant carries no encryption indication, and the call's encryption is signaled on the traffic channel.
+     * @return true if set
      */
-    public boolean isEncrypted()
+    public boolean isProtectFlagSet()
     {
         return getMessage().get(PROTECT_FLAG);
     }

@@ -75,9 +75,9 @@ public class DMRTrafficChannelManagerTalkerAliasTest
 
         //Radio 100 has a stored alias, radio 200 doesn't
         manager.processChannelGrant(new DMRAbsoluteChannel(1, 1, 0, 0), grant(100, 10),
-            Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT, 1000, false);
+            Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT, 1000);
         manager.processChannelGrant(new DMRAbsoluteChannel(2, 1, 0, 0), grant(200, 20),
-            Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT, 1000, false);
+            Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT, 1000);
 
         assertEquals(2, events.size());
         assertEquals("ENGINE 7", getAlias(events.get(0)));
@@ -85,7 +85,7 @@ public class DMRTrafficChannelManagerTalkerAliasTest
 
         //Repeated grants for the same call update the event instead of starting a new one
         manager.processChannelGrant(new DMRAbsoluteChannel(1, 1, 0, 0), grant(100, 10),
-            Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT, 1500, false);
+            Opcode.STANDARD_TALKGROUP_VOICE_CHANNEL_GRANT, 1500);
         assertEquals(2, events.size());
         assertFalse(events.get(0).getDuration() < 0);
     }

@@ -70,11 +70,6 @@ public class UnknownAhoy extends Ahoy
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isEncrypted())
-        {
-            sb.append(" ENCRYPTED");
-        }
-
         sb.append(" AHOY ").append(getServiceKind());
         sb.append(" TO:").append(getTargetAddress());
         sb.append(" FM:").append(getSourceRadio());

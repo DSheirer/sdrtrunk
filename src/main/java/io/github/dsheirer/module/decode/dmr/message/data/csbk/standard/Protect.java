@@ -82,11 +82,6 @@ public class Protect extends CSBKMessage
             sb.append(" RAS:").append(getBPTCReservedBits());
         }
 
-        if(isEncrypted())
-        {
-            sb.append(" ENCRYPTED");
-        }
-
         sb.append(" PROTECT: ").append(getProtectKind());
         sb.append(" FM:").append(getSourceRadio());
         sb.append(" TO:").append(getDestinationId());

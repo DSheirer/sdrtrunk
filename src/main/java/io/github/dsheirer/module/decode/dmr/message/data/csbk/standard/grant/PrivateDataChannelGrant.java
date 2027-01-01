@@ -96,11 +96,6 @@ public class PrivateDataChannelGrant extends ChannelGrant
             sb.append(" EMERGENCY");
         }
 
-        if(isEncrypted())
-        {
-            sb.append(" ENCRYPTED");
-        }
-
         if(isHighRatePacketChannel())
         {
             sb.append(" DUAL-SLOT HI-RATE ");

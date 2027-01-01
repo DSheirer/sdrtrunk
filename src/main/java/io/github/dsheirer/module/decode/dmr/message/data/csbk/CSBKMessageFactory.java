@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.dmr.message.data.csbk;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.edac.CRCDMR;
 import io.github.dsheirer.module.decode.dmr.message.CACH;
 import io.github.dsheirer.module.decode.dmr.message.data.SlotType;
 import io.github.dsheirer.module.decode.dmr.message.data.csbk.hytera.Hytera08Acknowledge;
@@ -337,9 +338,28 @@ public class CSBKMessageFactory
         if(csbk != null)
         {
             csbk.checkCRC();
+
+            //PF is read after the CRC check has corrected the message, so a bit error can't set or clear it
+            if(csbk.isProtectFlagSet() && !usesProtectFlagBit(CSBKMessage.getOpcode(message)))
+            {
+                boolean valid = csbk.isValid();
+                csbk = new ProtectedCSBKMessage(pattern, message, cach, slotType, timestamp, timeslot);
+                csbk.setValid(valid);
+            }
         }
 
         return csbk;
+    }
+
+    /**
+     * Indicates if the opcode's message uses the Protect Flag bit for something else, so that a set bit doesn't mean
+     * the message is protected.  Hytera XPT site state and adjacent sites carry a sequence number in bits 0 and 1.
+     * @param opcode of the message
+     * @return true if PF is part of another field
+     */
+    private static boolean usesProtectFlagBit(Opcode opcode)
+    {
+        return opcode == Opcode.HYTERA_68_XPT_SITE_STATE || opcode == Opcode.HYTERA_68_XPT_ADJACENT_SITE;
     }
 
     /**
@@ -351,6 +371,18 @@ public class CSBKMessageFactory
     public static CSBKMessage create(MBCHeader header, List<MBCContinuationBlock> continuationBlocks)
     {
         CSBKMessage csbk;
+
+        //The header's CRC isn't checked until the message is created, so PF is read from a corrected copy.  The Hytera
+        //XPT opcodes that use the PF bit are single block CSBKs, so there's no exemption here.
+        CorrectedBinaryMessage correctedHeader = new CorrectedBinaryMessage(header.getMessage());
+        CRCDMR.correctCCITT80(correctedHeader, 0, 80, CSBKMessage.MBC_HEADER_CRC_MASK);
+
+        if(correctedHeader.get(CSBKMessage.PROTECT_FLAG))
+        {
+            csbk = new ProtectedCSBKMessage(header, continuationBlocks);
+            csbk.checkCRC();
+            return csbk;
+        }
 
         Opcode opcode = header.getOpcode();
 
