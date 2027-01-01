@@ -30,6 +30,16 @@ public interface ITetraBlockListener
     void receive(TetraBlock block);
 
     /**
+     * Notification of a downlink SCH/F or SCH/HD block that failed its error detection check
+     * @param channel logical channel of the block
+     * @param timeslot of the block
+     * @param timestamp of the burst
+     */
+    default void blockFailed(TetraLogicalChannel channel, int timeslot, long timestamp)
+    {
+    }
+
+    /**
      * Notification of loss of synchronization
      */
     void syncLost(int bitsProcessed, long timestamp);

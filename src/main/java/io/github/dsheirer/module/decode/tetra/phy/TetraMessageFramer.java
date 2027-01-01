@@ -209,7 +209,7 @@ public class TetraMessageFramer implements ITetraBurstListener
 
             float[] broadcast = Arrays.copyOfRange(softBits, SYNC_BROADCAST_START, SYNC_BROADCAST_START + 30);
             boolean confirmed = processAccessAssign(broadcast) <= MAX_CONFIRMATION_BIT_ERRORS;
-            boolean block2 = processHalfSlot(softBits, TMO_BLOCK_2_START, TetraLogicalChannel.SCH_HD, 2);
+            boolean block2 = processControlHalfSlot(softBits, TMO_BLOCK_2_START, TetraLogicalChannel.SCH_HD, 2);
             return sync != null || block2 || confirmed;
         }
 
@@ -249,12 +249,13 @@ public class TetraMessageFramer implements ITetraBurstListener
                 return true;
             }
 
+            blockFailed(TetraLogicalChannel.SCH_F);
             return confirmed;
         }
 
         TetraLogicalChannel channel = traffic ? TetraLogicalChannel.STCH : TetraLogicalChannel.SCH_HD;
-        boolean block1 = processHalfSlot(softBits, BLOCK_1_START, channel, 1);
-        boolean block2 = processHalfSlot(softBits, TMO_BLOCK_2_START, channel, 2);
+        boolean block1 = processControlHalfSlot(softBits, BLOCK_1_START, channel, 1);
+        boolean block2 = processControlHalfSlot(softBits, TMO_BLOCK_2_START, channel, 2);
 
         if(traffic && !block2)
         {
@@ -353,6 +354,34 @@ public class TetraMessageFramer implements ITetraBurstListener
         }
 
         return false;
+    }
+
+    /**
+     * Processes a downlink half slot block and reports an SCH/HD block that fails to decode.  A failed STCH block
+     * isn't reported: fragments on the STCH are reassembled under different rules (EN 300 392-2 clause 23.4.3.1.7).
+     */
+    private boolean processControlHalfSlot(float[] softBits, int start, TetraLogicalChannel channel, int blockNumber)
+    {
+        boolean decoded = processHalfSlot(softBits, start, channel, blockNumber);
+
+        if(!decoded && channel == TetraLogicalChannel.SCH_HD)
+        {
+            blockFailed(channel);
+        }
+
+        return decoded;
+    }
+
+    /**
+     * Reports a downlink SCH block that failed to decode.  The MS discards a partially reconstructed TM-SDU when it
+     * fails to decode an SCH MAC block on the control channel (EN 300 392-2 clause 23.4.3.1.1 criterion ii).
+     */
+    private void blockFailed(TetraLogicalChannel channel)
+    {
+        if(mBlockListener != null)
+        {
+            mBlockListener.blockFailed(channel, mTimeslot, mTimestamp);
+        }
     }
 
     private TetraReedMuller.Result accessAssign(float[] broadcast)

@@ -20,6 +20,7 @@
 package io.github.dsheirer.module.decode.tetra;
 
 import io.github.dsheirer.bits.CorrectedBinaryMessage;
+import io.github.dsheirer.module.decode.tetra.coding.TetraFrameCheckSequence;
 
 /**
  * Builds PDU bit strings for tests
@@ -98,5 +99,55 @@ public class TetraBits
         }
 
         return bits.pad(blockLength);
+    }
+
+    /**
+     * Downlink MAC-RESOURCE addressed to an SSI and usage marker that starts a fragmented TM-SDU, with fill bits to
+     * the block length
+     */
+    public static String macResourceFragmentStart(int ssi, int usageMarker, int encryptionMode, String fragment,
+                                                  int blockLength)
+    {
+        TetraBits bits = new TetraBits().add(0, 2).add(1, 1).add(0, 1).add(encryptionMode, 2).add(0, 1).add(63, 6)
+            .add(6, 3).add(ssi, 24).add(usageMarker, 6).add(0, 3).add(fragment).add("1");
+        return bits.pad(blockLength);
+    }
+
+    /**
+     * Downlink MAC-END with a channel allocation, ending a fragmented TM-SDU, with fill bits to the block length
+     */
+    public static String macEnd(String allocation, String fragment, int blockLength)
+    {
+        int length = 13 + allocation.length() + fragment.length();
+        int octets = (length + 7) / 8;
+        boolean fill = octets * 8 != length;
+        TetraBits bits = new TetraBits().add(1, 2).add(1, 1).add(fill ? 1 : 0, 1).add(0, 1).add(octets, 6)
+            .add(0, 1).add(1, 1).add(allocation).add(fragment);
+
+        if(fill)
+        {
+            bits.add("1").add("0".repeat(octets * 8 - length - 1));
+        }
+
+        return bits.pad(blockLength);
+    }
+
+    /**
+     * LLC frame check sequence of the bits
+     */
+    public static String fcs(String bits)
+    {
+        int fcs = TetraFrameCheckSequence.calculate(new TetraBits().add(bits).message(), 0, bits.length());
+        return new TetraBits().add(fcs & 0xFFFFFFFFL, 32).toString();
+    }
+
+    /**
+     * Inverts the bit at the index
+     */
+    public static String flip(String bits, int index)
+    {
+        char[] chars = bits.toCharArray();
+        chars[index] = chars[index] == '1' ? '0' : '1';
+        return new String(chars);
     }
 }
