@@ -33,7 +33,8 @@ import java.util.List;
  *     vector field.</li>
  *     <li>Address field: one word per short address, or two words per long address.</li>
  *     <li>Vector field: one vector word per address word, which gives the message type and the location and length
- *     of the message words.  Short pages (tone only and short numeric) carry their content in the vector word.</li>
+ *     of the message words.  Short pages (tone only and short numeric) carry their content in the vector word.
+ *     For a long address, the second vector word carries the first message word.</li>
  *     <li>Message field: message content words.</li>
  * </ul>
  */
@@ -194,19 +195,23 @@ public class FlexMessageParser
                 messageType = type == TYPE_SECURE ? PagerMessageType.SECURE : PagerMessageType.ALPHANUMERIC;
                 int start = (vectorWord >>> 7) & 0x7F;
                 int length = (vectorWord >>> 14) & 0x7F;
-                int end = start + length - 1;
+                //For long addresses, the header (first message word) is carried in the second vector word and is included
+                //in the message length, so the message field has one less word.
+                int headerIndex = longAddress ? vector + 1 : start;
+                int first = longAddress ? start : start + 1;
+                int end = first + length - 2;
 
                 if(start < messageStart || length < 1 || end >= WORDS_PER_PHASE)
                 {
                     return null;
                 }
 
-                if(!valid[start])
+                if(!valid[headerIndex])
                 {
                     errors[0]++;
                 }
 
-                int header = words[start];
+                int header = words[headerIndex];
                 int fragmentNumber = (header >>> 11) & 0x3;
                 boolean continued = ((header >>> 10) & 0x1) == 1;
 
@@ -223,7 +228,7 @@ public class FlexMessageParser
                     fragment = FlexMessage.Fragment.LAST;
                 }
 
-                content = parseAlphanumeric(words, valid, start + 1, end, fragmentNumber == 3, errors);
+                content = parseAlphanumeric(words, valid, first, end, fragmentNumber == 3, errors);
                 break;
             case TYPE_SHORT_INSTRUCTION:
                 messageType = PagerMessageType.SHORT_INSTRUCTION;
@@ -264,14 +269,17 @@ public class FlexMessageParser
                 messageType = PagerMessageType.BINARY;
                 int binaryStart = (vectorWord >>> 7) & 0x7F;
                 int binaryLength = (vectorWord >>> 14) & 0x7F;
-                int binaryEnd = binaryStart + binaryLength - 1;
+                //Same header location and length as the alphanumeric vector for long addresses.
+                int binaryHeader = longAddress ? vector + 1 : binaryStart;
+                int binaryFirst = longAddress ? binaryStart : binaryStart + 1;
+                int binaryEnd = binaryFirst + binaryLength - 2;
 
                 if(binaryStart < messageStart || binaryLength < 1 || binaryEnd >= WORDS_PER_PHASE)
                 {
                     return null;
                 }
 
-                content = parseBinary(words, valid, binaryStart, binaryEnd, errors);
+                content = parseBinary(words, valid, binaryHeader, binaryFirst, binaryEnd, errors);
                 break;
         }
 
@@ -487,29 +495,38 @@ public class FlexMessageParser
 
     /**
      * Formats binary content as hexadecimal words.
+     * @param header word index, which is not adjacent to the remaining words for long addresses
+     * @param first message word after the header
+     * @param last message word (inclusive)
+     * @param errors counter
      */
-    static String parseBinary(int[] words, boolean[] valid, int first, int last, int[] errors)
+    static String parseBinary(int[] words, boolean[] valid, int header, int first, int last, int[] errors)
     {
         StringBuilder sb = new StringBuilder();
+        appendBinary(sb, words, valid, header, errors);
 
         for(int index = first; index <= last; index++)
         {
-            if(sb.length() > 0)
-            {
-                sb.append(' ');
-            }
-
-            if(valid[index])
-            {
-                sb.append(String.format("%06X", words[index]));
-            }
-            else
-            {
-                errors[0]++;
-                sb.append("??????");
-            }
+            sb.append(' ');
+            appendBinary(sb, words, valid, index, errors);
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Appends one word as hexadecimal, or error characters if the word is invalid.
+     */
+    private static void appendBinary(StringBuilder sb, int[] words, boolean[] valid, int index, int[] errors)
+    {
+        if(valid[index])
+        {
+            sb.append(String.format("%06X", words[index]));
+        }
+        else
+        {
+            errors[0]++;
+            sb.append("??????");
+        }
     }
 }

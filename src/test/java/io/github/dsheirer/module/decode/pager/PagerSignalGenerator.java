@@ -364,15 +364,45 @@ public class PagerSignalGenerator
         private final List<Integer> mVectors = new ArrayList<>();
         private final List<List<Integer>> mMessages = new ArrayList<>();
         private final List<Integer> mVectorTypes = new ArrayList<>();
+        private static final int LONG_ADDRESS_HEADER = -1;
 
         public FlexPhase alpha(int capcode, String text)
         {
+            return add(capcode, 5, alphaWords(3, false, text));
+        }
+
+        /**
+         * Adds an alphanumeric page (or a fragment of a page) to a long address.
+         * @param capcode that uses a long address
+         * @param fragmentNumber 3 for the initial fragment, otherwise 0-2
+         * @param continued true if more fragments follow
+         * @param text of the page or fragment
+         */
+        public FlexPhase longAlpha(long capcode, int fragmentNumber, boolean continued, String text)
+        {
+            return addLong(capcode, 5, alphaWords(fragmentNumber, continued, text));
+        }
+
+        /**
+         * Adds a binary page to a long address, where the first word is the header.
+         */
+        public FlexPhase longBinary(long capcode, List<Integer> words)
+        {
+            return addLong(capcode, 6, words);
+        }
+
+        private static List<Integer> alphaWords(int fragmentNumber, boolean continued, String text)
+        {
             List<Integer> words = new ArrayList<>();
-            //Fragment header: fragment number 3 (complete), not continued
-            words.add(3 << 11);
+            //Fragment header: fragment number (3 is the initial fragment) and continued flag
+            words.add(fragmentNumber << 11 | (continued ? 1 << 10 : 0));
 
             List<Integer> characters = new ArrayList<>();
-            characters.add(0); //Message signature character, skipped by the decoder
+
+            if(fragmentNumber == 3)
+            {
+                characters.add(0); //Message signature character, skipped by the decoder
+            }
 
             for(char c: text.toCharArray())
             {
@@ -389,7 +419,7 @@ public class PagerSignalGenerator
                 words.add(characters.get(x) | characters.get(x + 1) << 7 | characters.get(x + 2) << 14);
             }
 
-            return add(capcode, 5, words);
+            return words;
         }
 
         public FlexPhase numeric(int capcode, String digits)
@@ -446,6 +476,24 @@ public class PagerSignalGenerator
         }
 
         /**
+         * Adds a page for a long address, which uses two address words and two vector words.  The second vector word
+         * carries the first message word.
+         */
+        private FlexPhase addLong(long capcode, int type, List<Integer> words)
+        {
+            long value = capcode - 0x1F9000L;
+            int address1 = (int)((value - 1) % 0x8000) + 1;
+            int address2 = (int)((value - address1) >> 15) ^ 0x1FFFFF;
+            mAddresses.add(address1);
+            mVectorTypes.add(type);
+            mMessages.add(words.subList(1, words.size()));
+            mAddresses.add(address2);
+            mVectorTypes.add(LONG_ADDRESS_HEADER);
+            mMessages.add(words.subList(0, 1));
+            return this;
+        }
+
+        /**
          * Builds the 88 FLEX words (encoded) for the phase.
          */
         public int[] build()
@@ -466,6 +514,14 @@ public class PagerSignalGenerator
                 List<Integer> words = mMessages.get(x);
                 int vector;
 
+                if(type == LONG_ADDRESS_HEADER)
+                {
+                    data[vectorStart + x] = words.get(0);
+                    continue;
+                }
+
+                boolean longAddress = x + 1 < mVectorTypes.size() && mVectorTypes.get(x + 1) == LONG_ADDRESS_HEADER;
+
                 if(type == 2)
                 {
                     vector = (type << 4) | (1 << 7);
@@ -476,7 +532,8 @@ public class PagerSignalGenerator
                 }
                 else
                 {
-                    vector = (type << 4) | (messagePointer << 7) | (words.size() << 14);
+                    vector = (type << 4) | (messagePointer << 7) |
+                        ((words.size() + (longAddress ? 1 : 0)) << 14);
                 }
 
                 data[vectorStart + x] = vector;
