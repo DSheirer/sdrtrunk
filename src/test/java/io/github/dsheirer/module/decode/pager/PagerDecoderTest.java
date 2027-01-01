@@ -23,6 +23,7 @@ import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.event.IDecodeEvent;
 import io.github.dsheirer.module.decode.pager.flex.FlexMessage;
+import io.github.dsheirer.module.decode.pager.flex.FlexMessageParser;
 import io.github.dsheirer.module.decode.pager.flex.FlexMode;
 import io.github.dsheirer.module.decode.pager.pocsag.PocsagDecoder;
 import io.github.dsheirer.module.decode.pager.pocsag.PocsagMessage;
@@ -356,6 +357,94 @@ public class PagerDecoderTest
         FlexMessage last = flex.get(flex.size() - 1);
         assertEquals("Second frame", last.getContent());
         assertEquals(65, last.getFrame());
+    }
+
+    /**
+     * Long addresses carry the first message word (header) in the second vector word.
+     */
+    @Test
+    public void flexLongAddressHeaderIsInSecondVectorWord()
+    {
+        PagerSignalGenerator generator = new PagerSignalGenerator().silence(0.5);
+        int[][] phases = new int[4][];
+        phases[0] = new PagerSignalGenerator.FlexPhase()
+            .longAlpha(7000001L, 3, false, "Long address test page")
+            .longAlpha(7000002L, 3, true, "First part of a long page ")
+            .longAlpha(7000002L, 0, false, "and the last part.")
+            .longBinary(8000001L, List.of(0x002000, 0x026080, 0x12345, 0x6789A))
+            .alpha(1500123, "Short address page")
+            .build();
+        generator.flexFrame(FlexMode.FLEX_1600_2, 5, 64, phases);
+        generator.silence(0.5);
+
+        List<FlexMessage> flex = decode(generator.getSamples()).stream().filter(FlexMessage.class::isInstance)
+            .map(FlexMessage.class::cast).toList();
+        assertEquals(5, flex.size());
+
+        assertEquals(7000001L, flex.get(0).getCapcode());
+        assertEquals("Long address test page", flex.get(0).getContent());
+        assertEquals(FlexMessage.Fragment.COMPLETE, flex.get(0).getFragment());
+
+        assertEquals("First part of a long page", flex.get(1).getContent());
+        assertEquals(FlexMessage.Fragment.MORE_FOLLOWS, flex.get(1).getFragment());
+        assertEquals("and the last part.", flex.get(2).getContent());
+        assertEquals(FlexMessage.Fragment.LAST, flex.get(2).getFragment());
+
+        assertEquals(PagerMessageType.BINARY, flex.get(3).getMessageType());
+        assertEquals("002000 026080 012345 06789A", flex.get(3).getContent());
+
+        assertEquals("Short address page", flex.get(4).getContent());
+        assertTrue(flex.stream().allMatch(FlexMessage::isComplete));
+    }
+
+    /**
+     * A page to a long address can use the last word of the phase.
+     */
+    @Test
+    public void flexLongAddressPageEndsAtLastWord()
+    {
+        List<FlexMessage> flex = parseLongAddressPage(84, true);
+        assertEquals(1, flex.size());
+        assertEquals("Test page", flex.get(0).getContent());
+        assertEquals(FlexMessage.Fragment.COMPLETE, flex.get(0).getFragment());
+        assertTrue(flex.get(0).isComplete());
+    }
+
+    /**
+     * An uncorrectable header (second vector word) counts as an error, but doesn't affect the page content.
+     */
+    @Test
+    public void flexLongAddressInvalidHeaderIsCountedAsError()
+    {
+        List<FlexMessage> flex = parseLongAddressPage(5, false);
+        assertEquals(1, flex.size());
+        assertEquals("Test page", flex.get(0).getContent());
+        assertEquals(1, flex.get(0).getErrorCount());
+    }
+
+    /**
+     * Parses a phase with one alphanumeric page to a long address.
+     * @param start of the four message words that follow the header
+     * @param headerValid false to flag the second vector word as uncorrectable
+     */
+    private static List<FlexMessage> parseLongAddressPage(int start, boolean headerValid)
+    {
+        int[] words = new int[FlexMessageParser.WORDS_PER_PHASE];
+        boolean[] valid = new boolean[FlexMessageParser.WORDS_PER_PHASE];
+        Arrays.fill(valid, true);
+
+        words[0] = 3 << 10; //Address field starts at word 1, vector field starts at word 3
+        words[1] = 0x000001;
+        words[2] = 0x1FFFF0;
+        words[3] = (5 << 4) | (start << 7) | (5 << 14); //Alphanumeric, length 5 including the header
+        words[4] = 3 << 11; //Header: initial fragment, not continued
+        valid[4] = headerValid;
+        words[start] = 'T' << 7 | 'e' << 14; //First character is the message signature
+        words[start + 1] = 's' | 't' << 7 | ' ' << 14;
+        words[start + 2] = 'p' | 'a' << 7 | 'g' << 14;
+        words[start + 3] = 'e' | 0x03 << 7 | 0x03 << 14;
+
+        return FlexMessageParser.parse(words, valid, 'A', FlexMode.FLEX_1600_2, 5, 64, 0);
     }
 
     @Test
