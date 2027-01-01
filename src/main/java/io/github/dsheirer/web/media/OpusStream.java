@@ -72,17 +72,34 @@ public class OpusStream
      */
     public void encode(float[] samples, Consumer<byte[]> packets)
     {
-        for(float sample: samples)
+        encode(samples, 0, samples.length, packets);
+    }
+
+    /**
+     * Encodes the samples from {@code from} (inclusive) to {@code to} (exclusive).
+     * @throws IllegalStateException if the codec fails and this encoder must be replaced
+     */
+    public void encode(float[] samples, int from, int to, Consumer<byte[]> packets)
+    {
+        for(int x = from; x < to; x++)
         {
-            float clipped = Math.max(-1.0f, Math.min(1.0f, sample));
+            float clipped = Math.max(-1.0f, Math.min(1.0f, samples[x]));
             mFrame[mFrameFill++] = (short)(clipped * Short.MAX_VALUE);
 
             if(mFrameFill == FRAME_SAMPLES)
             {
-                packets.accept(encodeFrame());
                 mFrameFill = 0;
+                packets.accept(encodeFrame());
             }
         }
+    }
+
+    /**
+     * Number of samples needed to complete the next frame.
+     */
+    public int getFrameRemaining()
+    {
+        return FRAME_SAMPLES - mFrameFill;
     }
 
     /**
@@ -93,8 +110,8 @@ public class OpusStream
         if(mFrameFill > 0)
         {
             Arrays.fill(mFrame, mFrameFill, FRAME_SAMPLES, (short)0);
-            packets.accept(encodeFrame());
             mFrameFill = 0;
+            packets.accept(encodeFrame());
         }
     }
 
@@ -102,12 +119,17 @@ public class OpusStream
     {
         try
         {
-            int length = mEncoder.encode(mFrame, 0, FRAME_SAMPLES, mPacket, 0, MAX_PACKET_BYTES);
+            int length = encodeFrame(mFrame, mPacket);
             return Arrays.copyOf(mPacket, length);
         }
-        catch(OpusException e)
+        catch(OpusException | RuntimeException | AssertionError e)
         {
             throw new IllegalStateException("Opus encoding failed", e);
         }
+    }
+
+    protected int encodeFrame(short[] frame, byte[] packet) throws OpusException
+    {
+        return mEncoder.encode(frame, 0, FRAME_SAMPLES, packet, 0, MAX_PACKET_BYTES);
     }
 }

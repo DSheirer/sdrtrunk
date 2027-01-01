@@ -21,6 +21,7 @@ package io.github.dsheirer.web.live;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.dsheirer.audio.AudioSegment;
 import io.github.dsheirer.database.call.CallRecord;
 import io.github.dsheirer.database.call.CallState;
 import io.github.dsheirer.database.event.EventRecord;
@@ -32,6 +33,10 @@ import io.github.dsheirer.web.auth.Permission;
 import io.github.dsheirer.web.auth.Principal;
 import io.github.dsheirer.web.auth.Role;
 import io.github.dsheirer.web.auth.SessionManager;
+import io.github.dsheirer.web.media.OpusStream;
+import io.github.jaredmdobson.concentus.OpusException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -495,7 +500,7 @@ public class LiveHubTest
             false, null, null)));
         LiveAudio audio = new LiveAudio(() -> mHub);
 
-        io.github.dsheirer.audio.AudioSegment segment = new io.github.dsheirer.audio.AudioSegment(null, 0);
+        AudioSegment segment = new AudioSegment(null, 0);
         segment.incrementConsumerCount();
         audio.receive(segment);
         segment.addAudio(new float[400]);
@@ -513,6 +518,240 @@ public class LiveHubTest
         assertEquals(5, sink.mBinary.size(), "no partial frame left");
         assertEquals("audio.end", sink.data().getLast().path("data").path("type").asText());
         assertEquals(0, audio.getTrackedCount());
+    }
+
+    private static final class FragileStream extends OpusStream
+    {
+        @Override
+        protected int encodeFrame(short[] frame, byte[] packet) throws OpusException
+        {
+            if(frame[0] == Short.MAX_VALUE)
+            {
+                throw new AssertionError("simulated Concentus assertion");
+            }
+
+            return super.encodeFrame(frame, packet);
+        }
+    }
+
+    @Test
+    void liveAudioContinuesAfterEncoderAssertion()
+    {
+        TestSink sink = new TestSink();
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        LiveAudio audio = new LiveAudio(() -> mHub, FragileStream::new);
+        AudioSegment fragile = receivePublishedSegment(audio);
+        AudioSegment healthy = receivePublishedSegment(audio);
+
+        //Frame 0 spans two buffers, and frame 1 fails within the second buffer.
+        fragile.addAudio(new float[100]);
+        float[] samples = new float[380];
+        samples[60] = 1.0f;
+        fragile.addAudio(samples);
+        healthy.addAudio(new float[OpusStream.FRAME_SAMPLES]);
+        audio.process();
+
+        assertEquals(List.of(0, 2), audioSequences(sink, fragile));
+        assertEquals(List.of(0), audioSequences(sink, healthy));
+
+        //The same call also completes and releases its segment if flushing its last frame fails.
+        fragile.addAudio(new float[]{1.0f});
+        fragile.completeProperty().set(true);
+        healthy.completeProperty().set(true);
+        audio.process();
+
+        assertEquals(List.of(0, 2), audioSequences(sink, fragile));
+        assertTrue(sink.data().stream().map(message -> message.path("data"))
+            .anyMatch(data -> data.path("callKey").asLong() == fragile.getId()
+                && "audio.end".equals(data.path("type").asText())));
+        assertEquals(0, fragile.getAudioBufferCount());
+        assertEquals(0, audio.getTrackedCount());
+    }
+
+    @Test
+    void repeatedEncoderFailuresSkipOnlyTheAffectedCall()
+    {
+        TestSink sink = new TestSink();
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        LiveAudio audio = new LiveAudio(() -> mHub, FragileStream::new);
+        AudioSegment fragile = receivePublishedSegment(audio);
+        AudioSegment healthy = receivePublishedSegment(audio);
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * 10];
+
+        for(int frame = 1; frame < 9; frame++)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        fragile.addAudio(samples);
+        healthy.addAudio(new float[OpusStream.FRAME_SAMPLES]);
+        audio.process();
+
+        assertEquals(List.of(0), audioSequences(sink, fragile));
+        assertEquals(List.of(0), audioSequences(sink, healthy));
+    }
+
+    @Test
+    void isolatedEncoderFailuresDoNotEndTheCall()
+    {
+        TestSink sink = new TestSink();
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        LiveAudio audio = new LiveAudio(() -> mHub, FragileStream::new);
+        AudioSegment segment = receivePublishedSegment(audio);
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * 13];
+
+        //Six failures, each followed by a good frame
+        for(int frame = 1; frame < 12; frame += 2)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        segment.addAudio(samples);
+        audio.process();
+
+        assertEquals(List.of(0, 2, 4, 6, 8, 10, 12), audioSequences(sink, segment));
+    }
+
+    @Test
+    void abandonedCallEndsAtOnce()
+    {
+        TestSink sink = new TestSink();
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        LiveAudio audio = new LiveAudio(() -> mHub, FragileStream::new);
+        AudioSegment segment = receivePublishedSegment(audio);
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * 10];
+
+        for(int frame = 1; frame < 9; frame++)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        segment.addAudio(samples);
+        audio.process();
+
+        //The call continues, but its listeners are told that its audio ended
+        assertEquals(1, audioEnds(sink, segment));
+        segment.completeProperty().set(true);
+        audio.process();
+        assertEquals(1, audioEnds(sink, segment));
+        assertEquals(0, audio.getTrackedCount());
+    }
+
+    private LiveAudio fragileAudio(TestSink sink, java.util.concurrent.atomic.AtomicInteger encoders)
+    {
+        LiveConnection connection = mHub.connect("c1", principal(Role.LISTENER), sink);
+        connection.getSubscriptions().put(1, new Subscription(1, Topic.AUDIO_LIVE, new Subscription.Filter(null,
+            false, null, null)));
+        return new LiveAudio(() -> mHub, () -> {
+            encoders.incrementAndGet();
+            return new FragileStream();
+        });
+    }
+
+    private static float[] failingFrames(int total, int first, int count)
+    {
+        float[] samples = new float[OpusStream.FRAME_SAMPLES * total];
+
+        for(int frame = first; frame < first + count; frame++)
+        {
+            samples[frame * OpusStream.FRAME_SAMPLES] = 1.0f;
+        }
+
+        return samples;
+    }
+
+    @Test
+    void failedEncoderIsReplaced()
+    {
+        TestSink sink = new TestSink();
+        java.util.concurrent.atomic.AtomicInteger encoders = new java.util.concurrent.atomic.AtomicInteger();
+        LiveAudio audio = fragileAudio(sink, encoders);
+        AudioSegment segment = receivePublishedSegment(audio);
+        segment.addAudio(failingFrames(3, 1, 1));
+        audio.process();
+
+        assertEquals(2, encoders.get());
+        assertEquals(List.of(0, 2), audioSequences(sink, segment));
+    }
+
+    @Test
+    void fourConsecutiveFailuresRecover()
+    {
+        TestSink four = new TestSink();
+        LiveAudio audio = fragileAudio(four, new java.util.concurrent.atomic.AtomicInteger());
+        AudioSegment segment = receivePublishedSegment(audio);
+        segment.addAudio(failingFrames(7, 1, 4));
+        audio.process();
+        assertEquals(List.of(0, 5, 6), audioSequences(four, segment));
+        assertEquals(0, audioEnds(four, segment));
+    }
+
+    @Test
+    void fiveConsecutiveFailuresEndTheCall()
+    {
+        TestSink sink = new TestSink();
+        LiveAudio audio = fragileAudio(sink, new java.util.concurrent.atomic.AtomicInteger());
+        AudioSegment segment = receivePublishedSegment(audio);
+        segment.addAudio(failingFrames(7, 1, 5));
+        audio.process();
+        assertEquals(List.of(0), audioSequences(sink, segment));
+        assertEquals(1, audioEnds(sink, segment));
+
+        //Later audio of the call is skipped
+        segment.addAudio(new float[OpusStream.FRAME_SAMPLES * 3]);
+        audio.process();
+        assertEquals(List.of(0), audioSequences(sink, segment));
+        assertEquals(1, audioEnds(sink, segment));
+    }
+
+    @Test
+    void abandonedCallEndsOnlyAfterTheHubTookItsPackets()
+    {
+        TestSink sink = new TestSink();
+        LiveAudio audio = fragileAudio(sink, new java.util.concurrent.atomic.AtomicInteger());
+        AudioSegment segment = new AudioSegment(null, 0);
+        segment.incrementConsumerCount();
+        audio.receive(segment);
+        segment.addAudio(failingFrames(7, 1, 5));
+
+        //The hub doesn't know the call yet, so the first packet waits and the call can't end
+        audio.process();
+        assertEquals(0, audioEnds(sink, segment));
+
+        mHub.callChanged(call(segment.getId(), 1, true));
+        audio.process();
+        assertEquals(List.of(0), audioSequences(sink, segment));
+        assertEquals(1, audioEnds(sink, segment));
+    }
+
+    private static long audioEnds(TestSink sink, AudioSegment segment)
+    {
+        return sink.data().stream().map(message -> message.path("data"))
+            .filter(data -> data.path("callKey").asLong() == segment.getId()
+                && "audio.end".equals(data.path("type").asText())).count();
+    }
+
+    private AudioSegment receivePublishedSegment(LiveAudio audio)
+    {
+        AudioSegment segment = new AudioSegment(null, 0);
+        segment.incrementConsumerCount();
+        audio.receive(segment);
+        mHub.callChanged(call(segment.getId(), 1, true));
+        return segment;
+    }
+
+    private static List<Integer> audioSequences(TestSink sink, AudioSegment segment)
+    {
+        return sink.mBinary.stream().map(frame -> ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN))
+            .filter(frame -> frame.getLong(8) == segment.getId()).map(frame -> frame.getInt(16)).toList();
     }
 
     @Test
