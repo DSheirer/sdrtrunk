@@ -64,10 +64,59 @@ public class P25P2AudioModule extends AmbeAudioModule implements IdentifierUpdat
     private boolean mEncryptedCallStateEstablished = false;
     private boolean mEncryptedCall = false;
     private Listener<IMessage> mMessageListener;
+    private P25StationAlertAudio mStationAlert;
 
     public P25P2AudioModule(Settings settings, int timeslot, AliasList aliasList)
     {
         super(settings, aliasList, timeslot);
+    }
+
+    /**
+     * Station alert for decoded call audio, or null when the channel has no station alert.
+     */
+    public void setStationAlert(P25StationAlertAudio stationAlert)
+    {
+        mStationAlert = stationAlert;
+    }
+
+    @Override
+    public void addAudio(float[] audioBuffer)
+    {
+        if(mStationAlert == null)
+        {
+            super.addAudio(audioBuffer);
+            return;
+        }
+
+        mStationAlert.setTalkgroup(getIdentifierCollection().getToIdentifier());
+        float[] play = mStationAlert.process(audioBuffer);
+
+        if(play != null)
+        {
+            super.addAudio(play);
+        }
+    }
+
+    @Override
+    protected void closeAudioSegment()
+    {
+        if(mStationAlert != null)
+        {
+            mStationAlert.callEnded();
+        }
+
+        super.closeAudioSegment();
+    }
+
+    @Override
+    public void stop()
+    {
+        if(mStationAlert != null)
+        {
+            mStationAlert.finish();
+        }
+
+        super.stop();
     }
 
     @Override
@@ -293,6 +342,17 @@ public class P25P2AudioModule extends AmbeAudioModule implements IdentifierUpdat
     public void removeMessageListener()
     {
         mMessageListener = null;
+    }
+
+    /**
+     * Sends a station alert message to the processing chain.
+     */
+    public void receiveStationAlert(IMessage message)
+    {
+        if(mMessageListener != null)
+        {
+            mMessageListener.receive(message);
+        }
     }
 
     /**

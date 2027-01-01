@@ -35,6 +35,8 @@ import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
 import io.github.dsheirer.module.decode.nbfm.DecodeConfigNBFM;
 import io.github.dsheirer.module.decode.nbfm.DeemphasisMode;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneSet;
+import io.github.dsheirer.module.decode.tonealert.TwoToneDetector;
 import io.github.dsheirer.module.log.EventLogType;
 import io.github.dsheirer.module.log.config.EventLogConfiguration;
 import io.github.dsheirer.playlist.PlaylistManager;
@@ -55,6 +57,9 @@ import javafx.geometry.Insets;
 import javafx.scene.control.*;
 import javafx.scene.control.skin.ComboBoxListViewSkin;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import javafx.scene.text.TextAlignment;
 import org.controlsfx.control.SegmentedButton;
 import org.controlsfx.control.ToggleSwitch;
@@ -69,9 +74,11 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
     private TitledPane mEventLogPane;
     private TitledPane mRecordPane;
     private TitledPane mSourcePane;
+    private TitledPane mToneAlertPane;
     private TextField mTalkgroupField;
     private ToggleSwitch mAudioFilterEnable;
     private ToggleSwitch mALCEnable;
+    private ToggleSwitch mNoiseReductionEnable;
     private ToggleSwitch mCtcssFineResolutionEnable;
     private TextFormatter<Integer> mTalkgroupTextFormatter;
     private ToggleSwitch mBasebandRecordSwitch;
@@ -88,6 +95,13 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
     private ComboBox<SquelchDecoderConfig.SquelchType> mSquelchTypeCombo;
     private ComboBox<CTCSSCode> mCtcssCodeCombo;
     private ComboBox<DCSCode> mDcsCodeCombo;
+    private ToggleSwitch mToneAlertEnable;
+    private TextField mToneToleranceField;
+    private TextField mToneHoldField;
+    private TextField mTonePreRollField;
+    private ToggleSwitch mToneRecordTransmissions;
+    private VBox mToneSetBox;
+    private final List<ToneSetEditor> mToneSetEditors = new ArrayList<>();
 
     /**
      * Constructs an instance
@@ -101,6 +115,7 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
+        getTitledPanesBox().getChildren().add(getToneAlertPane());
         getTitledPanesBox().getChildren().add(getAuxDecoderPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
@@ -169,6 +184,9 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
             // ALC (Automatic Level Control)
             GridPane.setConstraints(getALCEnable(), 4, 1);
             gridPane.getChildren().add(getALCEnable());
+
+            GridPane.setConstraints(getNoiseReductionEnable(), 5, 1);
+            gridPane.getChildren().add(getNoiseReductionEnable());
 
             /*
              * The intention here is to have talkgroup and squelch decoder settings on a single line at the bottom
@@ -248,6 +266,280 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
         }
 
         return mDecoderPane;
+    }
+
+    private TitledPane getToneAlertPane()
+    {
+        if(mToneAlertPane == null)
+        {
+            mToneAlertPane = new TitledPane();
+            mToneAlertPane.setText("Station Alert");
+            mToneAlertPane.setExpanded(true);
+
+            VBox box = new VBox(10);
+            box.setPadding(new Insets(10,10,10,10));
+
+            mToneAlertEnable = new AccessibleToggleSwitch("Enabled");
+            mToneAlertEnable.setTooltip(new Tooltip("Mute the channel until a configured page is decoded, then play " +
+                "that tone set's alert sound and open the audio.  The toolbar Station Alert button selects open " +
+                "(monitor) or closed (alert only).  CTCSS and DCS filtering is ignored while this is on."));
+            mToneAlertEnable.selectedProperty().addListener((observable, oldValue, newValue) -> {
+                updateToneAlertFields();
+                modifiedProperty().set(true);
+            });
+            box.getChildren().add(mToneAlertEnable);
+
+            GridPane gridPane = new GridPane();
+            gridPane.setHgap(10);
+            gridPane.setVgap(10);
+            mToneToleranceField = toneAlertField(String.valueOf(TwoToneDetector.DEFAULT_TOLERANCE_PERCENT),
+                "Allowed tone frequency deviation in percent");
+            mToneHoldField = toneAlertField(String.valueOf(DecodeConfigNBFM.DEFAULT_TONE_ALERT_HOLD_SECONDS),
+                "Seconds that the audio stays open after the page tones end");
+            mTonePreRollField = toneAlertField(String.valueOf(io.github.dsheirer.module.decode.tonealert.StationAlertRecorder.PRE_ROLL_MILLISECONDS / 1000),
+                "Seconds of audio kept from before the page is detected, so the recording includes the tones");
+            addToneAlertRow(gridPane, "Tolerance (%)", mToneToleranceField, 0, 0);
+            addToneAlertRow(gridPane, "Open After Tones (sec)", mToneHoldField, 2, 0);
+            addToneAlertRow(gridPane, "Recording Pre-roll (sec)", mTonePreRollField, 0, 1);
+            box.getChildren().add(gridPane);
+
+            mToneRecordTransmissions = new AccessibleToggleSwitch("Record Transmissions");
+            mToneRecordTransmissions.setTooltip(new Tooltip("Save every transmission on the channel, so a missed page " +
+                "can be checked.  Old transmission recordings are removed when the folder reaches the size limit " +
+                "in Settings."));
+            mToneRecordTransmissions.selectedProperty().addListener((observable, oldValue, newValue) ->
+                modifiedProperty().set(true));
+            box.getChildren().add(mToneRecordTransmissions);
+
+            mToneSetBox = new VBox(10);
+            box.getChildren().add(mToneSetBox);
+
+            Button addToneSet = new Button("Add Tone Set");
+            addToneSet.setOnAction(event -> {
+                addToneSetEditor(new StationAlertToneSet());
+                modifiedProperty().set(true);
+            });
+            box.getChildren().add(addToneSet);
+
+            mToneAlertPane.setContent(box);
+            updateToneAlertFields();
+        }
+
+        return mToneAlertPane;
+    }
+
+    private void addToneSetEditor(StationAlertToneSet toneSet)
+    {
+        ToneSetEditor editor = new ToneSetEditor(toneSet);
+        mToneSetEditors.add(editor);
+        mToneSetBox.getChildren().add(editor);
+        updateToneAlertFields();
+    }
+
+    private void setToneSets(List<StationAlertToneSet> toneSets)
+    {
+        mToneSetEditors.clear();
+        mToneSetBox.getChildren().clear();
+
+        if(toneSets == null || toneSets.isEmpty())
+        {
+            addToneSetEditor(new StationAlertToneSet());
+        }
+        else
+        {
+            for(StationAlertToneSet toneSet: toneSets)
+            {
+                addToneSetEditor(toneSet != null ? toneSet.copy() : new StationAlertToneSet());
+            }
+        }
+    }
+
+    private List<StationAlertToneSet> readToneSets()
+    {
+        List<StationAlertToneSet> toneSets = new ArrayList<>();
+
+        for(ToneSetEditor editor: mToneSetEditors)
+        {
+            toneSets.add(editor.read());
+        }
+
+        return toneSets;
+    }
+
+    private TextField toneAlertField(String prompt, String tooltip)
+    {
+        TextField field = new TextField();
+        field.setPromptText(prompt);
+        field.setPrefWidth(100);
+        field.setTooltip(new Tooltip(tooltip));
+        field.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+        return field;
+    }
+
+    private static void addToneAlertRow(GridPane gridPane, String text, TextField field, int column, int row)
+    {
+        Label label = new Label(text);
+        label.setLabelFor(field);
+        GridPane.setHalignment(label, HPos.RIGHT);
+        GridPane.setConstraints(label, column, row);
+        GridPane.setConstraints(field, column + 1, row);
+        gridPane.getChildren().addAll(label, field);
+    }
+
+    private void updateToneAlertFields()
+    {
+        boolean disabled = mToneAlertEnable == null || !mToneAlertEnable.isSelected();
+
+        if(mToneToleranceField != null)
+        {
+            mToneToleranceField.setDisable(disabled);
+            mToneHoldField.setDisable(disabled);
+            mTonePreRollField.setDisable(disabled);
+            mToneRecordTransmissions.setDisable(disabled);
+        }
+
+        for(ToneSetEditor editor: mToneSetEditors)
+        {
+            editor.setDisable(disabled);
+        }
+    }
+
+    /**
+     * Editor for one station alert tone set.
+     */
+    private class ToneSetEditor extends VBox
+    {
+        private final TextField mLabelField = toneAlertField("optional", "Name shown in the page log and Events tab");
+        private final ComboBox<StationAlertToneSet.Kind> mKindCombo = new ComboBox<>();
+        private final TextField mToneAField = toneAlertField("e.g. 1153.4", "Tone A frequency in hertz");
+        private final TextField mToneBField = toneAlertField("e.g. 1357.6", "Tone B frequency in hertz");
+        private final TextField mMinimumAField = toneAlertField(String.valueOf(TwoToneDetector.DEFAULT_MINIMUM_A_MILLISECONDS),
+            "Shortest tone A that counts as part of a page, in milliseconds");
+        private final TextField mMinimumBField = toneAlertField(String.valueOf(TwoToneDetector.DEFAULT_MINIMUM_B_MILLISECONDS),
+            "Shortest tone B that counts as part of a page, in milliseconds");
+        private final TextField mLongToneField = toneAlertField("e.g. 1153.4", "Long tone frequency in hertz");
+        private final TextField mMinimumLongField = toneAlertField(
+            String.valueOf(StationAlertToneSet.DEFAULT_MINIMUM_LONG_MILLISECONDS),
+            "Shortest long tone that counts as a page, in milliseconds");
+        private final TextField mSoundField = new TextField();
+        private final GridPane mTwoToneFields = new GridPane();
+        private final GridPane mLongToneFields = new GridPane();
+
+        private ToneSetEditor(StationAlertToneSet toneSet)
+        {
+            setSpacing(6);
+            mKindCombo.getItems().addAll(StationAlertToneSet.Kind.values());
+            mKindCombo.setValue(toneSet.getKind());
+            mKindCombo.valueProperty().addListener((observable, oldValue, newValue) -> {
+                updateKind();
+                modifiedProperty().set(true);
+            });
+            mSoundField.setPromptText("blank uses the Settings alert sound");
+            mSoundField.setPrefWidth(260);
+            mSoundField.textProperty().addListener((observable, oldValue, newValue) -> modifiedProperty().set(true));
+
+            mTwoToneFields.setHgap(10);
+            mTwoToneFields.setVgap(6);
+            addToneAlertRow(mTwoToneFields, "Tone A (Hz)", mToneAField, 0, 0);
+            addToneAlertRow(mTwoToneFields, "Tone B (Hz)", mToneBField, 2, 0);
+            addToneAlertRow(mTwoToneFields, "Minimum Tone A (ms)", mMinimumAField, 0, 1);
+            addToneAlertRow(mTwoToneFields, "Minimum Tone B (ms)", mMinimumBField, 2, 1);
+
+            mLongToneFields.setHgap(10);
+            mLongToneFields.setVgap(6);
+            addToneAlertRow(mLongToneFields, "Long Tone (Hz)", mLongToneField, 0, 0);
+            addToneAlertRow(mLongToneFields, "Minimum Long Tone (ms)", mMinimumLongField, 2, 0);
+
+            Button chooseSound = new Button("Choose...");
+            chooseSound.setOnAction(event -> {
+                FileChooser chooser = new FileChooser();
+                chooser.setTitle("Tone Set Alert Sound");
+                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("WAV audio", "*.wav"));
+                java.io.File chosen = chooser.showOpenDialog(getScene() != null ? getScene().getWindow() : null);
+
+                if(chosen != null)
+                {
+                    mSoundField.setText(chosen.getAbsolutePath());
+                }
+            });
+            Button clearSound = new Button("Default");
+            clearSound.setOnAction(event -> mSoundField.setText(""));
+            Button remove = new Button("Remove");
+            remove.setOnAction(event -> {
+                mToneSetEditors.remove(this);
+                mToneSetBox.getChildren().remove(this);
+
+                if(mToneSetEditors.isEmpty())
+                {
+                    addToneSetEditor(new StationAlertToneSet());
+                }
+
+                modifiedProperty().set(true);
+            });
+
+            getChildren().addAll(new HBox(10, new Label("Tone Set"), mLabelField, mKindCombo, remove),
+                mTwoToneFields, mLongToneFields,
+                new HBox(6, new Label("Alert Sound"), mSoundField, chooseSound, clearSound));
+
+            mLabelField.setText(toneSet.getLabel());
+            mToneAField.setText(formatNumber(toneSet.getToneA()));
+            mToneBField.setText(formatNumber(toneSet.getToneB()));
+            mMinimumAField.setText(formatNumber(toneSet.getMinimumAMilliseconds()));
+            mMinimumBField.setText(formatNumber(toneSet.getMinimumBMilliseconds()));
+            mLongToneField.setText(formatNumber(toneSet.getLongTone()));
+            mMinimumLongField.setText(formatNumber(toneSet.getMinimumLongMilliseconds()));
+            mSoundField.setText(toneSet.getAlertSound());
+            updateKind();
+        }
+
+        private void updateKind()
+        {
+            boolean longTone = mKindCombo.getValue() == StationAlertToneSet.Kind.LONG_TONE;
+            mTwoToneFields.setVisible(!longTone);
+            mTwoToneFields.setManaged(!longTone);
+            mLongToneFields.setVisible(longTone);
+            mLongToneFields.setManaged(longTone);
+        }
+
+        private StationAlertToneSet read()
+        {
+            StationAlertToneSet toneSet = new StationAlertToneSet();
+            toneSet.setLabel(mLabelField.getText());
+            toneSet.setKind(mKindCombo.getValue());
+            toneSet.setToneA(parseNumber(mToneAField, 0));
+            toneSet.setToneB(parseNumber(mToneBField, 0));
+            toneSet.setMinimumAMilliseconds((int)parseNumber(mMinimumAField,
+                TwoToneDetector.DEFAULT_MINIMUM_A_MILLISECONDS));
+            toneSet.setMinimumBMilliseconds((int)parseNumber(mMinimumBField,
+                TwoToneDetector.DEFAULT_MINIMUM_B_MILLISECONDS));
+            toneSet.setLongTone(parseNumber(mLongToneField, 0));
+            toneSet.setMinimumLongMilliseconds((int)parseNumber(mMinimumLongField,
+                StationAlertToneSet.DEFAULT_MINIMUM_LONG_MILLISECONDS));
+            toneSet.setAlertSound(mSoundField.getText());
+            return toneSet;
+        }
+    }
+
+    private static String formatNumber(double value)
+    {
+        if(value <= 0)
+        {
+            return "";
+        }
+
+        return value == Math.rint(value) ? String.valueOf((long)value) : String.valueOf(value);
+    }
+
+    private static double parseNumber(TextField field, double defaultValue)
+    {
+        try
+        {
+            return Double.parseDouble(field.getText().trim());
+        }
+        catch(NumberFormatException e)
+        {
+            return defaultValue;
+        }
     }
 
     private ComboBox<DeemphasisMode> getDeemphasisCombo()
@@ -418,6 +710,21 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
 
         return mALCEnable;
     }
+
+    private ToggleSwitch getNoiseReductionEnable()
+    {
+        if(mNoiseReductionEnable == null)
+        {
+            mNoiseReductionEnable = new AccessibleToggleSwitch("Noise Reduction");
+            mNoiseReductionEnable.setTooltip(new Tooltip("Reduces background hiss in the audio that plays and is " +
+                "recorded.  Station alert tone detection uses the audio before noise reduction."));
+            mNoiseReductionEnable.selectedProperty().addListener((observable, oldValue, newValue) ->
+                modifiedProperty().set(true));
+        }
+
+        return mNoiseReductionEnable;
+    }
+
     private ToggleSwitch getCtcssFineResolutionEnable()
     {
         if(mCtcssFineResolutionEnable == null)
@@ -580,10 +887,23 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
 
             getALCEnable().setDisable(false);
             getALCEnable().setSelected(decodeConfigNBFM.isAudioALC());
+            getNoiseReductionEnable().setDisable(false);
+            getNoiseReductionEnable().setSelected(decodeConfigNBFM.isAudioNoiseReduction());
             getCtcssFineResolutionEnable().setDisable(false);
             getCtcssFineResolutionEnable().setSelected(decodeConfigNBFM.isCtcssFineResolution());
 
             getDeemphasisCombo().setValue(decodeConfigNBFM.getDeemphasis());
+
+            getToneAlertPane();
+            mToneAlertEnable.setDisable(false);
+            mToneAlertEnable.setSelected(decodeConfigNBFM.isToneAlertEnabled());
+            mToneToleranceField.setText(formatNumber(decodeConfigNBFM.getToneAlertTolerance()));
+            mToneHoldField.setText(formatNumber(decodeConfigNBFM.getToneAlertHoldSeconds()));
+            mTonePreRollField.setText(formatNumber(decodeConfigNBFM.getToneAlertPreRollSeconds()));
+            mToneRecordTransmissions.setSelected(decodeConfigNBFM.isToneAlertRecordTransmissions());
+            List<StationAlertToneSet> toneSets = decodeConfigNBFM.getToneAlertToneSets();
+            setToneSets(toneSets != null && !toneSets.isEmpty() ? toneSets : decodeConfigNBFM.getConfiguredToneSets());
+            updateToneAlertFields();
 
             List<SquelchDecoderConfig> savedSquelchDecoders = decodeConfigNBFM.getSquelchDecoders();
             if(savedSquelchDecoders != null && !savedSquelchDecoders.isEmpty())
@@ -635,11 +955,23 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
             getAudioFilterEnable().setSelected(false);
             getALCEnable().setDisable(true);
             getALCEnable().setSelected(false);
+            getNoiseReductionEnable().setDisable(true);
+            getNoiseReductionEnable().setSelected(false);
             getCtcssFineResolutionEnable().setDisable(true);
             getCtcssFineResolutionEnable().setSelected(false);
 
             getDeemphasisCombo().setValue(DeemphasisMode.NONE);
             resetSquelchCodes();
+
+            getToneAlertPane();
+            mToneAlertEnable.setSelected(false);
+            mToneAlertEnable.setDisable(true);
+            mToneToleranceField.setText("");
+            mToneHoldField.setText("");
+            mTonePreRollField.setText("");
+            mToneRecordTransmissions.setSelected(true);
+            setToneSets(List.of());
+            updateToneAlertFields();
         }
     }
 
@@ -676,9 +1008,36 @@ public class NBFMConfigurationEditor extends ChannelConfigurationEditor
         config.setTalkgroup(talkgroup);
         config.setAudioFilter(getAudioFilterEnable().isSelected());
         config.setAudioALC(getALCEnable().isSelected());
+        config.setAudioNoiseReduction(getNoiseReductionEnable().isSelected());
         config.setCtcssFineResolution(getCtcssFineResolutionEnable().isSelected());
 
         config.setDeemphasis(getDeemphasisCombo().getValue());
+
+        config.setToneAlertEnabled(mToneAlertEnable.isSelected());
+        config.setToneAlertTolerance(parseNumber(mToneToleranceField, TwoToneDetector.DEFAULT_TOLERANCE_PERCENT));
+        config.setToneAlertHoldSeconds((int)parseNumber(mToneHoldField,
+            DecodeConfigNBFM.DEFAULT_TONE_ALERT_HOLD_SECONDS));
+        config.setToneAlertPreRollSeconds((int)parseNumber(mTonePreRollField,
+            io.github.dsheirer.module.decode.tonealert.StationAlertRecorder.PRE_ROLL_MILLISECONDS / 1000));
+        config.setToneAlertRecordTransmissions(mToneRecordTransmissions.isSelected());
+        List<StationAlertToneSet> toneSets = readToneSets();
+        config.setToneAlertToneSets(toneSets);
+        StationAlertToneSet firstTwoTone = toneSets.stream()
+            .filter(toneSet -> toneSet.getKind() == StationAlertToneSet.Kind.TWO_TONE)
+            .findFirst().orElse(null);
+
+        if(firstTwoTone != null)
+        {
+            config.setToneAlertToneA(firstTwoTone.getToneA());
+            config.setToneAlertToneB(firstTwoTone.getToneB());
+            config.setToneAlertMinimumAMilliseconds(firstTwoTone.getMinimumAMilliseconds());
+            config.setToneAlertMinimumBMilliseconds(firstTwoTone.getMinimumBMilliseconds());
+        }
+        else if(!toneSets.isEmpty() && toneSets.getFirst().getKind() == StationAlertToneSet.Kind.LONG_TONE)
+        {
+            config.setToneAlertToneA(toneSets.getFirst().getLongTone());
+            config.setToneAlertToneB(toneSets.getFirst().getLongTone());
+        }
 
         List<SquelchDecoderConfig> squelchDecoders = new ArrayList<>();
         SquelchDecoderConfig.SquelchType selectedType = mSquelchTypeCombo.getValue();

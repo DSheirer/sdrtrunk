@@ -18,6 +18,10 @@
  */
 package io.github.dsheirer.module.decode.nbfm;
 
+import io.github.dsheirer.audio.AbstractAudioFilter;
+import io.github.dsheirer.audio.AudioGainFilter;
+import io.github.dsheirer.audio.HighPassAudioFilter;
+import io.github.dsheirer.audio.NoiseReductionAudioFilter;
 import io.github.dsheirer.audio.squelch.SquelchState;
 import io.github.dsheirer.channel.state.DecoderStateEvent;
 import io.github.dsheirer.channel.state.IDecoderStateEventProvider;
@@ -27,6 +31,7 @@ import io.github.dsheirer.dsp.filter.FilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.DecimationFilterFactory;
 import io.github.dsheirer.dsp.filter.decimate.IRealDecimationFilter;
 import io.github.dsheirer.dsp.filter.fir.real.IRealFilter;
+import io.github.dsheirer.dsp.filter.iir.DeemphasisFilter;
 import io.github.dsheirer.dsp.filter.resample.RealResampler;
 import io.github.dsheirer.dsp.fm.FmDemodulatorFactory;
 import io.github.dsheirer.dsp.fm.IDemodulator;
@@ -43,6 +48,15 @@ import io.github.dsheirer.module.decode.squelch.SquelchDecoderConfig;
 import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSCode;
 import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSDetector;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSCode;
+import io.github.dsheirer.module.decode.tonealert.StationAlertHeartbeat;
+import io.github.dsheirer.module.decode.tonealert.StationAlertLog;
+import io.github.dsheirer.module.decode.tonealert.StationAlertMessage;
+import io.github.dsheirer.module.decode.tonealert.StationAlertRecorder;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneOutMessage;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneTracker;
+import io.github.dsheirer.module.decode.tonealert.StationAlertTransmissionRecorder;
+import io.github.dsheirer.module.decode.tonealert.ToneAlertGate;
+import io.github.dsheirer.module.decode.tonealert.TwoToneDetector;
 import io.github.dsheirer.sample.Listener;
 import io.github.dsheirer.sample.complex.ComplexSamples;
 import io.github.dsheirer.sample.complex.IComplexSamplesListener;
@@ -54,6 +68,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * NBFM decoder with integrated noise squelch, channel-level squelch tone decoders.
@@ -86,6 +101,15 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
     private CTCSSDetector mCTCSSDetector = null;
     private DCSDecoder mDCSDetector = null;
     private boolean mMute = true;
+    private ToneAlertGate mToneAlertGate;
+    private StationAlertRecorder mStationAlertRecorder;
+    private StationAlertTransmissionRecorder mTransmissionRecorder;
+    private List<AbstractAudioFilter> mRecordingFilters;
+    private boolean mRecordingFiltersReset;
+    private double mInputSampleRate;
+    private double mStreamMilliseconds;
+    private boolean mToneAlertErrorLogged;
+    private boolean mRecorderErrorLogged;
 
     /**
      * Constructs an instance
@@ -93,6 +117,29 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
      * @param config to setup the NBFM decoder and noise squelch control.
      */
     public NBFMDecoder(DecodeConfigNBFM config)
+    {
+        this(config, "NBFM", StationAlertLog::getDefault);
+    }
+
+    /**
+     * Constructs an instance
+     *
+     * @param config to setup the NBFM decoder and noise squelch control.
+     * @param channelName for station alert page recordings
+     */
+    public NBFMDecoder(DecodeConfigNBFM config, String channelName)
+    {
+        this(config, channelName, StationAlertLog::getDefault);
+    }
+
+    /**
+     * Constructs an instance
+     *
+     * @param config to setup the NBFM decoder and noise squelch control.
+     * @param channelName for station alert page recordings
+     * @param stationAlertLog that saves station alert page recordings, only used when the station alert is enabled
+     */
+    public NBFMDecoder(DecodeConfigNBFM config, String channelName, Supplier<StationAlertLog> stationAlertLog)
     {
         super(config);
 
@@ -103,8 +150,10 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
 
          // Configure squelch code decoders
         configureSquelchDecoders(config);
+        configureToneAlert(config, channelName, stationAlertLog);
 
-        // Audio pipeline: NoiseSquelch -> Resampler -> CTCSS or DCS -> 1200 baud decoders -> HPF -> De-emphasis -> gain -> Output
+        // Audio pipeline: NoiseSquelch -> Resampler -> CTCSS or DCS or station alert -> 1200 baud decoders -> HPF ->
+        // De-emphasis -> gain -> Output
 
         mNoiseSquelch.setAudioListener(audio -> {
             // if squelch is closing (it hasn't propagated yet to mute the audio)
@@ -124,8 +173,14 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
             }
         });
 
-        //Notify the decoder state of call starts and ends
+        //Notify the decoder state of call starts and ends.  With station alert, every transmission is a call and the
+        //station alert gate only mutes its audio until a page.
         mNoiseSquelch.setSquelchStateListener(squelchState -> {
+            if(squelchState == SquelchState.SQUELCH && mToneAlertGate != null)
+            {
+                mToneAlertGate.carrierLost();
+            }
+
             if(squelchState == SquelchState.SQUELCH && !mSquelchDecoderEnabled)
             {
                 notifyCallEnd();
@@ -285,7 +340,169 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
     public void start() {}
 
     @Override
-    public void stop()  {}
+    public void stop()
+    {
+        if(mStationAlertRecorder != null)
+        {
+            try
+            {
+                mStationAlertRecorder.finish();
+
+                if(mTransmissionRecorder != null)
+                {
+                    mTransmissionRecorder.end();
+                }
+            }
+            catch(RuntimeException e)
+            {
+                logRecorderError(e);
+            }
+        }
+    }
+
+    /**
+     * Configures the two-tone station alert gate, which replaces CTCSS/DCS squelch filtering for the channel.
+     */
+    private void configureToneAlert(DecodeConfigNBFM config, String channelName,
+                                    Supplier<StationAlertLog> stationAlertLog)
+    {
+        if(!config.isToneAlertConfigured())
+        {
+            return;
+        }
+
+        if(mSquelchDecoderEnabled)
+        {
+            mLog.warn("Station alert is enabled - ignoring the channel CTCSS/DCS squelch filter");
+            mSquelchDecoderEnabled = false;
+            mCTCSSDetector = null;
+            mDCSDetector = null;
+        }
+
+        List<io.github.dsheirer.module.decode.tonealert.StationAlertToneSet> toneSets = config.getConfiguredToneSets();
+        mToneAlertGate = ToneAlertGate.create(toneSets, config.getToneAlertTolerance(), config.getToneAlertHoldSeconds(),
+            new ToneAlertGate.CallControl()
+            {
+                //The noise squelch starts and ends the calls; the gate only mutes the audio
+                @Override
+                public void callStart()
+                {
+                }
+
+                @Override
+                public void callContinuation()
+                {
+                }
+
+                @Override
+                public void callEnd()
+                {
+                }
+            }, () -> (long)mStreamMilliseconds);
+
+        String tones = toneSets.getFirst().getDescription();
+        mRecordingFilters = createAudioFilters(config);
+        String channel = channelName != null && !channelName.isBlank() ? channelName : "NBFM";
+        StationAlertLog log = stationAlertLog.get();
+        mStationAlertRecorder = new StationAlertRecorder(channel, tones, log,
+            System::currentTimeMillis, new StationAlertRecorder.Listener()
+            {
+                @Override
+                public void pageDetected(long time, String fileName, int pages)
+                {
+                    getMessageListener().receive(new StationAlertMessage(time, StationAlertMessage.State.DETECTED,
+                        mToneAlertGate.getDescription(), fileName, pages, 0));
+                }
+
+                @Override
+                public void pageSaved(StationAlertLog.Page page, String fileName)
+                {
+                    getMessageListener().receive(new StationAlertMessage(System.currentTimeMillis(),
+                        StationAlertMessage.State.SAVED, page.tones(), fileName, page.pages(), page.seconds()));
+                }
+            }, config.getToneAlertPreRollSeconds() * 1000);
+        mToneAlertGate.setPageListener(() -> mStationAlertRecorder.pageDetected(mToneAlertGate.getDescription()));
+
+        if(config.isToneAlertRecordTransmissions())
+        {
+            mTransmissionRecorder = new StationAlertTransmissionRecorder(channel, log, System::currentTimeMillis);
+        }
+
+        StationAlertToneTracker toneTracker = new StationAlertToneTracker(channel, toneSets,
+            config.getToneAlertTolerance(), System::currentTimeMillis,
+            () -> mTransmissionRecorder != null ? mTransmissionRecorder.getFileName() : "", log::saveTone);
+        toneTracker.setToneOutListener(toneOut -> getMessageListener().receive(new StationAlertToneOutMessage(toneOut)));
+        mToneAlertGate.setBlockListener(toneTracker);
+    }
+
+    /**
+     * Channel audio filters from the configuration: high-pass, de-emphasis, automatic level control and noise
+     * reduction.  The filters keep state, so each user needs its own list.
+     */
+    public static List<AbstractAudioFilter> createAudioFilters(DecodeConfigNBFM config)
+    {
+        List<AbstractAudioFilter> filters = new ArrayList<>();
+
+        if(config.isAudioFilter())
+        {
+            filters.add(new HighPassAudioFilter());
+        }
+
+        if(config.getDeemphasis() != null && config.getDeemphasis() != DeemphasisMode.NONE)
+        {
+            filters.add(new DeemphasisFilter(8000, (float)config.getDeemphasis().getCutoff(), 1.0f));
+        }
+
+        if(config.isAudioALC())
+        {
+            filters.add(new AudioGainFilter(1, 10, 0.90f));
+        }
+
+        //Last: its noise profile is set for audio at the ALC level
+        if(config.isAudioNoiseReduction())
+        {
+            filters.add(new NoiseReductionAudioFilter());
+        }
+
+        return filters;
+    }
+
+    /**
+     * Gives the page and transmission recorders the channel audio, filtered like the audio that plays.
+     */
+    private void record(float[] resampled)
+    {
+        try
+        {
+            mRecordingFiltersReset = false;
+            float[] audio = Arrays.copyOf(resampled, resampled.length);
+
+            for(AbstractAudioFilter filter : mRecordingFilters)
+            {
+                audio = filter.filter(audio);
+            }
+
+            mStationAlertRecorder.audio(audio, (long)mStreamMilliseconds);
+
+            if(mTransmissionRecorder != null)
+            {
+                mTransmissionRecorder.audio(audio);
+            }
+        }
+        catch(RuntimeException e)
+        {
+            logRecorderError(e);
+        }
+    }
+
+    private void logRecorderError(RuntimeException e)
+    {
+        if(!mRecorderErrorLogged)
+        {
+            mRecorderErrorLogged = true;
+            mLog.error("Station alert - page recording error", e);
+        }
+    }
 
     /**
      * Broadcasts the demodulated, resampled to 8 kHz audio samples to the registered listener.
@@ -341,6 +558,8 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
                     "before it can process complex sample buffers");
         }
 
+        mStreamMilliseconds += samples.i().length * 1000.0 / mInputSampleRate;
+
         float[] decimatedI = mIDecimationFilter.decimateReal(samples.i());
         float[] decimatedQ = mQDecimationFilter.decimateReal(samples.q());
 
@@ -362,6 +581,38 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
         if(mNoiseSquelch.isSquelched())
         {
             notifyIdle();
+        }
+
+        if(mToneAlertGate != null)
+        {
+            StationAlertHeartbeat.samplesProcessed();
+
+            try
+            {
+                mStationAlertRecorder.update(mToneAlertGate.isHeldOpen());
+
+                if(mNoiseSquelch.isSquelched())
+                {
+                    if(mTransmissionRecorder != null)
+                    {
+                        mTransmissionRecorder.end();
+                    }
+
+                    if(!mRecordingFiltersReset)
+                    {
+                        mRecordingFiltersReset = true;
+
+                        for(AbstractAudioFilter filter : mRecordingFilters)
+                        {
+                            filter.reset();
+                        }
+                    }
+                }
+            }
+            catch(RuntimeException e)
+            {
+                logRecorderError(e);
+            }
         }
     }
 
@@ -465,6 +716,7 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
     private void setSampleRate(double sampleRate, boolean channelFiltered)
     {
         mBasebandFilterSkipped = false;
+        mInputSampleRate = sampleRate;
         int decimationRate = 0;
         double decimatedSampleRate = sampleRate;
 
@@ -514,6 +766,51 @@ public class NBFMDecoder extends SquelchControlDecoder implements ISourceEventLi
      */
     private void processResampledAudio(float [] resampled)
     {
+        if(mToneAlertGate != null)
+        {
+            record(resampled);
+
+            try
+            {
+                if(mNoiseSquelch.isSquelched())
+                {
+                    boolean callActive = mToneAlertGate.isCallActive();
+                    mToneAlertGate.carrierLost();
+
+                    if(callActive)
+                    {
+                        broadcast(resampled);
+                    }
+                }
+                else
+                {
+                    float[] audio = mToneAlertGate.process(resampled);
+
+                    if(audio != null)
+                    {
+                        broadcast(audio);
+                    }
+                }
+            }
+            catch(RuntimeException e)
+            {
+                //Fail open so that a station alert error can't silence the channel
+                if(!mToneAlertErrorLogged)
+                {
+                    mToneAlertErrorLogged = true;
+                    mLog.error("Station alert error - playing all channel audio", e);
+                }
+
+                if(!mNoiseSquelch.isSquelched())
+                {
+                    notifyCallContinuation();
+                    broadcast(resampled);
+                }
+            }
+
+            return;
+        }
+
         if(!mNoiseSquelch.isSquelched())
         {
             if(mCTCSSDetector != null)

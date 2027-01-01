@@ -35,6 +35,7 @@ import io.github.dsheirer.health.HealthRegistry;
 import io.github.dsheirer.icon.IconModel;
 import io.github.dsheirer.log.ApplicationLog;
 import io.github.dsheirer.map.MapService;
+import io.github.dsheirer.module.decode.tonealert.StationAlertHeartbeat;
 import io.github.dsheirer.module.log.EventLogManager;
 import io.github.dsheirer.monitor.DiagnosticMonitor;
 import io.github.dsheirer.call.CallManager;
@@ -122,6 +123,7 @@ public class SDRTrunk implements Listener<TunerEvent>
 
         mApplicationLog = new ApplicationLog(mSettings);
         mApplicationLog.start();
+        StationAlertHeartbeat.start(!GraphicsEnvironment.isHeadless());
 
         Map<String,List<String>> duplicateLibraries = DuplicateLibraryDetector.findDuplicates();
 

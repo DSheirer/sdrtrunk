@@ -57,6 +57,14 @@ public abstract class AnalogDecoderState extends DecoderState implements ISource
     protected abstract Identifier getTalkgroupIdentifier();
 
     /**
+     * Channel frequency for decode events, or null until the source reports it.
+     */
+    protected IBandChannelDescriptor getChannelDescriptor()
+    {
+        return mChannelDescriptor;
+    }
+
+    /**
      * Protocol for the call events of this channel.  An analog traffic channel of a trunked system overrides this
      * with the protocol of the system.
      */

@@ -37,7 +37,9 @@ import io.github.dsheirer.filter.IFilter;
 import io.github.dsheirer.filter.SyncLossMessageFilter;
 import io.github.dsheirer.identifier.patch.PatchGroupManager;
 import io.github.dsheirer.message.IMessage;
+import io.github.dsheirer.message.IMessageProvider;
 import io.github.dsheirer.message.MessageDirection;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.module.Module;
 import io.github.dsheirer.module.decode.am.AMDecoder;
 import io.github.dsheirer.module.decode.am.AMDecoderState;
@@ -160,6 +162,9 @@ import io.github.dsheirer.module.decode.p25.hvd.DecodeConfigP25HVD;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDecoder;
 import io.github.dsheirer.module.decode.p25.hvd.HvdDecoderState;
 import io.github.dsheirer.module.decode.p25.hvd.HvdMessageFilter;
+import io.github.dsheirer.module.decode.p25.audio.P25StationAlertAudio;
+import io.github.dsheirer.module.decode.p25.audio.P25StationAlertHold;
+import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25;
 import io.github.dsheirer.module.decode.p25.phase1.DecodeConfigP25Phase1;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderC4FM;
 import io.github.dsheirer.module.decode.p25.phase1.P25P1DecoderLSM;
@@ -650,6 +655,10 @@ public class DecoderFactory
             P25P2AudioModule audioModule2 = new P25P2AudioModule(settings, P25P2Message.TIMESLOT_2, aliasList);
             configureJMBEAudioModule(audioModule1, configP25P2);
             configureJMBEAudioModule(audioModule2, configP25P2);
+            configureP25StationAlert(audioModule1, channel, configP25P2, Protocol.APCO25_PHASE2,
+                P25P2Message.TIMESLOT_1);
+            configureP25StationAlert(audioModule2, channel, configP25P2, Protocol.APCO25_PHASE2,
+                P25P2Message.TIMESLOT_2);
             modules.add(audioModule1);
             modules.add(audioModule2);
         }
@@ -709,6 +718,7 @@ public class DecoderFactory
             P25P1AudioModule audioModule = new P25P1AudioModule(settings, aliasList);
             configureJMBEAudioModule(audioModule, configP25P1);
             audioModule.setNacFilter(configP25P1.getNacFilter());
+            configureP25StationAlert(audioModule, channel, configP25P1, Protocol.APCO25, 0);
             modules.add(audioModule);
 
             //Add a channel rotation monitor when we have multiple control channel frequencies specified
@@ -914,25 +924,10 @@ public class DecoderFactory
 
         DecodeConfigNBFM decodeConfigNBFM = (DecodeConfigNBFM)decodeConfig;
         NBFMDecoderState decoderState = new NBFMDecoderState(channel.getName(), decodeConfigNBFM);
-        NBFMDecoder decoder = new NBFMDecoder(decodeConfigNBFM);
+        NBFMDecoder decoder = new NBFMDecoder(decodeConfigNBFM, channel.getName());
         modules.add(decoder);
         modules.add(decoderState);
-        List<AbstractAudioFilter> filterList = new ArrayList<>();
-        if(decodeConfigNBFM.isAudioFilter())
-        {
-            filterList.add(new HighPassAudioFilter());
-        }
-        if(decodeConfigNBFM.getDeemphasis() != null && decodeConfigNBFM.getDeemphasis() != DeemphasisMode.NONE)
-        {
-            float cutoff = (float) decodeConfigNBFM.getDeemphasis().getCutoff();
-            filterList.add(new DeemphasisFilter(8000, cutoff, 1.0f));
-        }
-        if(decodeConfigNBFM.isAudioALC())
-        {
-            filterList.add(new AudioGainFilter(1, 10, 0.90f));
-        }
-
-        modules.add(new AudioModule(aliasList, 0, 60000, filterList));
+        modules.add(new AudioModule(aliasList, 0, 60000, NBFMDecoder.createAudioFilters(decodeConfigNBFM)));
     }
 
     /**
@@ -1493,8 +1488,33 @@ public class DecoderFactory
                     copyNBFM.setSquelchNoiseCloseThreshold(origNBFM.getSquelchNoiseCloseThreshold());
                     copyNBFM.setTalkgroup(origNBFM.getTalkgroup());
                     copyNBFM.setAudioALC(origNBFM.isAudioALC());
+                    copyNBFM.setAudioNoiseReduction(origNBFM.isAudioNoiseReduction());
                     copyNBFM.setDeemphasis(origNBFM.getDeemphasis());
                     copyNBFM.setCtcssFineResolution(origNBFM.isCtcssFineResolution());
+                    copyNBFM.setToneAlertEnabled(origNBFM.isToneAlertEnabled());
+                    copyNBFM.setToneAlertToneA(origNBFM.getToneAlertToneA());
+                    copyNBFM.setToneAlertToneB(origNBFM.getToneAlertToneB());
+                    copyNBFM.setToneAlertTolerance(origNBFM.getToneAlertTolerance());
+                    copyNBFM.setToneAlertHoldSeconds(origNBFM.getToneAlertHoldSeconds());
+                    copyNBFM.setToneAlertMinimumAMilliseconds(origNBFM.getToneAlertMinimumAMilliseconds());
+                    copyNBFM.setToneAlertMinimumBMilliseconds(origNBFM.getToneAlertMinimumBMilliseconds());
+                    copyNBFM.setToneAlertPreRollSeconds(origNBFM.getToneAlertPreRollSeconds());
+                    copyNBFM.setToneAlertRecordTransmissions(origNBFM.isToneAlertRecordTransmissions());
+                    List<io.github.dsheirer.module.decode.tonealert.StationAlertToneSet> copyToneSets = new ArrayList<>();
+
+                    if(origNBFM.getToneAlertToneSets() != null)
+                    {
+                        for(io.github.dsheirer.module.decode.tonealert.StationAlertToneSet toneSet :
+                            origNBFM.getToneAlertToneSets())
+                        {
+                            if(toneSet != null)
+                            {
+                                copyToneSets.add(toneSet.copy());
+                            }
+                        }
+                    }
+
+                    copyNBFM.setToneAlertToneSets(copyToneSets);
 
                     List<SquelchDecoderConfig> copySquelchDecoders = new ArrayList<>();
 
@@ -1567,6 +1587,7 @@ public class DecoderFactory
                     copyP25P1.setTrafficChannelPoolSize(originalP25P1.getTrafficChannelPoolSize());
                     copyP25P1.setNacFilter(copyOf(originalP25P1.getNacFilter()));
                     transferJMBESettings(originalP25P1, copyP25P1);
+                    originalP25P1.copyStationAlertTo(copyP25P1);
                     return copyP25P1;
                 case P25_PHASE2:
                     DecodeConfigP25Phase2 originalP25P2 = (DecodeConfigP25Phase2)config;
@@ -1575,6 +1596,7 @@ public class DecoderFactory
                     copyP25P2.setIgnoreEncryptedCalls(originalP25P2.getIgnoreEncryptedCalls());
                     copyP25P2.setTrafficChannelPoolSize(originalP25P2.getTrafficChannelPoolSize());
                     transferJMBESettings(originalP25P2, copyP25P2);
+                    originalP25P2.copyStationAlertTo(copyP25P2);
 
                     if(originalP25P2.getScrambleParameters() != null)
                     {
@@ -1628,5 +1650,39 @@ public class DecoderFactory
         to.setComfortNoiseGain(from.getComfortNoiseGain());
         to.setToneGain(from.getToneGain());
         to.setLegacyToneLevels(from.isLegacyToneLevels());
+    }
+
+    /**
+     * Attaches station alert detection to a P25 audio module when the channel has a configured page.
+     */
+    private static void configureP25StationAlert(P25P1AudioModule audioModule, Channel channel, DecodeConfigP25 config,
+                                                 Protocol protocol, int timeslot)
+    {
+        audioModule.setStationAlert(createP25StationAlert(audioModule, channel, config, protocol, timeslot));
+    }
+
+    private static void configureP25StationAlert(P25P2AudioModule audioModule, Channel channel, DecodeConfigP25 config,
+                                                 Protocol protocol, int timeslot)
+    {
+        audioModule.setStationAlert(createP25StationAlert(audioModule, channel, config, protocol, timeslot));
+    }
+
+    private static P25StationAlertAudio createP25StationAlert(IMessageProvider audioModule, Channel channel,
+                                                              DecodeConfigP25 config, Protocol protocol, int timeslot)
+    {
+        String channelName = channel.getParentChannel() != null ? channel.getParentChannel().getName() :
+            channel.getName();
+        return P25StationAlertAudio.create(config, channelName, protocol, timeslot,
+            P25StationAlertHold.forChannel(channel), message -> {
+                //The processing chain sets the message listener when the channel starts
+                if(audioModule instanceof P25P1AudioModule p1)
+                {
+                    p1.receiveStationAlert(message);
+                }
+                else if(audioModule instanceof P25P2AudioModule p2)
+                {
+                    p2.receiveStationAlert(message);
+                }
+            });
     }
 }

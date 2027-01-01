@@ -84,6 +84,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
     private ToggleSwitch mLegacyToneLevelsButton;
     private Slider mJmbeNoiseGainSlider;
     private AccessCodeFilterEditor mNacFilterEditor;
+    private StationAlertPane mStationAlertPane;
 
     /**
      * Constructs an instance
@@ -97,6 +98,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         super(playlistManager, tunerManager, settings, filterProcessor);
         getTitledPanesBox().getChildren().add(getSourcePane());
         getTitledPanesBox().getChildren().add(getDecoderPane());
+        getTitledPanesBox().getChildren().add(getStationAlertPane());
         getTitledPanesBox().getChildren().add(getEventLogPane());
         getTitledPanesBox().getChildren().add(getRecordPane());
     }
@@ -189,6 +191,16 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         }
 
         return mDecoderPane;
+    }
+
+    private StationAlertPane getStationAlertPane()
+    {
+        if(mStationAlertPane == null)
+        {
+            mStationAlertPane = new StationAlertPane(() -> modifiedProperty().set(true));
+        }
+
+        return mStationAlertPane;
     }
 
     private TitledPane getEventLogPane()
@@ -469,6 +481,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
             getJmbeNoiseGainSlider().setValue(decodeConfig.getComfortNoiseGain());
             getJmbeToneGainSlider().setValue(decodeConfig.getToneGain());
             getLegacyToneLevelsButton().setSelected(decodeConfig.isLegacyToneLevels());
+            getStationAlertPane().load(decodeConfig);
 
         }
         else
@@ -485,6 +498,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
             getJmbeNoiseGainSlider().setValue(0);
             getJmbeToneGainSlider().setValue(0);
             getLegacyToneLevelsButton().setSelected(false);
+            getStationAlertPane().load(null);
         }
     }
 
@@ -511,6 +525,7 @@ public class P25P1ConfigurationEditor extends ChannelConfigurationEditor
         config.setToneGain((float)getJmbeToneGainSlider().getValue());
         config.setLegacyToneLevels(getLegacyToneLevelsButton().isSelected());
         config.setNacFilter(getNacFilterEditor().getFilter());
+        getStationAlertPane().save(config);
         getItem().setDecodeConfiguration(config);
     }
 

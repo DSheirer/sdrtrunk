@@ -14,4 +14,11 @@ public abstract class AbstractAudioFilter
      * @return float[] filtered buffer of 8 KHz audio samples
      */
     public abstract float[] filter(float[] audio);
+
+    /**
+     * Clears the filter state when the audio stops, such as when the squelch closes.
+     */
+    public void reset()
+    {
+    }
 }

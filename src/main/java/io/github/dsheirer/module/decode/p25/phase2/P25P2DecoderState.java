@@ -46,6 +46,9 @@ import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.log.LoggingSuppressor;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
+import io.github.dsheirer.module.decode.tonealert.StationAlertEvents;
+import io.github.dsheirer.module.decode.tonealert.StationAlertMessage;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneOutMessage;
 import io.github.dsheirer.module.decode.event.DecodeEvent;
 import io.github.dsheirer.module.decode.event.DecodeEventType;
 import io.github.dsheirer.module.decode.event.PlottableDecodeEvent;
@@ -166,6 +169,8 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
     private State mReportedState;
     //Color code from a network status broadcast on either timeslot of this channel, or 0 until one is received
     private int mColorCode = 0;
+    private final StationAlertEvents mStationAlertEvents = new StationAlertEvents(Protocol.APCO25_PHASE2);
+    private boolean mToneAlertConfigured;
 
     /**
      * Constructs an APCO-25 decoder state instance for a traffic or control channel.
@@ -182,6 +187,8 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
         mChannel = channel;
         mTrafficChannelManager = trafficChannelManager;
         mPatchGroupManager = patchGroupManager;
+        mToneAlertConfigured = channel.getDecodeConfiguration() instanceof DecodeConfigP25Phase2 config &&
+            config.isToneAlertConfigured();
     }
 
     /**
@@ -288,7 +295,17 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
 
         if(message.isValid() && message.getTimeslot() == getTimeslot())
         {
-            if(message instanceof MacMessage macMessage)
+            if(message instanceof StationAlertMessage stationAlertMessage)
+            {
+                mStationAlertEvents.process(stationAlertMessage, getCurrentChannel(), getIdentifierCollection(),
+                    this::broadcast);
+            }
+            else if(message instanceof StationAlertToneOutMessage toneOutMessage)
+            {
+                mStationAlertEvents.process(toneOutMessage, getCurrentChannel(), getIdentifierCollection(),
+                    this::broadcast);
+            }
+            else if(message instanceof MacMessage macMessage)
             {
                 processMacMessage(macMessage);
             }
@@ -2042,6 +2059,12 @@ public class P25P2DecoderState extends TimeslotDecoderState implements Identifie
         mNetworkConfigurationMonitor.addActivitySummary(summary);
         mPatchGroupManager.addPatchGroupSummary(summary);
         mTrafficChannelManager.getTalkerAliasManager().addAliasSummary(summary);
+
+        if(mToneAlertConfigured)
+        {
+            mStationAlertEvents.addSummary(summary);
+        }
+
         return summary.toString();
     }
 

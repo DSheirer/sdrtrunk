@@ -25,6 +25,9 @@ import io.github.dsheirer.dsp.squelch.NoiseSquelch;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.analog.DecodeConfigAnalog;
 import io.github.dsheirer.module.decode.squelch.SquelchDecoderConfig;
+import io.github.dsheirer.module.decode.tonealert.StationAlertRecorder;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneSet;
+import io.github.dsheirer.module.decode.tonealert.TwoToneDetector;
 import io.github.dsheirer.source.tuner.channel.ChannelSpecification;
 
 import java.util.ArrayList;
@@ -39,6 +42,7 @@ public class DecodeConfigNBFM extends DecodeConfigAnalog
 {
     private boolean mAudioFilter = true;
     private boolean mAudioALC = false;
+    private boolean mAudioNoiseReduction = false;
     private boolean mCtcssFineResolution = false;
     private float mSquelchNoiseOpenThreshold = NoiseSquelch.DEFAULT_NOISE_OPEN_THRESHOLD;
     private float mSquelchNoiseCloseThreshold = NoiseSquelch.DEFAULT_NOISE_CLOSE_THRESHOLD;
@@ -50,6 +54,19 @@ public class DecodeConfigNBFM extends DecodeConfigAnalog
 
      // FM de-emphasis
     private DeemphasisMode mDeemphasis = DeemphasisMode.NONE;
+
+    // Station alert (two-tone page).  Defaults match the Lane Station pager.
+    public static final int DEFAULT_TONE_ALERT_HOLD_SECONDS = 30;
+    private boolean mToneAlertEnabled = false;
+    private double mToneAlertToneA = 0;
+    private double mToneAlertToneB = 0;
+    private double mToneAlertTolerance = TwoToneDetector.DEFAULT_TOLERANCE_PERCENT;
+    private int mToneAlertHoldSeconds = DEFAULT_TONE_ALERT_HOLD_SECONDS;
+    private int mToneAlertMinimumAMilliseconds = TwoToneDetector.DEFAULT_MINIMUM_A_MILLISECONDS;
+    private int mToneAlertMinimumBMilliseconds = TwoToneDetector.DEFAULT_MINIMUM_B_MILLISECONDS;
+    private int mToneAlertPreRollSeconds = StationAlertRecorder.PRE_ROLL_MILLISECONDS / 1000;
+    private boolean mToneAlertRecordTransmissions = true;
+    private List<StationAlertToneSet> mToneAlertToneSets = new ArrayList<>();
 
 
     /**
@@ -130,6 +147,21 @@ public class DecodeConfigNBFM extends DecodeConfigAnalog
     public void setAudioALC(boolean audioALC)
     {
         mAudioALC = audioALC;
+    }
+
+    /**
+     * Indicates if hiss noise reduction is applied to the audio that plays and is recorded.
+     * @return enable status, defaults to false
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "audioNoiseReduction")
+    public boolean isAudioNoiseReduction()
+    {
+        return mAudioNoiseReduction;
+    }
+
+    public void setAudioNoiseReduction(boolean audioNoiseReduction)
+    {
+        mAudioNoiseReduction = audioNoiseReduction;
     }
 
     /**
@@ -304,5 +336,188 @@ public class DecodeConfigNBFM extends DecodeConfigAnalog
     public void setDeemphasis(DeemphasisMode deemphasis)
     {
         mDeemphasis = deemphasis != null ? deemphasis : DeemphasisMode.NONE;
+    }
+
+    /**
+     * Indicates if the channel audio is gated by a two-tone station alert page.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertEnabled")
+    public boolean isToneAlertEnabled()
+    {
+        return mToneAlertEnabled;
+    }
+
+    public void setToneAlertEnabled(boolean enabled)
+    {
+        mToneAlertEnabled = enabled;
+    }
+
+    /**
+     * Station alert page tone A frequency in hertz.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertToneA")
+    public double getToneAlertToneA()
+    {
+        return mToneAlertToneA;
+    }
+
+    public void setToneAlertToneA(double frequency)
+    {
+        mToneAlertToneA = frequency;
+    }
+
+    /**
+     * Station alert page tone B frequency in hertz.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertToneB")
+    public double getToneAlertToneB()
+    {
+        return mToneAlertToneB;
+    }
+
+    public void setToneAlertToneB(double frequency)
+    {
+        mToneAlertToneB = frequency;
+    }
+
+    /**
+     * Station alert tone frequency tolerance in percent.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertTolerance")
+    public double getToneAlertTolerance()
+    {
+        return mToneAlertTolerance;
+    }
+
+    public void setToneAlertTolerance(double tolerancePercent)
+    {
+        mToneAlertTolerance = tolerancePercent > 0 ? tolerancePercent : TwoToneDetector.DEFAULT_TOLERANCE_PERCENT;
+    }
+
+    /**
+     * Seconds that the audio stays open after the page tones end.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertHoldSeconds")
+    public int getToneAlertHoldSeconds()
+    {
+        return mToneAlertHoldSeconds;
+    }
+
+    public void setToneAlertHoldSeconds(int seconds)
+    {
+        mToneAlertHoldSeconds = seconds > 0 ? seconds : DEFAULT_TONE_ALERT_HOLD_SECONDS;
+    }
+
+    /**
+     * Minimum duration of tone A, in milliseconds.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertMinimumAMilliseconds")
+    public int getToneAlertMinimumAMilliseconds()
+    {
+        return mToneAlertMinimumAMilliseconds;
+    }
+
+    public void setToneAlertMinimumAMilliseconds(int milliseconds)
+    {
+        mToneAlertMinimumAMilliseconds = milliseconds > 0 ? milliseconds :
+            TwoToneDetector.DEFAULT_MINIMUM_A_MILLISECONDS;
+    }
+
+    /**
+     * Minimum duration of tone B, in milliseconds.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertMinimumBMilliseconds")
+    public int getToneAlertMinimumBMilliseconds()
+    {
+        return mToneAlertMinimumBMilliseconds;
+    }
+
+    public void setToneAlertMinimumBMilliseconds(int milliseconds)
+    {
+        mToneAlertMinimumBMilliseconds = milliseconds > 0 ? milliseconds :
+            TwoToneDetector.DEFAULT_MINIMUM_B_MILLISECONDS;
+    }
+
+    /**
+     * Seconds of audio kept from before the page is detected, so the recording includes the tones.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertPreRollSeconds")
+    public int getToneAlertPreRollSeconds()
+    {
+        return mToneAlertPreRollSeconds;
+    }
+
+    public void setToneAlertPreRollSeconds(int seconds)
+    {
+        mToneAlertPreRollSeconds = seconds > 0 ? seconds : StationAlertRecorder.PRE_ROLL_MILLISECONDS / 1000;
+    }
+
+    /**
+     * Indicates if every transmission on the channel is saved, so a missed page can be checked.
+     */
+    @JacksonXmlProperty(isAttribute = true, localName = "toneAlertRecordTransmissions")
+    public boolean isToneAlertRecordTransmissions()
+    {
+        return mToneAlertRecordTransmissions;
+    }
+
+    public void setToneAlertRecordTransmissions(boolean record)
+    {
+        mToneAlertRecordTransmissions = record;
+    }
+
+    /**
+     * Station alert tone sets.  An empty list uses the single tone A and tone B fields.
+     */
+    @JacksonXmlElementWrapper(localName = "toneAlertToneSets")
+    @JacksonXmlProperty(localName = "toneAlertToneSet")
+    public List<StationAlertToneSet> getToneAlertToneSets()
+    {
+        return mToneAlertToneSets;
+    }
+
+    public void setToneAlertToneSets(List<StationAlertToneSet> toneSets)
+    {
+        mToneAlertToneSets = toneSets != null ? toneSets : new ArrayList<>();
+    }
+
+    /**
+     * Tone sets the detector should use.  A playlist with only the older tone A and tone B fields becomes one
+     * two-tone set.
+     */
+    @JsonIgnore
+    public List<StationAlertToneSet> getConfiguredToneSets()
+    {
+        List<StationAlertToneSet> configured = new ArrayList<>();
+
+        for(StationAlertToneSet toneSet: mToneAlertToneSets)
+        {
+            if(toneSet != null && toneSet.isConfigured())
+            {
+                configured.add(toneSet);
+            }
+        }
+
+        if(configured.isEmpty() && mToneAlertToneA > 250 && mToneAlertToneA < 4000 && mToneAlertToneB > 250 &&
+            mToneAlertToneB < 4000)
+        {
+            StationAlertToneSet legacy = new StationAlertToneSet();
+            legacy.setToneA(mToneAlertToneA);
+            legacy.setToneB(mToneAlertToneB);
+            legacy.setMinimumAMilliseconds(mToneAlertMinimumAMilliseconds);
+            legacy.setMinimumBMilliseconds(mToneAlertMinimumBMilliseconds);
+            configured.add(legacy);
+        }
+
+        return configured;
+    }
+
+    /**
+     * Indicates if the station alert is enabled with at least one usable tone set.
+     */
+    @JsonIgnore
+    public boolean isToneAlertConfigured()
+    {
+        return mToneAlertEnabled && !getConfiguredToneSets().isEmpty();
     }
 }

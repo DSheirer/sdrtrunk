@@ -48,6 +48,7 @@ import io.github.dsheirer.gui.playlist.ViewPlaylistRequest;
 import io.github.dsheirer.gui.playlist.radioreference.RadioReferencePlaylistActions;
 import io.github.dsheirer.gui.settings.ViewSettingsEditorRequest;
 import io.github.dsheirer.jmbe.JmbeUpdateMonitor;
+import io.github.dsheirer.module.decode.tonealert.StationAlertMode;
 import io.github.dsheirer.gui.spectrum.MainSpectralDisplay;
 import io.github.dsheirer.gui.theme.ThemeManager;
 import io.github.dsheirer.gui.viewer.ViewRecordingViewerRequest;
@@ -175,6 +176,7 @@ public class MainWindow
     private final CheckMenuItem mNowPlayingDetailsMenuItem = new CheckMenuItem("Now Playing Channel Details");
     private final CheckMenuItem mAutoHideMenuItem = new CheckMenuItem("Auto-hide Menu Bar");
     private final CheckMenuItem mCompactMenuItem = new CheckMenuItem("Compact View");
+    private final CheckMenuItem mStationAlertMenuItem = new CheckMenuItem("Station Alert Audio Open (Monitor)");
     private final VBox mTop = new VBox();
     private ToolBar mToolBar;
     private MenuBar mMenuBar;
@@ -278,6 +280,7 @@ public class MainWindow
         mStatusBarMenuItem.setSelected(Setting.MAIN_WINDOW_STATUS_BAR_VISIBLE.getBoolean(true));
         mToolbarMenuItem.setSelected(Setting.MAIN_WINDOW_TOOLBAR_VISIBLE.getBoolean(true));
         mCompactMenuItem.setSelected(Setting.MAIN_WINDOW_COMPACT_VIEW.getBoolean(false));
+        mStationAlertMenuItem.setSelected(StationAlertMode.isOpen());
         installViewToggles();
         updateToolBar();
         updateLayout();
@@ -809,7 +812,7 @@ public class MainWindow
         mCompactMenuItem.setAccelerator(COMPACT_VIEW_SHORTCUT);
         Menu view = new Menu("View", null, mCompactMenuItem, new SeparatorMenuItem(), mToolbarMenuItem,
             mSpectralMenuItem, mNowPlayingDetailsMenuItem, mStatusBarMenuItem,
-            new SeparatorMenuItem(), spectrumTuner);
+            new SeparatorMenuItem(), spectrumTuner, new SeparatorMenuItem(), mStationAlertMenuItem);
 
         if(isAutoHideSupported())
         {
@@ -885,10 +888,18 @@ public class MainWindow
         updateCompactButton(compact);
         spectrum.disableProperty().bind(mCompactMenuItem.selectedProperty());
 
-        mToolbarButtons.addAll(List.of(playlistEditor, settings, spectrum, capture, recordings, compact));
+        ToggleButton stationAlert = toolbarToggle(FontAwesome.BELL, "Alert: Closed", "Station alert audio: " +
+            "open plays all channel audio, closed plays audio only after a two-tone page", null,
+            mStationAlertMenuItem);
+        stationAlert.getStyleClass().add("main-toolbar-station-alert");
+        stationAlert.selectedProperty().addListener((observable, oldValue, open) ->
+            updateStationAlertButton(stationAlert));
+        updateStationAlertButton(stationAlert);
+
+        mToolbarButtons.addAll(List.of(playlistEditor, settings, spectrum, capture, recordings, compact, stationAlert));
 
         ToolBar toolBar = new ToolBar(playlistEditor, settings, new Separator(), spectrum,
-            new Separator(), capture, recordings, new Separator(), compact);
+            new Separator(), capture, recordings, new Separator(), compact, new Separator(), stationAlert);
         toolBar.getStyleClass().add("main-toolbar");
 
         CheckMenuItem labels = new CheckMenuItem("Show Labels");
@@ -926,6 +937,16 @@ public class MainWindow
             "Compact view: toolbar and audio only";
         button.setTooltip(new Tooltip(description + " (" + COMPACT_VIEW_SHORTCUT.getDisplayText() + ")"));
         button.setAccessibleText(description);
+    }
+
+    /**
+     * Shows the station alert button as open (monitor) or closed (alert only).
+     */
+    private static void updateStationAlertButton(ToggleButton button)
+    {
+        boolean open = button.isSelected();
+        button.setText(open ? "Alert: Open" : "Alert: Closed");
+        button.setGraphic(toolbarIcon(open ? FontAwesome.VOLUME_UP : FontAwesome.BELL));
     }
 
     /**
@@ -982,6 +1003,8 @@ public class MainWindow
      */
     private void installViewToggles()
     {
+        mStationAlertMenuItem.selectedProperty().addListener((observable, oldValue, open) ->
+            StationAlertMode.setOpen(open));
         mToolbarMenuItem.selectedProperty().addListener((observable, oldValue, selected) -> {
             Setting.MAIN_WINDOW_TOOLBAR_VISIBLE.putBoolean(selected);
             updateToolBar();

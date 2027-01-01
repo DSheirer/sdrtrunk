@@ -264,6 +264,11 @@ test {
     else {
         jvmArgs = jvmArgsLinux
     }
+
+    //Station alert tests use the built-in alert sound, not a sound file in the user's SDRTrunk folder
+    systemProperty 'sdrtrunk.station.alert.sound', 'no-station-alert-sound-file'
+    //and save page recordings in the build folder, not the user's SDRTrunk folder
+    systemProperty 'sdrtrunk.station.alert.recordings', layout.buildDirectory.dir('station-alert-test-pages').get().asFile.path
 }
 
 jar {

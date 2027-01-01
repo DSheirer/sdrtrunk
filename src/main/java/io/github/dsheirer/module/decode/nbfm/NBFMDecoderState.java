@@ -23,11 +23,19 @@ import io.github.dsheirer.module.decode.event.ActivitySummary;
 import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierClass;
+import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.identifier.string.SimpleStringIdentifier;
 import io.github.dsheirer.message.IMessage;
 import io.github.dsheirer.module.decode.DecoderType;
 import io.github.dsheirer.module.decode.analog.AnalogDecoderState;
+import io.github.dsheirer.module.decode.event.DecodeEvent;
+import io.github.dsheirer.module.decode.event.DecodeEventType;
+import io.github.dsheirer.module.decode.tonealert.StationAlertLog;
+import io.github.dsheirer.module.decode.tonealert.StationAlertMessage;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneOutMessage;
+import io.github.dsheirer.module.decode.tonealert.StationAlertToneTracker;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.module.decode.squelch.ctcss.CTCSSMessage;
 import io.github.dsheirer.module.decode.squelch.dcs.DCSMessage;
 import io.github.dsheirer.module.decode.squelch.SquelchDecoderConfig;
@@ -58,6 +66,16 @@ public class NBFMDecoderState extends AnalogDecoderState
     // Per-tone detection counts: key = display string, value = [acceptCount, rejectCount]
     private final Map<String, int[]> mToneCounts = new LinkedHashMap<>();
 
+    // Station alert page shown in the Events tab while it records
+    private final boolean mToneAlertConfigured;
+    private DecodeEvent mPageEvent;
+    private String mPageEventFileName;
+    private volatile int mStationAlertPageCount;
+    private DecodeEvent mToneOutEvent;
+    private StationAlertToneTracker.ToneOut mToneOut;
+    private int mToneOutCount;
+    private volatile int mStationAlertToneOutCount;
+
     /**
      * Constructs an instance
      * @param channelName to use for this channel
@@ -69,6 +87,7 @@ public class NBFMDecoderState extends AnalogDecoderState
         mChannelNameIdentifier = new SimpleStringIdentifier(mChannelName, IdentifierClass.CONFIGURATION, Form.CHANNEL_NAME, Role.ANY);
         mTalkgroupIdentifier = new NBFMTalkgroup(decodeConfig.getTalkgroup());
 
+        mToneAlertConfigured = decodeConfig.isToneAlertConfigured();
         mSquelchDecoderEnabled = decodeConfig.isSquelchDecoderEnabled();
         if(mSquelchDecoderEnabled && decodeConfig.getSquelchDecoders() != null)
         {
@@ -180,6 +199,16 @@ public class NBFMDecoderState extends AnalogDecoderState
     public String getActivitySummary()
     {
         ActivitySummary summary = new ActivitySummary("NBFM");
+
+        if(mToneAlertConfigured)
+        {
+            StationAlertLog log = StationAlertLog.getDefault();
+            summary.section("Station Alert");
+            summary.field("Pages", mStationAlertPageCount);
+            summary.field("Other tone outs", mStationAlertToneOutCount);
+            summary.field("Recordings", log.getDirectory() + " (" + log.getRetentionHours() + " hours)");
+        }
+
         summary.section("Squelch Decoder");
         summary.field("Status", mSquelchDecoderEnabled ? "Enabled" : "Disabled");
 
@@ -213,6 +242,80 @@ public class NBFMDecoderState extends AnalogDecoderState
         }
 
         return summary.toString();
+    }
+
+    /**
+     * Shows a station alert page in the Events tab: one event per page recording, updated when dispatch sends the page
+     * again and when the recording is saved.
+     */
+    private void processStationAlert(StationAlertMessage message)
+    {
+        if(message.getState() == StationAlertMessage.State.DETECTED)
+        {
+            mStationAlertPageCount++;
+
+            if(mPageEvent == null || !message.getFileName().equals(mPageEventFileName))
+            {
+                List<Identifier> identifiers = new ArrayList<>(getIdentifierCollection().getIdentifiers());
+                identifiers.add(mTalkgroupIdentifier);
+                mPageEvent = DecodeEvent.builder(DecodeEventType.PAGE, message.getTimestamp())
+                    .channel(getChannelDescriptor())
+                    .details(message.getDetails())
+                    .identifiers(new IdentifierCollection(identifiers))
+                    .protocol(Protocol.NBFM)
+                    .build();
+                mPageEventFileName = message.getFileName();
+            }
+            else
+            {
+                mPageEvent.setDetails(message.getDetails());
+                mPageEvent.update(message.getTimestamp());
+            }
+
+            broadcast(mPageEvent);
+        }
+        else if(mPageEvent != null && message.getFileName().equals(mPageEventFileName))
+        {
+            mPageEvent.setDetails(message.getDetails());
+            mPageEvent.end(message.getTimestamp());
+            broadcast(mPageEvent);
+            mPageEvent = null;
+            mPageEventFileName = null;
+        }
+    }
+
+    /**
+     * Shows a tone out that isn't this channel's page in the Events tab.  The same tone out sent again in the same
+     * transmission updates its event.
+     */
+    private void processToneOut(StationAlertToneOutMessage message)
+    {
+        StationAlertToneTracker.ToneOut toneOut = message.getToneOut();
+        mStationAlertToneOutCount++;
+
+        if(mToneOutEvent != null && toneOut.sameTones(mToneOut) &&
+            toneOut.first().transmission().equals(mToneOut.first().transmission()))
+        {
+            mToneOutCount++;
+            mToneOutEvent.setDetails(message.getDetails(mToneOutCount));
+            mToneOutEvent.end(toneOut.second().time() + Math.round(toneOut.second().seconds() * 1000));
+        }
+        else
+        {
+            mToneOutCount = 1;
+            List<Identifier> identifiers = new ArrayList<>(getIdentifierCollection().getIdentifiers());
+            identifiers.add(mTalkgroupIdentifier);
+            mToneOutEvent = DecodeEvent.builder(DecodeEventType.PAGE, message.getTimestamp())
+                .channel(getChannelDescriptor())
+                .details(message.getDetails(1))
+                .identifiers(new IdentifierCollection(identifiers))
+                .protocol(Protocol.NBFM)
+                .build();
+            mToneOutEvent.end(toneOut.second().time() + Math.round(toneOut.second().seconds() * 1000));
+        }
+
+        mToneOut = toneOut;
+        broadcast(mToneOutEvent);
     }
 
     /**
@@ -250,6 +353,14 @@ public class NBFMDecoderState extends AnalogDecoderState
                     case LOST -> setToneLost();
                 }
             }
+        }
+        if(message instanceof StationAlertMessage stationAlertMessage)
+        {
+            processStationAlert(stationAlertMessage);
+        }
+        if(message instanceof StationAlertToneOutMessage toneOutMessage)
+        {
+            processToneOut(toneOutMessage);
         }
     }
 }
