@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -358,5 +359,59 @@ public class DispatcherTest
         dispatcher.stop();
 
         assertEquals(MAXIMUM_QUEUE_SIZE + 1, received.size());
+    }
+
+    /**
+     * Test: when a dispatcher is restarted while the previous thread is still delivering an element, the listener is
+     * never invoked by both threads at the same time.
+     */
+    @Test
+    void restartDoesNotOverlapListenerCalls() throws Exception
+    {
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maximumActive = new AtomicInteger();
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch secondDelivered = new CountDownLatch(1);
+
+        Dispatcher<Integer> dispatcher = new Dispatcher<>("test", 1);
+        dispatcher.setListener(element -> {
+            maximumActive.accumulateAndGet(active.incrementAndGet(), Math::max);
+
+            try
+            {
+                if(element == 1)
+                {
+                    firstStarted.countDown();
+                    releaseFirst.await();
+                }
+                else
+                {
+                    secondDelivered.countDown();
+                }
+            }
+            catch(InterruptedException ie)
+            {
+                Thread.currentThread().interrupt();
+            }
+            finally
+            {
+                active.decrementAndGet();
+            }
+        });
+
+        dispatcher.start();
+        dispatcher.receive(1);
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS), "Listener did not receive the first element");
+
+        dispatcher.stop();
+        dispatcher.start();
+        dispatcher.receive(2);
+        Thread.sleep(100);
+        releaseFirst.countDown();
+
+        assertTrue(secondDelivered.await(5, TimeUnit.SECONDS), "Element was not delivered after the restart");
+        dispatcher.stop();
+        assertEquals(1, maximumActive.get());
     }
 }

@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.ToLongFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,6 +83,7 @@ public class Dispatcher<E> implements Listener<E>
     private volatile long mMaximumQueuedWeight = Long.MAX_VALUE;
     private final AtomicLong mQueuedWeight = new AtomicLong();
     private volatile boolean mLossless;
+    private final ReentrantLock mProcessLock = new ReentrantLock();
 
     /**
      * Constructs an instance of a Dispatcher with integrated heartbeat support.
@@ -473,32 +475,43 @@ public class Dispatcher<E> implements Listener<E>
      */
     private void process()
     {
-        //Pass a lossless producer's backpressure on to the dispatchers downstream
-        if(mLossless && !LOSSLESS.get())
+        //stop() doesn't wait for the processing thread, so when this dispatcher is quickly restarted the previous thread
+        //can still be delivering elements.  The lock keeps the listener from being invoked by both threads at once.
+        mProcessLock.lock();
+
+        try
         {
-            LOSSLESS.set(Boolean.TRUE);
-        }
-
-        List<E> elements = new ArrayList<>();
-
-        mQueue.drainTo(elements);
-
-        for(E element: elements)
-        {
-            if(mRunning.get() && mListener != null)
+            //Pass a lossless producer's backpressure on to the dispatchers downstream
+            if(mLossless && !LOSSLESS.get())
             {
-                try
-                {
-                    mListener.receive(element);
-                }
-                catch(Throwable t)
-                {
-                    mLog.error("Error while dispatching element [" + element.getClass() + "] to listener [" +
-                            mListener.getClass() + "]", t);
-                }
+                LOSSLESS.set(Boolean.TRUE);
             }
 
-            release(element);
+            List<E> elements = new ArrayList<>();
+
+            mQueue.drainTo(elements);
+
+            for(E element: elements)
+            {
+                if(mRunning.get() && mListener != null)
+                {
+                    try
+                    {
+                        mListener.receive(element);
+                    }
+                    catch(Throwable t)
+                    {
+                        mLog.error("Error while dispatching element [" + element.getClass() + "] to listener [" +
+                                mListener.getClass() + "]", t);
+                    }
+                }
+
+                release(element);
+            }
+        }
+        finally
+        {
+            mProcessLock.unlock();
         }
     }
 
