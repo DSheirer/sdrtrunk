@@ -123,6 +123,8 @@ public class TetraDecoderState extends TimeslotDecoderState
     private final Map<String,Long> mRecentEvents = new HashMap<>();
     private DecodeEvent mCurrentCallEvent;
     private TetraCall mCurrentCall;
+    //Whether the identifiers of the current call are those of a group call
+    private boolean mCurrentCallGroup;
     private long mLastCallActivity;
     //Traffic usage marker awaiting confirmation by a second access assignment
     private int mPendingUsageMarker = -1;
@@ -610,7 +612,12 @@ public class TetraDecoderState extends TimeslotDecoderState
 
         if(call.getDestination() == 0)
         {
-            call.setDestination(transmission.getContext().address().ssi());
+            //The call setup wasn't received, so whether this is a group call isn't known.  A private call addresses this
+            //message to a radio, so the address is a group only when it's known to be one, and never by default.  The
+            //call setup of late entry corrects it.
+            int destination = transmission.getContext().address().ssi();
+            call.setDestination(destination);
+            call.setGroup(mNetworkState.isKnownGroup(destination));
         }
 
         if(transmission.getTransmittingRadio() != null)
@@ -922,6 +929,15 @@ public class TetraDecoderState extends TimeslotDecoderState
         }
         else
         {
+            //The call setup of late entry says if this is a group or a private call, when the first one wasn't received
+            if(mCurrentCallGroup != call.isGroup())
+            {
+                updateIdentifiers(call);
+                mCurrentCallEvent.setDecodeEventType(call.getDecodeEventType());
+                mCurrentCallEvent.setIdentifierCollection(new MutableIdentifierCollection(
+                    getIdentifierCollection().getIdentifiers(), getTimeslot()));
+            }
+
             mCurrentCallEvent.update(timestamp);
         }
 
@@ -983,6 +999,7 @@ public class TetraDecoderState extends TimeslotDecoderState
 
     private void updateIdentifiers(TetraCall call)
     {
+        mCurrentCallGroup = call.isGroup();
         getIdentifierCollection().remove(IdentifierClass.USER);
 
         if(call.getDestination() > 0)

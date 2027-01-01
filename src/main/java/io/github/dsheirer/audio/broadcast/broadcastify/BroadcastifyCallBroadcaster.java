@@ -34,6 +34,7 @@ import io.github.dsheirer.gui.playlist.radioreference.RadioReferenceDecoder;
 import io.github.dsheirer.identifier.Form;
 import io.github.dsheirer.identifier.Identifier;
 import io.github.dsheirer.identifier.IdentifierClass;
+import io.github.dsheirer.identifier.IdentifierCollection;
 import io.github.dsheirer.identifier.Role;
 import io.github.dsheirer.identifier.alias.TalkerAliasIdentifier;
 import io.github.dsheirer.identifier.configuration.AliasListConfigurationIdentifier;
@@ -42,6 +43,7 @@ import io.github.dsheirer.identifier.patch.PatchGroup;
 import io.github.dsheirer.identifier.patch.PatchGroupIdentifier;
 import io.github.dsheirer.identifier.radio.RadioIdentifier;
 import io.github.dsheirer.identifier.talkgroup.TalkgroupIdentifier;
+import io.github.dsheirer.protocol.Protocol;
 import io.github.dsheirer.util.ThreadPool;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -239,10 +241,28 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
             return;
         }
 
+        //A TETRA private call has no talkgroup: it would be uploaded with the called radio's ID as its talkgroup
+        if(audioRecording != null && isTetraPrivateCall(audioRecording.getIdentifierCollection()))
+        {
+            audioRecording.setStatus(this, StreamStatus.SUPPRESSED, "TETRA private call - Broadcastify Calls takes " +
+                "group calls only");
+            return;
+        }
+
         audioRecording.setStatus(this, StreamStatus.PENDING, getBroadcastState() != BroadcastState.CONNECTED ?
             "Waiting for the stream to connect (" + getBroadcastState() + ")" : null);
         mAudioRecordingQueue.offer(audioRecording);
         broadcast(new BroadcastEvent(this, BroadcastEvent.Event.BROADCASTER_QUEUE_CHANGE));
+    }
+
+    /**
+     * Indicates if this is a TETRA private (individual) call: its TO is a radio, not a talkgroup.  TETRA talkgroups and
+     * radio IDs are both 24-bit, so the server can't tell them apart by their value.
+     */
+    static boolean isTetraPrivateCall(IdentifierCollection identifiers)
+    {
+        return identifiers != null && identifiers.getToIdentifier() instanceof RadioIdentifier radio &&
+            radio.getProtocol() == Protocol.TETRA;
     }
 
     /**
