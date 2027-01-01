@@ -89,8 +89,7 @@ public final class PresenceService extends MessageFields
      */
     public List<PresenceRecord> getEntries()
     {
-        return getRecords().stream().filter(record -> !(record instanceof UnidentifiedPresenceRecord) &&
-            !(record instanceof PresencePositions)).toList();
+        return getRecords().stream().filter(record -> !(record instanceof PresencePositions)).toList();
     }
 
     /**
@@ -155,6 +154,8 @@ public final class PresenceService extends MessageFields
             return definition + describeGroup("FIRST GROUP", definition.getFirstGroup()) +
                 " EMERGENCY MODE:" + definition.getEmergencyMode() +
                 describeGroup("CONFIGURED EMERGENCY GROUP", definition.getEmergencyGroup()) +
+                " EMERGENCY CLEAR MASK:%04X GROUPS:%s".formatted(definition.getEmergencyClearMask(),
+                    definition.getEmergencyClearGroups()) +
                 describeGroup("PRIORITY 1", definition.getPriorityGroup(ScanPriority.PRIORITY_1)) +
                 describeGroup("PRIORITY 2", definition.getPriorityGroup(ScanPriority.PRIORITY_2)) +
                 (mask.isPresent() ? " CONFIGURED SCAN MASK:%04X GROUPS:%s".formatted(mask.getAsInt(),

@@ -49,8 +49,13 @@ public abstract class TalkgroupSetMessage extends Broadcast
         return getControl() & 0x1F;
     }
 
-    /** Upper three bits of the control octet. Their meanings are unknown. */
-    public record Flags(boolean bit7, boolean bit6, boolean bit5)
+    /**
+     * Upper three bits of the control octet.  The names are inferred.
+     * @param type of set, which may be a patch or a simulselect.  It's set on DART, and clear on Centerpoint Energy.
+     * @param unitType hasn't been observed in recordings.  It probably depends on the type of the set's members.
+     * @param s is set in every set that has been observed, and its meaning is unknown
+     */
+    public record Flags(boolean type, boolean unitType, boolean s)
     {
     }
 

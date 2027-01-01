@@ -54,17 +54,20 @@ public final class CallService extends MessageFields
     //The purpose of the 18 octets before this reference is unknown
     private static final LongField INCOMING_REFERENCE = LongField.length32(472);
     private static final LongField CONNECT_REFERENCE = LongField.length32(640);
-    private static final IntField RELEASE_ADDITIONAL_VALUE = IntField.length16(176);
-    private static final IntField CONNECT_ADDITIONAL_VALUE = IntField.length16(624);
+    private static final IntField RELEASE_CALL_GROUP = IntField.length16(176);
+    private static final IntField CONNECT_CALL_GROUP = IntField.length16(624);
     private static final IntField REJECT_REASON = IntField.length8(208);
     private static final IntField RELEASE_REASON = IntField.length8(224);
     private static final IntField SETUP_FAILURE_REASON = IntField.length8(176);
     private static final IntField SETUP_RESPONSE_TIMER = IntField.length8(208);
     private static final IntField INCOMING_TIMER = IntField.length8(504);
     private static final IntField CONNECT_TIMER = IntField.length8(672);
+    //The connect timer is in minutes, and its countdown has an additional second
+    private static final int CONNECT_TIMER_UNIT_SECONDS = 60;
+    private static final int CONNECT_TIMER_ADDITIONAL_SECONDS = 1;
 
     /**
-     * Party to a call.  A call connect message has two.  Their roles depend on the receiver's call state.
+     * Party to a call.  The roles of the parties are inferred from the call setup, and don't indicate who is talking.
      */
     public record Party(String name, String alias, TalkgroupSetBroadcast.Radio radio)
     {
@@ -164,6 +167,31 @@ public final class CallService extends MessageFields
                 getRadio(SECOND_PARTY_OFFSET + LONG_NAME_RADIO_START))) : Optional.empty();
     }
 
+    private Party getFirstParty()
+    {
+        return new Party(getName(), getAlias(), getRadio());
+    }
+
+    /**
+     * Radio that started the call, which is inferred.  It's the first of the two parties in a call connect.
+     */
+    public Optional<Party> getCallingParty()
+    {
+        return switch(getType())
+        {
+            case CALL_SETUP, CALL_INCOMING, CALL_CONNECT -> Optional.of(getFirstParty());
+            default -> Optional.empty();
+        };
+    }
+
+    /**
+     * Radio that was called, which is inferred.  A call setup only has the dialed destination, which can be abbreviated.
+     */
+    public Optional<Party> getCalledParty()
+    {
+        return getType() == ServiceType.CALL_ACCEPT ? Optional.of(getFirstParty()) : getSecondParty();
+    }
+
     public OptionalLong getReference()
     {
         return switch(getType())
@@ -178,18 +206,30 @@ public final class CallService extends MessageFields
     }
 
     /**
-     * Value that precedes the reference, for the connect and release messages.  Its purpose is unknown.
+     * Raw call group, for the connect and release messages.  A value of zero indicates no group.
      */
-    public OptionalInt getAdditionalValue()
+    public OptionalInt getRawCallGroup()
     {
         return switch(getType())
         {
-            case CALL_RELEASE, CALL_NETWORK_RELEASE -> getOptional(RELEASE_ADDITIONAL_VALUE);
-            case CALL_CONNECT -> getOptional(CONNECT_ADDITIONAL_VALUE);
+            case CALL_RELEASE, CALL_NETWORK_RELEASE -> getOptional(RELEASE_CALL_GROUP);
+            case CALL_CONNECT -> getOptional(CONNECT_CALL_GROUP);
             default -> OptionalInt.empty();
         };
     }
 
+    /**
+     * Group assigned to the call, for the connect and release messages that have one
+     */
+    public OptionalInt getCallGroup()
+    {
+        OptionalInt group = getRawCallGroup();
+        return group.orElse(0) == 0 ? OptionalInt.empty() : group;
+    }
+
+    /**
+     * Raw timer, for the setup response, incoming and connect messages
+     */
     public OptionalInt getTimer()
     {
         return switch(getType())
@@ -197,6 +237,21 @@ public final class CallService extends MessageFields
             case CALL_SETUP_RESPONSE -> getOptional(SETUP_RESPONSE_TIMER);
             case CALL_INCOMING -> getOptional(INCOMING_TIMER);
             case CALL_CONNECT -> getOptional(CONNECT_TIMER);
+            default -> OptionalInt.empty();
+        };
+    }
+
+    /**
+     * Candidate duration of the timer in seconds, for the setup response and connect messages.  A setup response timer
+     * of zero isn't used.  The units of the incoming call timer are unknown.
+     */
+    public OptionalInt getCountdownSeconds()
+    {
+        return switch(getType())
+        {
+            case CALL_SETUP_RESPONSE -> getOptional(SETUP_RESPONSE_TIMER);
+            case CALL_CONNECT -> OptionalInt.of(CONNECT_TIMER_UNIT_SECONDS * getInt(CONNECT_TIMER) +
+                CONNECT_TIMER_ADDITIONAL_SECONDS);
             default -> OptionalInt.empty();
         };
     }
@@ -228,33 +283,63 @@ public final class CallService extends MessageFields
         };
     }
 
+    /**
+     * Meaning of the reason, for the messages from a radio
+     */
+    public Optional<RadioCallReason> getRadioReason()
+    {
+        return switch(getType())
+        {
+            case CALL_REJECT, CALL_RELEASE ->
+                Optional.of(RadioCallReason.fromValue(getType(), getReason().orElseThrow()));
+            default -> Optional.empty();
+        };
+    }
+
+    private static void appendParty(StringBuilder sb, Party party)
+    {
+        sb.append("RADIO:").append(party.radio());
+
+        if(!party.name().isEmpty())
+        {
+            sb.append(" NAME:").append(party.name());
+        }
+
+        if(!party.alias().isEmpty())
+        {
+            sb.append(" ALIAS:").append(party.alias());
+        }
+    }
+
     @Override
     public String toString()
     {
-        StringBuilder sb = new StringBuilder("RADIO:").append(getRadio());
+        StringBuilder sb = new StringBuilder();
+        Optional<Party> caller = getCallingParty();
 
-        if(!getName().isEmpty())
+        if(caller.isPresent())
         {
-            sb.append(" NAME:").append(getName());
+            appendParty(sb.append("CALLER "), caller.get());
+        }
+        else if(getType() != ServiceType.CALL_ACCEPT)
+        {
+            appendParty(sb, getFirstParty());
         }
 
-        if(!getAlias().isEmpty())
-        {
-            sb.append(" ALIAS:").append(getAlias());
-        }
+        getCalledParty().ifPresent(party -> appendParty(sb.append(sb.isEmpty() ? "CALLED " : " CALLED "), party));
 
         if(!getDestination().isEmpty())
         {
             sb.append(" DESTINATION:").append(getDestination());
         }
 
-        getSecondParty().ifPresent(party -> sb.append(" RADIO 2:").append(party.radio()).append(" NAME 2:")
-            .append(party.name()).append(" ALIAS 2:").append(party.alias()));
         getTimer().ifPresent(value -> sb.append(" TIMER:").append(value));
+        getCountdownSeconds().ifPresent(seconds -> sb.append(seconds == 0 ? " (idle)" : " (~" + seconds + "s)"));
         getReference().ifPresent(value -> sb.append(" REF:").append(value));
-        getAdditionalValue().ifPresent(value -> sb.append(" EXTRA:").append(value));
+        getCallGroup().ifPresent(group -> sb.append(" CALL GROUP:").append(group));
         getReason().ifPresent(value -> sb.append(" REASON:").append(value));
         getNetworkReason().ifPresent(value -> sb.append(" ").append(value));
+        getRadioReason().ifPresent(value -> sb.append(" ").append(value));
         return sb.toString();
     }
 }

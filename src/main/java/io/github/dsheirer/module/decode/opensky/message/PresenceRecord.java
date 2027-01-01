@@ -55,7 +55,8 @@ public abstract class PresenceRecord extends MessageFields
             case PARAMETERS -> new PresenceParameters(message, offset);
             case TEXT_LIST -> new PresenceTextList(message, offset);
             case POSITIONS -> new PresencePositions(message, offset);
-            case TAG_05, TAG_08, TAG_0E -> new UnidentifiedPresenceRecord(message, offset);
+            case GROUP_REMOVAL -> new GroupRemoval(message, offset);
+            case FRAGMENT, PREFIXED_FRAGMENT -> new PresenceFragment(message, offset);
             case UNKNOWN -> null;
         };
 
@@ -75,6 +76,11 @@ public abstract class PresenceRecord extends MessageFields
     public int getTag()
     {
         return getInt(TAG);
+    }
+
+    public PresenceRecordType getRecordType()
+    {
+        return PresenceRecordType.fromValue(getTag());
     }
 
     /**

@@ -64,6 +64,7 @@ public class OpenSkyFramer
         double sum = 0;
         double squares = 0;
 
+        //The sync of scene of incident mode has the same levels in another order, so these apply to both
         for(int level : Slot.SYNC_LEVELS)
         {
             sum += value(level);
@@ -183,7 +184,6 @@ public class OpenSkyFramer
 
         double sum = 0;
         double squares = 0;
-        double products = 0;
         int count = Slot.SYNC_POSITIONS.length;
 
         for(int x = 0; x < count; x++)
@@ -191,7 +191,26 @@ public class OpenSkyFramer
             double sample = mBuffer[(int)((start + (long)Slot.SYNC_POSITIONS[x] * SPS) % LENGTH)];
             sum += sample;
             squares += sample * sample;
-            products += sample * value(Slot.SYNC_LEVELS[x]);
+        }
+
+        int[] levels = null;
+        double products = 0;
+
+        for(int[] candidate : mAssembler.getSyncs())
+        {
+            double candidateProducts = 0;
+
+            for(int x = 0; x < count; x++)
+            {
+                candidateProducts += mBuffer[(int)((start + (long)Slot.SYNC_POSITIONS[x] * SPS) % LENGTH)] *
+                    value(candidate[x]);
+            }
+
+            if(levels == null || candidateProducts > products)
+            {
+                levels = candidate;
+                products = candidateProducts;
+            }
         }
 
         double covariance = products - TEMPLATE_SUM * sum / count;
@@ -213,12 +232,12 @@ public class OpenSkyFramer
 
         double gain = covariance / TEMPLATE_VARIANCE;
         double offset = (sum - gain * TEMPLATE_SUM) / count;
-        int errors = countErrors(start, gain, offset);
+        int errors = countErrors(start, gain, offset, levels);
 
         if(predicted)
         {
             //A sync with symbol errors measures the levels poorly, and the previous slot's levels can fit better
-            int previousErrors = countErrors(start, mGain, mOffset);
+            int previousErrors = countErrors(start, mGain, mOffset, levels);
 
             if(previousErrors < errors)
             {
@@ -233,7 +252,7 @@ public class OpenSkyFramer
             sync.mStart = start;
             sync.mCorrelation = correlation;
             sync.mErrors = errors;
-            refine(start, gain, offset, sync);
+            refine(start, gain, offset, levels, sync);
             return true;
         }
 
@@ -250,9 +269,10 @@ public class OpenSkyFramer
      * @param start position of the first sync symbol
      * @param gain from the fit over the fixed symbols
      * @param offset from the fit over the fixed symbols
+     * @param levels of the fixed symbols
      * @param sync to update with the levels
      */
-    private void refine(long start, double gain, double offset, Sync sync)
+    private void refine(long start, double gain, double offset, int[] levels, Sync sync)
     {
         int span = LEVEL_SPAN;
         double[] samples = new double[span];
@@ -266,7 +286,7 @@ public class OpenSkyFramer
 
             if(fixed < Slot.SYNC_POSITIONS.length && Slot.SYNC_POSITIONS[fixed] == x)
             {
-                symbols[x] = value(Slot.SYNC_LEVELS[fixed++]);
+                symbols[x] = value(levels[fixed++]);
                 reliable[x] = true;
             }
             else
@@ -393,9 +413,10 @@ public class OpenSkyFramer
      * @param start position of the first sync symbol
      * @param gain in Hertz per level
      * @param offset in Hertz
+     * @param levels of the fixed symbols
      * @return mismatched symbols
      */
-    private int countErrors(long start, double gain, double offset)
+    private int countErrors(long start, double gain, double offset, int[] levels)
     {
         int errors = 0;
 
@@ -403,7 +424,7 @@ public class OpenSkyFramer
         {
             double sample = mBuffer[(int)((start + (long)Slot.SYNC_POSITIONS[x] * SPS) % LENGTH)];
 
-            if(level((sample - offset) / gain) != Slot.SYNC_LEVELS[x])
+            if(level((sample - offset) / gain) != levels[x])
             {
                 errors++;
             }

@@ -38,7 +38,7 @@ public abstract class ChannelInformation extends Broadcast
     private static final IntField BAND = IntField.length8(56);
     private static final FragmentedIntField CHANNEL_NUMBER = littleEndian16(64);
     private static final IntField CHANNEL_INDEX = IntField.length8(80);
-    private static final FragmentedIntField REGION = littleEndian16(104);
+    private static final FragmentedIntField NETWORK_ID = littleEndian16(104);
 
     /**
      * Channel of a site
@@ -47,9 +47,9 @@ public abstract class ChannelInformation extends Broadcast
      * @param band of the channel number
      * @param number of the channel
      * @param index at the site, from 1
-     * @param region of the channel
+     * @param networkId is the service provider network ID (SPNI), as in SiteInformation
      */
-    public record Channel(String name, int band, int number, int index, int region)
+    public record Channel(String name, int band, int number, int index, int networkId)
     {
         @Override
         public String toString()
@@ -100,7 +100,7 @@ public abstract class ChannelInformation extends Broadcast
 
             channels.add(new Channel(name.toString().trim().toUpperCase(Locale.ROOT), getMessage().getInt(BAND, offset),
                 getMessage().getInt(CHANNEL_NUMBER, offset), getMessage().getInt(CHANNEL_INDEX, offset),
-                getMessage().getInt(REGION, offset)));
+                getMessage().getInt(NETWORK_ID, offset)));
         }
 
         return channels;

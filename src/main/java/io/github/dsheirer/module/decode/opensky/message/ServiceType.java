@@ -143,6 +143,8 @@ public enum ServiceType
             case CALL_SETUP_RESPONSE, CALL_SETUP_FAILURE -> request == CALL_SETUP;
             case CALL_NETWORK_RELEASE_ACKNOWLEDGE -> request == CALL_RELEASE;
             case ALERT_PROGRESS -> request == ALERT_REQUEST;
+            case ALERT_RESULT_ACKNOWLEDGE -> request == ALERT_RESULT;
+            case ALERT_ACKNOWLEDGE -> request == ALERT_RECEIVED;
             default -> false;
         };
     }

@@ -35,10 +35,12 @@ public class OpenSkyMessage extends Message
     private static final String HEX = "0123456789ABCDEF";
     /** First symbol of the content shown in hexadecimal: the symbol that follows the fixed sync symbols. */
     public static final int CONTENT_START = 14;
-    /** Mismatched sync symbols, of the 7 without an uplink echo, for a sync where the previous slot ends */
+    /** Mismatched symbols, of 7 with an uplink echo or 6 in an alternate sync, for a sync at the previous slot's end */
     private static final int MAX_ECHO_SYNC_ERRORS = 1;
     /** Timeslots that calls are sent in */
     public static final int TIMESLOTS = 4;
+    /** Timeslots in scene of incident mode */
+    private static final int SOI_TIMESLOTS = 2;
     private final int[] mLevels;
     private final int mSyncErrors;
     private final boolean mPredicted;
@@ -49,6 +51,7 @@ public class OpenSkyMessage extends Message
     private final List<LinkFrame> mLinkFrames;
     private final int mPacketTimeslot;
     private final int mChannel;
+    private final boolean mSceneOfIncident;
     private boolean mLocalTalker;
 
     /**
@@ -82,8 +85,14 @@ public class OpenSkyMessage extends Message
 
         mLevels = levels.clone();
 
+        //The framer doesn't search for the alternate sync
+        if(getHeader().hasAlternateSync())
+        {
+            mSyncErrors = Slot.countAlternateSyncErrors(mLevels, getHeader().isSceneOfIncident());
+            mPredicted = predicted && mSyncErrors > MAX_ECHO_SYNC_ERRORS;
+        }
         //An uplink echo replaces some of the sync symbols, so a sync is counted with the others
-        if((syncErrors > 0 || predicted) && getHeader().hasUplinkEcho())
+        else if((syncErrors > 0 || predicted) && getHeader().hasUplinkEcho())
         {
             mSyncErrors = Slot.countEchoSyncErrors(mLevels, getHeader().getLevel(Slot.ECHO_START));
             mPredicted = predicted && mSyncErrors > MAX_ECHO_SYNC_ERRORS;
@@ -94,7 +103,11 @@ public class OpenSkyMessage extends Message
             mPredicted = predicted;
         }
 
-        mPacketTimeslot = packetTimeslot;
+        //A slot with a header that can't be decoded has the mode of the previous slot
+        mSceneOfIncident = getHeader().isValid() ? getHeader().isSceneOfIncident() :
+            previous != null && previous.mSceneOfIncident;
+        //The slot type identifies the two timeslots of scene of incident mode
+        mPacketTimeslot = mSceneOfIncident ? packetTimeslot % SOI_TIMESLOTS : packetTimeslot;
         mChannel = channel;
         //The previous message isn't kept, to avoid retaining a chain of messages.
         mPacket = previous == null ? null : PacketCode.decode(previous.mLevels, mLevels);
@@ -113,6 +126,14 @@ public class OpenSkyMessage extends Message
     public List<LinkFrame> getLinkFrames()
     {
         return mLinkFrames;
+    }
+
+    /**
+     * Indicates scene of incident (SOI) mode, from the slot header or the previous slot (see Header.isSceneOfIncident).
+     */
+    public boolean isSceneOfIncident()
+    {
+        return mSceneOfIncident;
     }
 
     /** Call header in the packet that ends in this slot, or null. */
@@ -188,7 +209,7 @@ public class OpenSkyMessage extends Message
         return mLevels[position];
     }
 
-    /** Fixed sync symbols, of 12, or of 7 with an uplink echo, that don't match. */
+    /** Fixed sync symbols, of 12, of 7 with an uplink echo, or of 6 in an alternate sync, that don't match. */
     public int getSyncErrors()
     {
         return mSyncErrors;
@@ -235,7 +256,8 @@ public class OpenSkyMessage extends Message
     public int getEndedCallNumber()
     {
         Header header = getHeader();
-        return header.isValid() && header.getCallNumber() == 0 && mChannel > 0 && header.getChannel() != mChannel ?
+        return header.isValid() && !mSceneOfIncident && header.getCallNumber() == 0 &&
+            mChannel > 0 && header.getChannel() != mChannel ?
             header.getSuperframeSlot() : 0;
     }
 
@@ -270,6 +292,11 @@ public class OpenSkyMessage extends Message
         StringBuilder sb = new StringBuilder("OPENSKY SLOT ").append(getSlotType());
         Header header = getHeader();
 
+        if(mSceneOfIncident)
+        {
+            sb.append(" SOI");
+        }
+
         if(header.isCallAnnouncement())
         {
             sb.append(" CALL ANNOUNCEMENT");
@@ -303,8 +330,17 @@ public class OpenSkyMessage extends Message
 
         if(header.isValid() && header.getCallNumber() > 0)
         {
-            sb.append(" ACTIVE CALL:").append(header.getCallNumber()).append(" GROUP:").append(header.getGroup())
-                .append(" CHANNEL INDEX:").append(header.getCallChannel());
+            sb.append(" ACTIVE CALL:").append(header.getCallNumber()).append(" GROUP:").append(header.getGroup());
+
+            if(!mSceneOfIncident)
+            {
+                sb.append(" CHANNEL INDEX:").append(header.getCallChannel());
+            }
+
+            if(header.isEmergency())
+            {
+                sb.append(" EMERGENCY");
+            }
 
             if(mLocalTalker)
             {
@@ -312,7 +348,11 @@ public class OpenSkyMessage extends Message
             }
         }
 
-        if(header.hasUplinkEcho())
+        if(header.isRadio())
+        {
+            sb.append(String.format(" FROM RADIO:%03X", header.getUplinkEcho()));
+        }
+        else if(header.hasUplinkEcho())
         {
             sb.append(String.format(" UPLINK ECHO:%03X", header.getUplinkEcho()));
         }

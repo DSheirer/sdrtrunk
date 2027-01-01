@@ -37,8 +37,10 @@ import java.util.List;
  *   16-23  zero
  *   24-32  fill of 0xAA, sent without the mask
  * </pre>
+ * In scene of incident (SOI) mode, octet 15 is FF, octets 10-14 are all FF when there isn't a unit ID, and the fill is
+ * 7E, with the mask.
  * @param group that is called
- * @param unitId ten digits
+ * @param unitId ten digits, or empty in SOI mode when there isn't a unit ID
  * @param alias of the unit, or an empty string
  */
 public record CallHeader(int group, String unitId, String alias)
@@ -53,6 +55,9 @@ public record CallHeader(int group, String unitId, String alias)
     private static final int TERMINATOR = 0xF0;
     private static final int FILL_OFFSET = 24;
     private static final int FILL = 0xAA;
+    private static final int SOI_FILL = 0x7E;
+    private static final int SOI_TERMINATOR = 0xFF;
+    private static final int SOI_NO_UNIT = 0xFF;
 
     /**
      * Parses a call header.
@@ -76,7 +81,19 @@ public record CallHeader(int group, String unitId, String alias)
      */
     static CallHeader parseField(byte[] data)
     {
-        if((data[TERMINATOR_OFFSET] & 0xFF) != TERMINATOR ||
+        boolean sceneOfIncident = (data[TERMINATOR_OFFSET] & 0xFF) == SOI_TERMINATOR;
+
+        if(sceneOfIncident)
+        {
+            for(int x = FILL_OFFSET; x < LENGTH; x++)
+            {
+                if(data[x] != SOI_FILL)
+                {
+                    return null;
+                }
+            }
+        }
+        else if((data[TERMINATOR_OFFSET] & 0xFF) != TERMINATOR ||
             !OpenSkyScrambler.isUnmasked(data, FILL_OFFSET, LENGTH, FILL))
         {
             return null;
@@ -92,20 +109,37 @@ public record CallHeader(int group, String unitId, String alias)
 
         StringBuilder unit = new StringBuilder();
 
-        for(int x = UNIT_OFFSET; x < UNIT_OFFSET + UNIT_OCTETS; x++)
+        if(!sceneOfIncident || hasUnit(data))
         {
-            int high = (data[x] >>> 4) & 0xF;
-            int low = data[x] & 0xF;
-
-            if(high > 9 || low > 9)
+            for(int x = UNIT_OFFSET; x < UNIT_OFFSET + UNIT_OCTETS; x++)
             {
-                return null;
-            }
+                int high = (data[x] >>> 4) & 0xF;
+                int low = data[x] & 0xF;
 
-            unit.append(high).append(low);
+                if(high > 9 || low > 9)
+                {
+                    return null;
+                }
+
+                unit.append(high).append(low);
+            }
         }
 
         return new CallHeader((data[0] & 0xFF) << 8 | (data[1] & 0xFF), unit.toString(), alias(data));
+    }
+
+    /** Indicates that the octets of the unit ID aren't all filled in place of a unit ID, in scene of incident mode. */
+    private static boolean hasUnit(byte[] data)
+    {
+        for(int x = UNIT_OFFSET; x < UNIT_OFFSET + UNIT_OCTETS; x++)
+        {
+            if((data[x] & 0xFF) != SOI_NO_UNIT)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static String alias(byte[] data)
@@ -138,16 +172,22 @@ public record CallHeader(int group, String unitId, String alias)
         return sb.toString().trim();
     }
 
-    /** Calling radio */
+    /** Indicates that the header has a unit ID. */
+    public boolean hasUnit()
+    {
+        return !unitId.isEmpty();
+    }
+
+    /** Calling radio, when there is a unit ID */
     public OpenSkyRadioIdentifier radio()
     {
         return OpenSkyRadioIdentifier.createFrom(unitId);
     }
 
-    /** Unit ID in the region-agency-unit form, eg 214-200-0376. */
+    /** Unit ID in the region-agency-unit form, eg 214-200-0376, or UNKNOWN when there isn't one. */
     public String formattedUnitId()
     {
-        return radio().toString();
+        return hasUnit() ? radio().toString() : "UNKNOWN";
     }
 
     /** Called group, calling unit, and the unit's alias when there is one. */
@@ -155,7 +195,11 @@ public record CallHeader(int group, String unitId, String alias)
     {
         List<Identifier> identifiers = new ArrayList<>();
         identifiers.add(new OpenSkyTalkgroupIdentifier(group));
-        identifiers.add(radio());
+
+        if(hasUnit())
+        {
+            identifiers.add(radio());
+        }
 
         if(!alias.isEmpty())
         {

@@ -37,6 +37,12 @@ import io.github.dsheirer.dsp.symbol.Dibit;
  * to 74 (see Header).  The slot is laid out as eight 35-symbol blocks from symbol 5, each starting with marker
  * symbols that depend on the slot type: 40-41, 75-76, 110-112, 145-146, 180-182, 215-216 and 250.
  * The packet ending in this slot starts in the preceding slot.
+ *
+ * In scene of incident (SOI) mode, where a vehicle repeats for the radios around it, symbols 12 and 13 are 3 2.
+ *
+ * Some slots start with an alternate sync, 0 0 1 x 3 instead of 2 2 3 1 3.  A network site sends it in about one of 300
+ * slots, for an unknown reason.  In SOI mode, every slot of some calls has it, and those are probably sent by a radio
+ * instead of the vehicle.  The x changes with the radio's transmission.
  * See PacketCode for the protected symbols and the extended header checks at 77-78.
  *
  * Bitstream recordings use the dibit convention of the other 4-level FSK protocols: +3 = 01, +1 = 00, -1 = 10 and
@@ -60,6 +66,16 @@ public final class Slot
     static final int[] SYNC_POSITIONS = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 12, 13};
     /** Level, 0 to 3, of each fixed sync symbol */
     static final int[] SYNC_LEVELS = {2, 2, 3, 1, 3, 0, 2, 2, 0, 3, 2, 3};
+    /** The same for a slot in SOI mode.  Only the last two differ, and they have the same levels in the other order. */
+    static final int[] SOI_SYNC_LEVELS = {2, 2, 3, 1, 3, 0, 2, 2, 0, 3, 3, 2};
+    /** Sync levels to search for when the mode is a network, is SOI, or isn't known */
+    static final int[][] NETWORK_SYNC = {SYNC_LEVELS};
+    static final int[][] SOI_SYNC = {SOI_SYNC_LEVELS};
+    static final int[][] ANY_SYNC = {SYNC_LEVELS, SOI_SYNC_LEVELS};
+    /** Fixed symbols, and their levels, of a slot with the alternate sync, on a network and in SOI mode */
+    private static final int[] ALTERNATE_SYNC_POSITIONS = {0, 1, 2, 4, 12, 13};
+    private static final int[] ALTERNATE_SYNC_LEVELS = {0, 0, 1, 3, 2, 3};
+    private static final int[] SOI_ALTERNATE_SYNC_LEVELS = {0, 0, 1, 3, 3, 2};
     /** First and last of the sync symbols that have an uplink echo */
     static final int ECHO_START = 6;
     private static final int ECHO_END = 10;
@@ -98,18 +114,43 @@ public final class Slot
     }
 
     /**
-     * Counts the fixed sync symbols that don't match.
+     * Counts the fixed sync symbols that don't match, for the nearest sync.
      * @param levels of the slot, or of a longer sequence
      * @param start of the slot in the levels
+     * @param syncs to compare: NETWORK_SYNC, SOI_SYNC or ANY_SYNC
      * @return mismatched symbols, 0 to 12
      */
-    public static int countSyncErrors(int[] levels, int start)
+    static int countSyncErrors(int[] levels, int start, int[][] syncs)
+    {
+        int errors = SYNC_POSITIONS.length;
+
+        for(int[] sync : syncs)
+        {
+            errors = Math.min(errors, countErrors(levels, start, SYNC_POSITIONS, sync));
+        }
+
+        return errors;
+    }
+
+    /**
+     * Counts the fixed sync symbols that don't match, in a slot with the alternate sync.
+     * @param levels of the slot
+     * @param sceneOfIncident true in SOI mode
+     * @return mismatched symbols, 0 to 6
+     */
+    static int countAlternateSyncErrors(int[] levels, boolean sceneOfIncident)
+    {
+        return countErrors(levels, 0, ALTERNATE_SYNC_POSITIONS,
+            sceneOfIncident ? SOI_ALTERNATE_SYNC_LEVELS : ALTERNATE_SYNC_LEVELS);
+    }
+
+    private static int countErrors(int[] levels, int start, int[] positions, int[] expected)
     {
         int errors = 0;
 
-        for(int x = 0; x < SYNC_POSITIONS.length; x++)
+        for(int x = 0; x < positions.length; x++)
         {
-            if(levels[start + SYNC_POSITIONS[x]] != SYNC_LEVELS[x])
+            if(levels[start + positions[x]] != expected[x])
             {
                 errors++;
             }
