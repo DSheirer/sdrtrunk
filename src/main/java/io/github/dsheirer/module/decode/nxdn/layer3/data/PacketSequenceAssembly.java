@@ -107,7 +107,28 @@ public class PacketSequenceAssembly
         {
             mUserDataList.sort(Comparator.comparingInt(UserData::getBlockNumber).reversed());
             int padOctets = mHeader.getPacketInformation().getPadOctetCount();
-            int messageOctets = mUserDataList.getFirst().getUserDataByteLength() * mUserDataList.size() - padOctets;
+            int userOctets = mUserDataList.getFirst().getUserDataByteLength() * mUserDataList.size();
+            int messageOctets = userOctets - padOctets;
+
+            //A pad octet count larger than the user data (a corrupt header) would make messageOctets negative, or too
+            //small to hold the trailing CRC-32.  Construct an invalid payload from the raw user data rather than a
+            //negative-length message, which would throw, and before the CRC span and byte reversal below go negative.
+            if(messageOctets < 5)
+            {
+                mPayload = new CorrectedBinaryMessage(userOctets * 8);
+                int invalidOffset = 0;
+
+                for(UserData userData: mUserDataList)
+                {
+                    BinaryMessage fragment = userData.getUserData();
+                    mPayload.load(invalidOffset, fragment);
+                    invalidOffset += fragment.size();
+                }
+
+                mPayload.setCorrectedBitCount(-1);
+                return mPayload;
+            }
+
             CorrectedBinaryMessage payload = new CorrectedBinaryMessage(messageOctets * 8);
 
             int offset = 0;

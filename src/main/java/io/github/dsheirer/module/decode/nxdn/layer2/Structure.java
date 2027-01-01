@@ -37,6 +37,7 @@ public enum Structure
     VOICE_FACCH1,
     FACCH1_FACCH1,
     FACCH1_GUARD,
+    SACCH_IDLE,
     FACCH2,
     FACCH3,
     UDCH,

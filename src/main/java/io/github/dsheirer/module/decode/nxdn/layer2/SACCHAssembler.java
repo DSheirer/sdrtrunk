@@ -35,32 +35,63 @@ public class SACCHAssembler
     private SACCHFragment mFragment4;
 
     /**
-     * Processes the SACCH fragment sequence to reassemble the embedded layer 3 message
+     * Processes the SACCH fragment sequence to reassemble the embedded layer 3 message.  The superframe message has no
+     * CRC of its own, so a fragment that fails its CRC, or that doesn't follow the previous fragment, discards the
+     * fragments held so far, so that fragments from different superframes are never joined.
      * @param fragment to process
      * @return assembled layer 3 message or null.
      */
     public NXDNLayer3Message process(SACCHFragment fragment)
     {
-        if(fragment.isValid())
+        if(!fragment.isValid())
         {
-            switch(fragment.getStructure())
-            {
-                case SACCH_1_OF_4:
-                    mFragment1 = fragment;
-                    break;
-                case SACCH_2_OF_4:
+            reset();
+            return null;
+        }
+
+        switch(fragment.getStructure())
+        {
+            case SACCH_1_OF_4:
+                reset();
+                mFragment1 = fragment;
+                break;
+            case SACCH_2_OF_4:
+                if(mFragment1 != null && mFragment2 == null)
+                {
                     mFragment2 = fragment;
-                    break;
-                case SACCH_3_OF_4:
+                }
+                else
+                {
+                    reset();
+                }
+                break;
+            case SACCH_3_OF_4:
+                if(mFragment2 != null && mFragment3 == null)
+                {
                     mFragment3 = fragment;
-                    break;
-                case SACCH_4_OF_4_LAST_OR_SINGLE:
-                    mFragment4 = fragment;
-                    return assemble();
-            }
+                }
+                else
+                {
+                    reset();
+                }
+                break;
+            case SACCH_4_OF_4_LAST_OR_SINGLE:
+                mFragment4 = fragment;
+                return assemble();
         }
 
         return null;
+    }
+
+    /**
+     * Discards any fragments held so far.
+     */
+    public void reset()
+    {
+        mFragment1 = null;
+        mFragment2 = null;
+        mFragment3 = null;
+        mFragment4 = null;
     }
 
     /**
@@ -89,10 +120,7 @@ public class SACCHAssembler
             layer3 = NXDNMessageFactory.get(type, message, mFragment4.getTimestamp(), mFragment4.getRAN(), mFragment4.getLICH());
         }
 
-        mFragment1 = null;
-        mFragment2 = null;
-        mFragment3 = null;
-        mFragment4 = null;
+        reset();
 
         return layer3;
     }

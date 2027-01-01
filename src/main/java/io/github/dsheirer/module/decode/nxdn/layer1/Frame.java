@@ -238,7 +238,11 @@ public class Frame
                     CorrectedBinaryMessage payloadB = decodeUDCH2AndFACCH3B(message, softBits);
                     boolean validA = NXDNCRC.checkFACCH3(payloadA);
                     boolean validB = NXDNCRC.checkFACCH3(payloadB);
+                    //Each half carries 80 information bits ahead of its CRC-12 and tail bits.
                     CorrectedBinaryMessage combined = new CorrectedBinaryMessage(160);
+                    combined.load(0, payloadA.getSubMessage(0, 80));
+                    combined.load(80, payloadB.getSubMessage(0, 80));
+                    combined.setCorrectedBitCount(payloadA.getCorrectedBitCount() + payloadB.getCorrectedBitCount());
                     NXDNMessageType type = NXDNMessageType.getTypeD(combined, mLICH);
                     NXDNLayer3Message layer3 = NXDNMessageFactory.get(type, combined, timestamp, RAN_TYPE_D, mLICH);
                     layer3.setValid(validA && validB);

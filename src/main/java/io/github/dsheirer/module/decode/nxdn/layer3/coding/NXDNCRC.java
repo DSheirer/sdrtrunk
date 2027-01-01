@@ -85,7 +85,7 @@ public class NXDNCRC
      */
     public static boolean checkShortCAC(CorrectedBinaryMessage message)
     {
-        return checkCRC(message, 136, CRC_16_REGISTER_MASK, CRC_16_FEEDBACK_MASK, CRC_16_TAPS, CHECKSUM_SHORT_CAC);
+        return checkCRC(message, 106, CRC_16_REGISTER_MASK, CRC_16_FEEDBACK_MASK, CRC_16_TAPS, CHECKSUM_SHORT_CAC);
     }
 
     /**

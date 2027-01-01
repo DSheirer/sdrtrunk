@@ -46,7 +46,7 @@ public enum LICH
     RTCH_INBOUND_SUPER_FACCH1_VOICE(0x32, RFChannel.RTCH, Framing.SUPER, Structure.FACCH1_VOICE, Direction.INBOUND),
     RTCH_INBOUND_SUPER_FACCH1_FACCH1(0x30, RFChannel.RTCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.INBOUND),
     RTCH_INBOUND_SINGLE_FACCH1_FACCH1(0x20, RFChannel.RTCH, Framing.SINGLE, Structure.FACCH1_FACCH1, Direction.INBOUND),
-    RTCH_INBOUND_SUPER_IDLE(0x38, RFChannel.RTCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.INBOUND),
+    RTCH_INBOUND_SUPER_IDLE(0x38, RFChannel.RTCH, Framing.SUPER, Structure.SACCH_IDLE, Direction.INBOUND),
     RTCH_INBOUND_SINGLE_UDCH(0x2E, RFChannel.RTCH, Framing.SINGLE, Structure.UDCH, Direction.INBOUND),
     RTCH_INBOUND_SINGLE_FACCH2(0x28, RFChannel.RTCH, Framing.SINGLE, Structure.FACCH2, Direction.INBOUND),
     RTCH_INBOUND_UNKNOWN(-1, RFChannel.RTCH, Framing.UNKNOWN, Structure.UNKNOWN, Direction.INBOUND),
@@ -56,7 +56,7 @@ public enum LICH
     RTCH_OUTBOUND_SUPER_FACCH1_VOICE(0x33, RFChannel.RTCH, Framing.SUPER, Structure.FACCH1_VOICE, Direction.OUTBOUND),
     RTCH_OUTBOUND_SUPER_FACCH1_FACCH1(0x31, RFChannel.RTCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
     RTCH_OUTBOUND_SINGLE_FACCH1_FACCH1(0x21, RFChannel.RTCH, Framing.SINGLE, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
-    RTCH_OUTBOUND_SUPER_IDLE(0x39, RFChannel.RTCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
+    RTCH_OUTBOUND_SUPER_IDLE(0x39, RFChannel.RTCH, Framing.SUPER, Structure.SACCH_IDLE, Direction.OUTBOUND),
     RTCH_OUTBOUND_SINGLE_UDCH(0x2F, RFChannel.RTCH, Framing.SINGLE, Structure.UDCH, Direction.OUTBOUND),
     RTCH_OUTBOUND_SINGLE_FACCH2(0x29, RFChannel.RTCH, Framing.SINGLE, Structure.FACCH2, Direction.OUTBOUND),
     RTCH_OUTBOUND_UNKNOWN(-1, RFChannel.RTCH, Framing.UNKNOWN, Structure.UNKNOWN, Direction.OUTBOUND),
@@ -67,7 +67,7 @@ public enum LICH
     RDCH_INBOUND_SUPER_FACCH1_VOICE(0x52, RFChannel.RDCH, Framing.SUPER, Structure.FACCH1_VOICE, Direction.INBOUND),
     RDCH_INBOUND_SUPER_FACCH1_FACCH1(0x50, RFChannel.RDCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.INBOUND),
     RDCH_INBOUND_SINGLE_FACCH1_FACCH1(0x40, RFChannel.RDCH, Framing.SINGLE, Structure.FACCH1_FACCH1, Direction.INBOUND),
-    RDCH_INBOUND_SUPER_IDLE(0x58, RFChannel.RDCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.INBOUND),
+    RDCH_INBOUND_SUPER_IDLE(0x58, RFChannel.RDCH, Framing.SUPER, Structure.SACCH_IDLE, Direction.INBOUND),
     RDCH_INBOUND_SINGLE_UDCH(0x4E, RFChannel.RDCH, Framing.SINGLE, Structure.UDCH, Direction.INBOUND),
     RDCH_INBOUND_SINGLE_FACCH2(0x48, RFChannel.RDCH, Framing.SINGLE, Structure.FACCH2, Direction.INBOUND),
     RDCH_INBOUND_UNKNOWN(-1, RFChannel.RDCH, Framing.UNKNOWN, Structure.UNKNOWN, Direction.INBOUND),
@@ -77,7 +77,7 @@ public enum LICH
     RDCH_OUTBOUND_SUPER_FACCH1_VOICE(0x53, RFChannel.RDCH, Framing.SUPER, Structure.FACCH1_VOICE, Direction.OUTBOUND),
     RDCH_OUTBOUND_SUPER_FACCH1_FACCH1(0x51, RFChannel.RDCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
     RDCH_OUTBOUND_SINGLE_FACCH1_FACCH1(0x41, RFChannel.RDCH, Framing.SINGLE, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
-    RDCH_OUTBOUND_SUPER_IDLE(0x59, RFChannel.RDCH, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
+    RDCH_OUTBOUND_SUPER_IDLE(0x59, RFChannel.RDCH, Framing.SUPER, Structure.SACCH_IDLE, Direction.OUTBOUND),
     RDCH_OUTBOUND_SINGLE_UDCH(0x4F, RFChannel.RDCH, Framing.SINGLE, Structure.UDCH, Direction.OUTBOUND),
     RDCH_OUTBOUND_SINGLE_FACCH2(0x49, RFChannel.RDCH, Framing.SINGLE, Structure.FACCH2, Direction.OUTBOUND),
     RDCH_OUTBOUND_UNKNOWN(-1, RFChannel.RDCH, Framing.UNKNOWN, Structure.UNKNOWN, Direction.OUTBOUND),
@@ -88,7 +88,7 @@ public enum LICH
     RTCH_C_OUTBOUND_SUPER_FACCH1_VOICE(0x73, RFChannel.RTCHC, Framing.SUPER, Structure.FACCH1_VOICE, Direction.OUTBOUND),
     RTCH_C_OUTBOUND_SUPER_FACCH1_FACCH1(0x71, RFChannel.RTCHC, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
     RTCH_C_OUTBOUND_SINGLE_FACCH1_FACCH1(0x61, RFChannel.RTCHC, Framing.SINGLE, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
-    RTCH_C_OUTBOUND_SUPER_IDLE(0x79, RFChannel.RTCHC, Framing.SUPER, Structure.FACCH1_FACCH1, Direction.OUTBOUND),
+    RTCH_C_OUTBOUND_SUPER_IDLE(0x79, RFChannel.RTCHC, Framing.SUPER, Structure.SACCH_IDLE, Direction.OUTBOUND),
     RTCH_C_OUTBOUND_SINGLE_UDCH(0x6F, RFChannel.RTCHC, Framing.SINGLE, Structure.UDCH, Direction.OUTBOUND),
     RTCH_C_OUTBOUND_SINGLE_FACCH2(0x69, RFChannel.RTCHC, Framing.SINGLE, Structure.FACCH2, Direction.OUTBOUND),
     RTCH_C_OUTBOUND_UNKNOWN(-1, RFChannel.RTCHC, Framing.UNKNOWN, Structure.UNKNOWN, Direction.OUTBOUND),
@@ -211,7 +211,8 @@ public enum LICH
      */
     public boolean hasSACCH()
     {
-        return getRFChannel() != RFChannel.RTCH2 && (getStructure().isFACCH1() || getStructure().isVoice());
+        return getRFChannel() != RFChannel.RTCH2 && (getStructure().isFACCH1() || getStructure().isVoice() ||
+                getStructure() == Structure.SACCH_IDLE);
     }
 
     /**

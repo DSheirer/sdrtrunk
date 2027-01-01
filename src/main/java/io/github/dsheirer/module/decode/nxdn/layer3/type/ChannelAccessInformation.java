@@ -71,7 +71,14 @@ public class ChannelAccessInformation
     {
         if(isDFA() && channelNumber > 0)
         {
-            return getBaseFrequency() + (getStepSize() * channelNumber);
+            long base = getBaseFrequency();
+            long step = getStepSize();
+
+            //A reserved or system definable base or step has no fixed value, so the frequency can't be calculated.
+            if(base > 0 && step > 0)
+            {
+                return base + (step * channelNumber);
+            }
         }
 
         return 0;
@@ -103,6 +110,7 @@ public class ChannelAccessInformation
 
     /**
      * Step size in Hertz for calculating the channel frequency.
+     * @return step in Hertz, or 0 for a system definable (00, 01) step value or channel version notation.
      */
     public long getStepSize()
     {
@@ -125,6 +133,7 @@ public class ChannelAccessInformation
 
     /**
      * Base frequency for calculating channel frequencies.
+     * @return base frequency in Hertz, or 0 for a reserved (0, 5, 6) or system definable (7) base frequency value.
      */
     public long getBaseFrequency()
     {
@@ -135,7 +144,8 @@ public class ChannelAccessInformation
             case 1 -> 100_000_000;
             case 2 -> 330_000_000;
             case 3 -> 400_000_000;
-            default -> 450_000_000;
+            case 4 -> 750_000_000;
+            default -> 0;
         };
     }
 }
