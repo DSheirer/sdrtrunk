@@ -34,7 +34,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.Control;
 import javax.sound.sampled.DataLine;
 import javax.sound.sampled.FloatControl;
 import javax.sound.sampled.LineEvent;
@@ -54,7 +53,7 @@ public class AudioOutput implements LineListener
     private static final int BUFFER_SIZE_SAMPLES = 1000; //At 8 kHz audio
     private final AudioPlaybackDeviceDescriptor mAudioPlaybackDeviceDescriptor;
     private final AudioProvider mAudioProvider;
-    private FloatControl mGainControl;
+    private volatile FloatControl mGainControl;
     private ScheduledExecutorService mScheduledExecutorService;
     private ScheduledFuture<?> mProcessorFuture;
     private SourceDataLine mSourceDataLine;
@@ -100,17 +99,6 @@ public class AudioOutput implements LineListener
                 if(mSourceDataLine != null)
                 {
                     mSourceDataLine.addLineListener(this);
-                    try
-                    {
-                        Control gain = mSourceDataLine.getControl(FloatControl.Type.MASTER_GAIN);
-                        mGainControl = (FloatControl) gain;
-                    }
-                    catch(IllegalArgumentException iae)
-                    {
-                        LOGGING_SUPPRESSOR.error("no gain control", 2, "Couldn't obtain " +
-                                "MASTER GAIN control for stereo line [" + mixer.getMixerInfo().getName() + "]");
-                    }
-
                     mCanProcessAudio = true;
                 }
             }
@@ -153,6 +141,7 @@ public class AudioOutput implements LineListener
             {
                 int bufferSize = BUFFER_SIZE_SAMPLES * 2 * mAudioPlaybackDeviceDescriptor.getAudioFormat().getChannels();
                 mSourceDataLine.open(mAudioProvider.getAudioFormat(), bufferSize);
+                obtainGainControl(mSourceDataLine);
                 bufferSize = mSourceDataLine.getBufferSize();
                 //Fill the line with silence so we can start it
                 mSourceDataLine.write(new byte[bufferSize], 0, bufferSize);
@@ -172,6 +161,28 @@ public class AudioOutput implements LineListener
             for(AudioChannel audioChannel: mAudioProvider.getAudioChannels())
             {
                 audioChannel.setDisabled(true);
+            }
+        }
+    }
+
+    /**
+     * Obtains the gain control from the line, unless it was already obtained.  The line must be open: some platforms
+     * (e.g. macOS) don't provide the line's controls until it's opened.  The control remains valid, and keeps its value,
+     * when the line is closed and reopened.
+     * @param line that is open
+     */
+    private void obtainGainControl(SourceDataLine line)
+    {
+        if(mGainControl == null)
+        {
+            try
+            {
+                mGainControl = (FloatControl)line.getControl(FloatControl.Type.MASTER_GAIN);
+            }
+            catch(IllegalArgumentException iae)
+            {
+                LOGGING_SUPPRESSOR.error("no gain control", 2, "Couldn't obtain MASTER GAIN control for line [" +
+                        mAudioPlaybackDeviceDescriptor.getMixerInfo().getName() + "]");
             }
         }
     }
