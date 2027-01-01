@@ -31,7 +31,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Motorola Group Regroup Extended Function Command - Create or Cancel Supergroup
+ * Motorola Extended Function Command.  Class $02 regroups or cancels the regroup of one radio (individual
+ * regrouping, AABH 3.5); it does not create or cancel a supergroup.
  */
 public class MotorolaGroupRegroupExtendedFunctionCommand extends MacStructureVendor
 {
