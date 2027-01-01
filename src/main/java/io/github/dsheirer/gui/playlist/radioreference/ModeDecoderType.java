@@ -37,7 +37,11 @@ public enum ModeDecoderType
     FMN("fmn", DecoderType.NBFM),
     NXDN48("nxdn48", DecoderType.NXDN),
     NXDN96("nxdn96", DecoderType.NXDN),
-    TELM("telm", null),
+    /**
+     * Telemetry: data of an unspecified protocol.  Created as an NBFM channel where the user chooses the additional
+     * (auxiliary) decoder, such as Pager, that matches the data.
+     */
+    TELM("telm", DecoderType.NBFM),
     TETRA("tetra", DecoderType.TETRA),
     USB("usb", null),
     LSB("lsb", null),

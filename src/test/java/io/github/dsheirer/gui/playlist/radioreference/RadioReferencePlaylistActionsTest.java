@@ -219,7 +219,10 @@ public class RadioReferencePlaylistActionsTest
             null, null, null, null);
         assertEquals(DecoderType.NBFM, RadioReferencePlaylistActions.getDecoderType(fmn));
         assertEquals(DecoderType.DSTAR, RadioReferencePlaylistActions.getDecoderType(dstar));
-        assertNull(RadioReferencePlaylistActions.getDecoderType(telemetry));
+        assertEquals(DecoderType.NBFM, RadioReferencePlaylistActions.getDecoderType(telemetry));
+        FrequencyCandidate usb = new FrequencyCandidate(14_300_000, "Ham", null, "USB", null, null, false, "x",
+            null, null, null, null);
+        assertNull(RadioReferencePlaylistActions.getDecoderType(usb));
         FrequencyCandidate tetra = new FrequencyCandidate(411_887_500, "Transit", null, "TETRA", null, null, false,
             "x", null, null, null, null);
         assertEquals(DecoderType.TETRA, RadioReferencePlaylistActions.getDecoderType(tetra));
