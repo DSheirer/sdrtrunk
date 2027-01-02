@@ -21,6 +21,7 @@ package io.github.dsheirer.gui.playlist.radioreference;
 
 import io.github.dsheirer.service.radioreference.StateBounds;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Narrowband (12.5 kHz) correction for conventional analog FM frequencies imported from Radio Reference, for United
@@ -156,7 +157,7 @@ public final class RadioReferenceNarrowband
             return true;
         }
 
-        return countryName != null && countryName.trim().toLowerCase().startsWith("united states");
+        return countryName != null && countryName.trim().toLowerCase(Locale.ROOT).startsWith("united states");
     }
 
     /**
