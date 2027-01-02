@@ -40,6 +40,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -213,6 +214,73 @@ public class OverlapSaveChannelSourceManagerTest
         assertFalse(controller.hasBufferListeners(), "tuner doesn't stream for a failed channel");
         source.stop();
         assertEquals(0, manager.getTunerChannelCount());
+    }
+
+    @Test
+    void channelStopDoesNotDeadlockChannelRequest() throws Exception
+    {
+        ListenerTrackingTunerController controller = new ListenerTrackingTunerController();
+        OverlapSaveChannelSourceManager manager = new OverlapSaveChannelSourceManager(controller);
+        TunerChannelSource running = source(manager, controller.getFrequency() + 100000);
+        running.start();
+        requestChannelDuring(controller, manager, running::stop);
+        assertEquals(1, manager.getTunerChannelCount());
+        assertFalse(controller.hasBufferListeners());
+    }
+
+    @Test
+    void channelStartDoesNotDeadlockChannelRequest() throws Exception
+    {
+        ListenerTrackingTunerController controller = new ListenerTrackingTunerController();
+        OverlapSaveChannelSourceManager manager = new OverlapSaveChannelSourceManager(controller);
+        TunerChannelSource starting = source(manager, controller.getFrequency() + 100000);
+        requestChannelDuring(controller, manager, starting::start);
+        assertEquals(2, manager.getTunerChannelCount());
+        assertTrue(controller.hasBufferListeners());
+        starting.stop();
+    }
+
+    private static void requestChannelDuring(TestTunerController controller, ChannelSourceManager manager,
+        Runnable channelOperation) throws InterruptedException
+    {
+        CountDownLatch tunerLocked = new CountDownLatch(1);
+        AtomicReference<TunerChannelSource> requested = new AtomicReference<>();
+        Thread request = new Thread(() -> {
+            controller.getLock().lock();
+
+            try
+            {
+                tunerLocked.countDown();
+                requested.set(manager.getSource(new TunerChannel(controller.getFrequency() - 100000, 12500),
+                    SPECIFICATION, "test"));
+            }
+            finally
+            {
+                controller.getLock().unlock();
+            }
+        });
+        Thread operation = new Thread(channelOperation);
+        request.setDaemon(true);
+        operation.setDaemon(true);
+        manager.addSourceEventListener(event -> {
+            if(Thread.currentThread() == operation)
+            {
+                request.start();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+
+                while(tunerLocked.getCount() > 0 && !controller.getLock().hasQueuedThread(request) &&
+                    System.nanoTime() < deadline)
+                {
+                    Thread.onSpinWait();
+                }
+            }
+        });
+        operation.start();
+        operation.join(5000);
+        assertFalse(operation.isAlive(), "channel operation deadlocked");
+        request.join(5000);
+        assertFalse(request.isAlive(), "channel request deadlocked");
+        assertNotNull(requested.get());
     }
 
     /**
