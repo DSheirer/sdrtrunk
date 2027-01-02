@@ -67,6 +67,7 @@ import io.github.dsheirer.rrapi.type.Voice;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -895,7 +896,7 @@ public class RadioReferenceDecoder
             return false;
         }
 
-        String lower = name.toLowerCase();
+        String lower = name.toLowerCase(Locale.ROOT);
         return !lower.contains("scat") && (isExtendedAddressing(name) || isNarrowband(name) ||
             lower.contains("standard") || lower.contains("networked"));
     }
@@ -907,7 +908,7 @@ public class RadioReferenceDecoder
      */
     public static boolean isNarrowband(String name)
     {
-        return name != null && name.toLowerCase().contains("narrowband");
+        return name != null && name.toLowerCase(Locale.ROOT).contains("narrowband");
     }
 
     /**
@@ -923,7 +924,7 @@ public class RadioReferenceDecoder
             return false;
         }
 
-        String lower = name.toLowerCase();
+        String lower = name.toLowerCase(Locale.ROOT);
         return lower.contains("extended addressing") || lower.matches(".*\\bea\\b.*");
     }
 
@@ -935,7 +936,7 @@ public class RadioReferenceDecoder
      */
     public static boolean isEsk(String name)
     {
-        return name != null && name.toLowerCase().matches(".*\\besk\\b.*");
+        return name != null && name.toLowerCase(Locale.ROOT).matches(".*\\besk\\b.*");
     }
 
     /**
