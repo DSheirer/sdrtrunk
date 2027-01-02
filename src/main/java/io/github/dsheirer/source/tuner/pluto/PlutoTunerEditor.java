@@ -112,6 +112,7 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
         gain.addRow("Mode", getGainModeCombo());
         gain.addRow("Gain", getGainSlider());
         gain.addRow("Now", getStreamView().getGainLabel());
+        addOptimizeGainRow(gain);
 
         TunerSection usb = addSection("USB Stream");
         usb.addRow("USB Load", getStreamView().getLoadRow());
@@ -454,7 +455,7 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                 if(hasTuner() && !isLoading() && mode != null &&
                     applyToTuner("gain mode [" + mode + "]", () -> getTuner().getController().setGainMode(mode)))
                 {
-                    save();
+                    saveGain();
                 }
 
                 updateGainSlider();
@@ -478,7 +479,7 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                 if(hasTuner() && !isLoading() &&
                     applyToTuner("gain", () -> getTuner().getController().setGain(gain)))
                 {
-                    save();
+                    saveGain();
                 }
             });
         }
@@ -770,6 +771,29 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
         return spinner;
     }
 
+    /**
+     * Saves the receiver's gain settings.  Only the gain controls and a finished gain optimization do this, and not
+     * {@link #save()}, so that saving another setting doesn't save a gain that the optimizer is only trying out.
+     */
+    private void saveGain()
+    {
+        if(hasStartedTuner() && hasConfiguration())
+        {
+            PlutoTunerController controller = getTuner().getController();
+            PlutoTunerConfiguration config = getConfiguration();
+            int receiver = controller.getPrimaryReceiver();
+            config.setGainMode(receiver, controller.getGainMode(receiver));
+            config.setGain(receiver, controller.getGain(receiver));
+            saveConfiguration();
+        }
+    }
+
+    @Override
+    protected void saveOptimizedGain()
+    {
+        saveGain();
+    }
+
     @Override
     public void save()
     {
@@ -787,14 +811,6 @@ public class PlutoTunerEditor extends TunerEditor<PlutoTuner, PlutoTunerConfigur
                     config.setSampleRate(controller.getPlutoSampleRate().getRate());
                 }
 
-                int receiver = controller.getPrimaryReceiver();
-
-                if(controller.getGainMode() != null)
-                {
-                    config.setGainMode(receiver, controller.getGainMode());
-                }
-
-                config.setGain(receiver, controller.getGain());
                 config.setRfBandwidth(controller.getRfBandwidth());
                 config.setRfPort(controller.getRfPort());
                 config.setQuadratureTracking(controller.isQuadratureTracking());

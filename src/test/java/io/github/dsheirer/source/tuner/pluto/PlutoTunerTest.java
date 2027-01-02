@@ -37,6 +37,7 @@ import io.github.dsheirer.source.tuner.TunerEvent;
 import io.github.dsheirer.source.tuner.TunerFactory;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import io.github.dsheirer.source.tuner.manager.DiscoveredUSBTuner;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioContextInfo;
 import io.github.dsheirer.source.tuner.pluto.libiio.IioException;
@@ -335,6 +336,85 @@ class PlutoTunerTest
         assertEquals(73, PlutoTunerController.getMaximumGain(433_920_000L));
         assertEquals(71, PlutoTunerController.getMaximumGain(2_400_000_000L));
         assertEquals(62, PlutoTunerController.getMaximumGain(5_800_000_000L));
+    }
+
+    /**
+     * Controller without a device, whose gain modes can be set.
+     */
+    private static PlutoTunerController gainController(PlutoGainMode... initial)
+    {
+        return new PlutoTunerController(1, "2", null)
+        {
+            private final PlutoGainMode[] mModes = initial;
+
+            @Override
+            public List<PlutoGainMode> getGainModes()
+            {
+                return List.of(PlutoGainMode.values());
+            }
+
+            @Override
+            public PlutoGainMode getGainMode(int receiver)
+            {
+                return mModes[receiver];
+            }
+
+            @Override
+            public void setGainMode(int receiver, PlutoGainMode mode)
+            {
+                mModes[receiver] = mode;
+            }
+        };
+    }
+
+    @Test
+    void gainLadderIsUnavailableBeforeTheTunerStarts()
+    {
+        PlutoTunerController port1 = new PlutoTunerController(1, "2", null);
+        assertNull(port1.getGainLadder());
+        assertNull(new PlutoPort2TunerController(port1, null).getGainLadder());
+    }
+
+    @Test
+    void gainLadderSetsAndRestoresOnlyItsReceiver() throws SourceException
+    {
+        PlutoTunerController port1 = gainController(PlutoGainMode.FAST_ATTACK, PlutoGainMode.SLOW_ATTACK);
+        PlutoPort2TunerController port2 = new PlutoPort2TunerController(port1, null);
+        port1.setGain(0, 30);
+        port1.setGain(1, 40);
+
+        GainLadder ladder = port2.getGainLadder();
+        assertEquals(port1.getMaximumGain() + 1, ladder.getStepCount());
+        assertEquals(40, ladder.getStep());
+        ladder.prepare();
+        ladder.setStep(12);
+        assertEquals("12 dB", ladder.getStepLabel(12));
+        assertEquals(PlutoGainMode.MANUAL, port1.getGainMode(1));
+        assertEquals(12, port1.getGain(1));
+        assertEquals(PlutoGainMode.FAST_ATTACK, port1.getGainMode(0));
+        assertEquals(30, port1.getGain(0));
+
+        ladder.restore();
+        assertEquals(PlutoGainMode.SLOW_ATTACK, port1.getGainMode(1));
+        assertEquals(40, port1.getGain(1));
+    }
+
+    @Test
+    void gainOptimizationOfOnePortHoldsTheSharedFrequency()
+    {
+        PlutoTunerController port1 = new PlutoTunerController(1, "2", null);
+        PlutoPort2TunerController port2 = new PlutoPort2TunerController(port1, null);
+
+        port2.setFrequencyHeld(true);
+        assertTrue(port2.isPortInUse()); //So port 1 can't retune it
+        port2.setFrequencyHeld(false);
+        assertFalse(port2.isPortInUse());
+
+        port1.setFrequencyHeld(true);
+        assertTrue(port1.isInUse());
+        assertThrows(SourceException.class, () -> port2.setFrequency(port1.getFrequency() + 1_000_000));
+        port1.setFrequencyHeld(false);
+        assertFalse(port1.isInUse());
     }
 
     @Test

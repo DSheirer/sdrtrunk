@@ -26,6 +26,7 @@ import io.github.dsheirer.source.tuner.ITunerErrorListener;
 import io.github.dsheirer.source.tuner.TunerController;
 import io.github.dsheirer.source.tuner.TunerType;
 import io.github.dsheirer.source.tuner.configuration.TunerConfiguration;
+import io.github.dsheirer.source.tuner.gain.GainLadder;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
@@ -70,11 +71,11 @@ public class PlutoPort2TunerController extends TunerController
     }
 
     /**
-     * Indicates if port 2 has channels or its tuner is reserved.
+     * Indicates if port 2 has channels, its tuner is reserved or the gain optimizer is measuring it.
      */
     boolean isPortInUse()
     {
-        return isLockedSampleRate() || mReservation.getAsBoolean();
+        return isLockedSampleRate() || isFrequencyHeld() || mReservation.getAsBoolean();
     }
 
     /**
@@ -307,6 +308,15 @@ public class PlutoPort2TunerController extends TunerController
         {
             getLock().unlock();
         }
+    }
+
+    /**
+     * Gain ladder of receiver 2 for the gain optimizer, or null when manual gain isn't available.
+     */
+    @Override
+    public GainLadder getGainLadder()
+    {
+        return mPort1.getGainLadder(1);
     }
 
     /**
