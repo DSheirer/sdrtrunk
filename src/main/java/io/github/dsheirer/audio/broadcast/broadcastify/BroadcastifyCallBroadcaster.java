@@ -51,6 +51,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Queue;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.LinkedTransferQueue;
@@ -107,7 +108,7 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
         String response = testConnection(getBroadcastConfiguration());
         mLastConnectionAttempt = System.currentTimeMillis();
 
-        if(response != null && response.toLowerCase().startsWith("ok"))
+        if(response != null && response.toLowerCase(Locale.ROOT).startsWith("ok"))
         {
             setBroadcastState(BroadcastState.CONNECTED);
         }
@@ -167,7 +168,7 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
         public void run()
         {
             String response = testConnection(getBroadcastConfiguration());
-            if(response != null && response.toLowerCase().startsWith("ok"))
+            if(response != null && response.toLowerCase(Locale.ROOT).startsWith("ok"))
             {
                 mLog.info("Broadcastify Calls keep-alive success");
             }
@@ -208,7 +209,7 @@ public class BroadcastifyCallBroadcaster extends AbstractAudioBroadcaster<Broadc
             String response = testConnection(getBroadcastConfiguration());
             mLastConnectionAttempt = System.currentTimeMillis();
 
-            if(response != null && response.toLowerCase().startsWith("ok"))
+            if(response != null && response.toLowerCase(Locale.ROOT).startsWith("ok"))
             {
                 setBroadcastState(BroadcastState.CONNECTED);
             }
